@@ -4,6 +4,7 @@ use crate::acoustics::{
 };
 use crate::core::config::OutputChannels;
 use crate::core::error::SoundResult;
+use crate::core::units::SPEED_OF_SOUND_METERS_PER_SECOND;
 use crate::gpu::backend::VkBackend;
 use crate::gpu::compute::BufferBarrierSpec;
 use crate::gpu::rt::{
@@ -17,7 +18,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/shaders");
-const SPEED_OF_SOUND_METERS_PER_SECOND: f32 = 343.0;
 
 /// Listener-originated acoustic path tracer that deposits pressure paths directly into a GPU IR.
 ///

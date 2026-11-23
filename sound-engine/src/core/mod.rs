@@ -2,6 +2,8 @@
 pub mod config;
 /// Error categories, conversions, and runtime validation.
 pub mod error;
+/// Physical constants of the propagation medium.
+pub mod units;
 /// Checked identifier allocation shared by runtime resource registries.
 pub(crate) mod id;
 
