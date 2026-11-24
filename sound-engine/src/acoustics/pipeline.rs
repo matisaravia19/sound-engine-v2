@@ -61,27 +61,17 @@ impl AcousticPipeline {
     pub fn new(gpu: &VkBackend, config: AcousticPipelineConfig) -> SoundResult<Self> {
         config.validate()?;
 
-        let raygen = load_shader(
-            gpu,
-            ShaderStage::RayGeneration,
-            "listener_backward.rgen.glsl",
-        )?;
-        let continuation_miss = load_shader(gpu, ShaderStage::RayMiss, "continuation.rmiss.glsl")?;
+        let raygen = load_shader(gpu, ShaderStage::RayGeneration, "path.rgen.glsl")?;
+        let continuation_miss = load_shader(gpu, ShaderStage::RayMiss, "path.rmiss.glsl")?;
         let visibility_miss = load_shader(gpu, ShaderStage::RayMiss, "visibility.rmiss.glsl")?;
-        let surface_closest_hit = load_shader(
-            gpu,
-            ShaderStage::RayClosestHit,
-            "listener_backward_surface.rchit.glsl",
-        )?;
+        let surface_closest_hit =
+            load_shader(gpu, ShaderStage::RayClosestHit, "path_surface.rchit.glsl")?;
         let visibility_closest_hit =
             load_shader(gpu, ShaderStage::RayClosestHit, "visibility.rchit.glsl")?;
-        let diffraction_closest_hit = load_shader(
-            gpu,
-            ShaderStage::RayClosestHit,
-            "listener_backward_diffraction.rchit.glsl",
-        )?;
+        let diffraction_closest_hit =
+            load_shader(gpu, ShaderStage::RayClosestHit, "path_strip.rchit.glsl")?;
         let diffraction_intersection =
-            load_shader(gpu, ShaderStage::RayIntersection, "diffraction.rint.glsl")?;
+            load_shader(gpu, ShaderStage::RayIntersection, "strip.rint.glsl")?;
 
         let listener_pipeline = gpu.rt().create_pipeline(RtPipelineSpec {
             shaders: vec![

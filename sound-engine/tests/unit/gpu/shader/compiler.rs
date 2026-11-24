@@ -75,7 +75,7 @@ fn malformed_spirv_is_rejected_before_vulkan() {
 fn compiler_handles_bundled_includes_custom_paths_and_failure() {
     let bundled = BUNDLED_SHADER_SOURCES
         .iter()
-        .position(|(path, _)| path.ends_with("/listener_backward.rgen.glsl"))
+        .position(|(path, _)| path.ends_with("/path.rgen.glsl"))
         .unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(BUNDLED_SHADER_SOURCES[bundled].0);
     assert!(compile(&source, ShaderStage::RayGeneration, Some(bundled)).is_ok());

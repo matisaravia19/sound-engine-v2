@@ -1,5 +1,5 @@
 // Transport helpers issue only depth-one traversal calls. The iterative path
-// loop and branch policy are defined in listener_path.glsl and ray generation.
+// loop and branch policy are defined in path_loop.glsl and ray generation.
 // Miss and closest-hit stages return compact data; they never continue a path
 // or write the IR. These helpers evaluate local responses and sampling weights;
 // the caller owns accumulated path state and termination.
@@ -17,8 +17,8 @@
 // 1/total_length spreading. Initial spherical normalization is applied once.
 // Mixed surface/edge paths retain the finite-lobe surface approximation.
 
-#include "listener_interface.glsl"
-#include "listener_sampling.glsl"
+#include "bindings.glsl"
+#include "sampling.glsl"
 
 // Returns true when the open segment from `origin` to the source is clear.
 // The caller is responsible for offsetting origin onto the intended side of the
@@ -50,6 +50,6 @@ bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
     return visibility_payload.occluded == 0u;
 }
 
-#include "listener_output.glsl"
-#include "listener_surface.glsl"
-#include "listener_diffraction.glsl"
+#include "deposit.glsl"
+#include "surface.glsl"
+#include "diffraction.glsl"

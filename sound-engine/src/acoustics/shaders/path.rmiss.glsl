@@ -1,7 +1,7 @@
 #version 460
 #extension GL_EXT_ray_tracing : require
 #extension GL_GOOGLE_include_directive : require
-#include "traversal_payloads.glsl"
+#include "payloads.glsl"
 
 // Continuation misses end the iterative path. Ray generation initializes the
 // payload the same way before traversal; writing it here makes the miss contract

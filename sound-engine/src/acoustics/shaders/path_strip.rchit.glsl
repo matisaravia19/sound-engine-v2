@@ -1,7 +1,7 @@
 #version 460
 #extension GL_EXT_ray_tracing : require
 #extension GL_GOOGLE_include_directive : require
-#include "traversal_payloads.glsl"
+#include "payloads.glsl"
 
 // The procedural intersection stage has already found the virtual strip hit.
 // This closest-hit stage labels the event and forwards its radial distance and

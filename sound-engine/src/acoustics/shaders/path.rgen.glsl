@@ -2,8 +2,8 @@
 #extension GL_EXT_ray_tracing : require
 #extension GL_EXT_shader_atomic_float : require
 #extension GL_GOOGLE_include_directive : require
-#include "listener_transport.glsl"
-#include "listener_path.glsl"
+#include "transport.glsl"
+#include "path_loop.glsl"
 
 // Every accepted surface or proxy consumes one interaction. The local step
 // selects one continuation; no suffix is saved or traced as a second branch.

@@ -1,7 +1,7 @@
 #version 460
 #extension GL_EXT_ray_tracing : require
 #extension GL_GOOGLE_include_directive : require
-#include "diffraction_edges.glsl"
+#include "edge_records.glsl"
 
 const float DIFFRACTION_PLANE_EPSILON = 0.00001;
 

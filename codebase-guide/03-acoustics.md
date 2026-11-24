@@ -16,7 +16,7 @@ The GPU snapshot shares its allocation and records the actual query and scene ve
 
 ## The path runs backward
 
-The entry point is [listener_backward.rgen.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/listener_backward.rgen.glsl). Each invocation launches from the listener. Its state stays in the ray-generation shader while traversal calls report the next interaction.
+The entry point is [path.rgen.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/path.rgen.glsl). Each invocation launches from the listener. Its state stays in the ray-generation shader while traversal calls report the next interaction.
 
 The initial directions use a seeded, rotated Fibonacci-sphere distribution. Indirect contributions receive a spherical normalization of `4π/N`, where `N` is the listener ray count. Random choices then select continuations.
 
@@ -41,13 +41,13 @@ The GPU pipeline uses recursion depth one. More acoustic interactions mean more 
 
 | Source | Responsibility |
 | --- | --- |
-| [listener_path.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/listener_path.glsl) | Accumulated state, interaction preparation, path termination, and continuation orchestration. |
-| [listener_transport.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/listener_transport.glsl) | Shared traversal/visibility helpers and inclusion of local transport operations. |
-| [listener_surface.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/listener_surface.glsl) | Surface source connections and reflection sampling. |
-| [listener_diffraction.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/listener_diffraction.glsl) | Edge response, capture measure, and continuation proposals. |
-| [listener_sampling.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/listener_sampling.glsl) | Random draws, direction generation, and lobe densities. |
-| [listener_output.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/listener_output.glsl) | Arrival timing, output spatialization, and atomic IR deposition. |
-| [listener_interface.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/listener_interface.glsl) | Shader-side descriptors, push constants, and shared declarations. |
+| [path_loop.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/path_loop.glsl) | Accumulated state, interaction preparation, path termination, and continuation orchestration. |
+| [transport.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/transport.glsl) | Shared traversal/visibility helpers and inclusion of local transport operations. |
+| [surface.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/surface.glsl) | Surface source connections and reflection sampling. |
+| [diffraction.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/diffraction.glsl) | Edge response, capture measure, and continuation proposals. |
+| [sampling.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/sampling.glsl) | Random draws, direction generation, and lobe densities. |
+| [deposit.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/deposit.glsl) | Arrival timing, output spatialization, and atomic IR deposition. |
+| [bindings.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/bindings.glsl) | Shader-side descriptors, push constants, and shared declarations. |
 
 The seven acoustic shader entry points are the ray-generation stage, two miss stages, two surface hit stages, and the diffraction intersection/closest-hit pair. Include files factor their implementation; they are not additional Vulkan stages.
 
@@ -63,7 +63,7 @@ Surface source connections also contain a geometric angular correction and dista
 
 ## Edges: discovery geometry and acoustic geometry differ
 
-A mathematical edge is difficult for a finite collection of random rays to discover. The implementation gives each authored edge a procedural strip inside an AABB. [diffraction.rint.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/diffraction.rint.glsl) performs the actual intersection test; the AABB is only its traversal bound.
+A mathematical edge is difficult for a finite collection of random rays to discover. The implementation gives each authored edge a procedural strip inside an AABB. [strip.rint.glsl](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/shaders/strip.rint.glsl) performs the actual intersection test; the AABB is only its traversal bound.
 
 At a proxy hit, the path chooses between a straight pass and a diffraction event. Both consume an interaction from the shared budget. A straight pass preserves the physical path; it does not deposit a contribution at the artificial strip.
 

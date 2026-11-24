@@ -1,5 +1,5 @@
 // One iterative path, with a sampled straight/diffracted choice at every proxy.
-// Local responses and angular sampling live in listener_transport.glsl.
+// Local responses and angular sampling live in transport.glsl.
 // A straight proxy crossing costs work but is not an acoustic scattering vertex.
 
 // One listener-originated path; no deferred branch or recursive path state.

@@ -72,16 +72,15 @@ fn bundled_manifest_covers_shared_transport_and_current_sources() {
     assert!(
         BUNDLED_SHADER_SOURCES
             .iter()
-            .any(|(path, _)| path.ends_with("/listener_transport.glsl"))
+            .any(|(path, _)| path.ends_with("/transport.glsl"))
     );
     assert!(
         BUNDLED_SHADER_SOURCES
             .iter()
-            .any(|(path, _)| path.ends_with("/diffraction.rint.glsl"))
+            .any(|(path, _)| path.ends_with("/strip.rint.glsl"))
     );
     validate_bundled_shader_sources(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src/acoustics/shaders/listener_backward.rgen.glsl"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/acoustics/shaders/path.rgen.glsl"),
     )
     .unwrap();
 }

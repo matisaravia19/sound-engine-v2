@@ -1,5 +1,5 @@
-#include "traversal_payloads.glsl"
-#include "diffraction_edges.glsl"
+#include "payloads.glsl"
+#include "edge_records.glsl"
 
 const float PI = 3.14159265358979323846;
 const float TWO_PI = 6.28318530717958647692;
