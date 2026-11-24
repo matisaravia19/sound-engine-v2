@@ -66,8 +66,6 @@ impl AcousticPipeline {
         let visibility_miss = load_shader(gpu, ShaderStage::RayMiss, "visibility.rmiss.glsl")?;
         let surface_closest_hit =
             load_shader(gpu, ShaderStage::RayClosestHit, "path_surface.rchit.glsl")?;
-        let visibility_closest_hit =
-            load_shader(gpu, ShaderStage::RayClosestHit, "visibility.rchit.glsl")?;
         let diffraction_closest_hit =
             load_shader(gpu, ShaderStage::RayClosestHit, "path_strip.rchit.glsl")?;
         let diffraction_intersection =
@@ -79,11 +77,12 @@ impl AcousticPipeline {
                 continuation_miss,
                 visibility_miss,
                 surface_closest_hit,
-                visibility_closest_hit,
                 diffraction_closest_hit,
                 diffraction_intersection,
             ],
-            // Surface continuation uses record zero and visibility adds one.
+            // Hit records: 0 = surface, 1 = diffraction strip; scene instances
+            // select them through their SBT offsets. Visibility rays skip
+            // closest-hit shaders and only use miss record 1.
             groups: vec![
                 RtShaderGroupSpec::Raygen {
                     shader: 0,
@@ -97,12 +96,9 @@ impl AcousticPipeline {
                 RtShaderGroupSpec::TrianglesHit {
                     closest_hit_shader: 3,
                 },
-                RtShaderGroupSpec::TrianglesHit {
-                    closest_hit_shader: 4,
-                },
                 RtShaderGroupSpec::ProceduralHit {
-                    closest_hit_shader: 5,
-                    intersection_shader: 6,
+                    closest_hit_shader: 4,
+                    intersection_shader: 5,
                 },
             ],
             // The compact descriptor set contains only traversal state, the

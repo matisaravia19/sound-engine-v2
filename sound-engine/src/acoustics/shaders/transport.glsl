@@ -27,18 +27,21 @@ bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
     if (distance_to_source <= 2.0 * RAY_EPSILON) {
         return true;
     }
-    visibility_payload.occluded = 0u;
-    // SBT offset 1 selects the surface-visibility hit record. Stride zero is
-    // intentional: diffraction instances are excluded by the surface-only mask.
+    // The segment counts as blocked unless visibility.rmiss.glsl clears it.
+    // Any hit terminates traversal and skips closest-hit shaders, so visibility
+    // needs no hit record of its own: the SBT offset is irrelevant and stays 0.
+    // The surface-only mask excludes diffraction strips, which are not occluders.
     // Miss index 1 selects visibility.rmiss.glsl.
     // tmin skips the offset origin's immediate neighborhood. Reducing tmax by
     // the same tolerance prevents geometry at the source endpoint from
     // incorrectly classifying the connection as blocked.
+    visibility_payload.occluded = 1u;
     traceRayEXT(
         tlas,
-        gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+        gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT
+            | gl_RayFlagsSkipClosestHitShaderEXT,
         SURFACE_GEOMETRY_MASK,
-        1,
+        0,
         0,
         1,
         origin,

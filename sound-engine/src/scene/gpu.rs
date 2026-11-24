@@ -18,10 +18,13 @@ use std::collections::HashMap;
 
 // Visibility rays see only physical surfaces. Continuation rays also see
 // diffraction strips, whose SBT offset selects the procedural hit group.
+// Surfaces use hit record 0 and strips record 1, matching the hit-group order
+// in acoustics/pipeline.rs. Visibility rays skip closest-hit shaders, so they
+// need no hit record of their own.
 const SURFACE_GEOMETRY_MASK: u8 = 0x01;
 const DIFFRACTION_GEOMETRY_MASK: u8 = 0x02;
 const DIFFRACTION_INSTANCE_CUSTOM_INDEX: u32 = 0x00ff_fffe;
-const DIFFRACTION_CONTINUATION_HIT_GROUP_OFFSET: u32 = 2;
+const DIFFRACTION_CONTINUATION_HIT_GROUP_OFFSET: u32 = 1;
 
 /// GPU-side mirror of a `SceneStore`.
 ///
