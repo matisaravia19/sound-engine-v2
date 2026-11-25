@@ -93,37 +93,37 @@ float diffractionPressureFactor(
 // directions gives the stationary knife-edge factor itself.
 //
 // A direction sampled at distance a hits strip area a^2 dOmega / cos(i), where
-// i is the angle to the strip normal. A normalized triangular kernel K(r) over
-// the strip's radial coordinate turns area into edge length. Its support is
-// limited to the incident distance so short legs do not project onto far
-// strip points. Incident spreading is not part of this measure; the path's
-// total 1/length is applied at the source.
+// a and i are the distance to the strip hit and the angle to the strip normal.
+// A normalized triangular kernel K(r) over the strip's radial coordinate turns
+// area into edge length. Its support is limited to the sampled distance so
+// short legs do not project onto far strip points. Incident spreading is not
+// part of this measure; the path's total 1/length is applied at the source.
 float diffractionEdgeCapture(
     DiffractionEdge edge,
-    vec3 incoming_direction,
+    vec3 ray_direction,
     float distance_to_edge,
-    float incoming_distance
+    float sampled_distance
 ) {
-    float projected_incidence = abs(dot(incoming_direction, edge.positive_plane_normal));
-    float capture_radius = min(edge.diffraction_radius, incoming_distance);
+    float projected_incidence = abs(dot(ray_direction, edge.positive_plane_normal));
+    float capture_radius = min(edge.diffraction_radius, sampled_distance);
     if (projected_incidence <= DIRECTION_EPSILON || capture_radius <= RAY_EPSILON) {
         return 0.0;
     }
     float radial_kernel = 2.0
         * clamp(1.0 - distance_to_edge / capture_radius, 0.0, 1.0)
         / capture_radius;
-    return radial_kernel * incoming_distance * incoming_distance / projected_incidence;
+    return radial_kernel * sampled_distance * sampled_distance / projected_incidence;
 }
 
 // Performs next-event estimation for listener -> ... -> edge -> source.
-// Only sources the edge shadows from the previous vertex contribute.
+// Only sources the edge shadows from the previous vertex contribute. The
+// strip capture weight is already part of path_throughput.
 void connectDiffractionToSource(
     DiffractionEdge edge,
     uint edge_id,
     vec3 edge_position,
     float edge_coordinate,
     vec3 incoming_direction,
-    float distance_to_edge,
     float edge_path_distance,
     float spreading_origin_distance,
     float path_throughput,
@@ -148,21 +148,16 @@ void connectDiffractionToSource(
         incoming_distance,
         pc.source_position
     );
-    float capture = diffractionEdgeCapture(
-        edge, incoming_direction, distance_to_edge, incoming_distance
-    );
     vec3 source_direction = to_source / source_distance;
     // Visibility skips the immediate endpoint along the connection direction;
     // the strip itself is invisible to this surface-only trace.
     if (factor <= 0.0
-        || capture <= 0.0
         || !traceVisibility(edge_position, source_direction, source_distance)) {
         return;
     }
     float transmittance = segmentEdgeTransmittance(edge_position, pc.source_position, edge_id);
     float amplitude = pc.source_amplitude
         * path_throughput
-        * capture
         * factor
         * transmittance
         / max(total_path_length, RAY_EPSILON)
@@ -176,12 +171,9 @@ void connectDiffractionToSource(
 // whose directions need no preferred axis. Directions into the solid wedge
 // carry no field and are discarded; lit-side directions are kept and end at
 // their next vertex, where diffractionPressureFactor is zero. The uniform
-// density 1 / (4 PI) gives every continuation the same weight, capture * 4 PI.
+// density 1 / (4 PI) gives every continuation the same weight, 4 PI.
 bool sampleDiffractionContinuation(
     DiffractionEdge edge,
-    vec3 incoming_direction,
-    float distance_to_edge,
-    float incident_distance,
     inout uint random_state,
     inout float path_throughput,
     out vec3 continuation_direction
@@ -190,12 +182,6 @@ bool sampleDiffractionContinuation(
     if (insideSolidWedge(edge, continuation_direction)) {
         return false;
     }
-    float capture = diffractionEdgeCapture(
-        edge, incoming_direction, distance_to_edge, incident_distance
-    );
-    if (capture <= 0.0) {
-        return false;
-    }
-    path_throughput *= capture * 4.0 * PI;
+    path_throughput *= 4.0 * PI;
     return finiteFloat(path_throughput);
 }

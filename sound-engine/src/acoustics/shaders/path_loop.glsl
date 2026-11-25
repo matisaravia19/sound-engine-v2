@@ -56,8 +56,6 @@ struct PathInteraction {
     vec3 position;
     // Surface normal; unused for edge interactions.
     vec3 normal;
-    // Original proxy distance to the edge, retained for kernel normalization.
-    float distance_to_edge;
     // Meters along the edge from its authored start; edge interactions only.
     float edge_coordinate;
 };
@@ -108,7 +106,6 @@ bool prepareInteraction(
     interaction.data_id = hit.data_id;
     interaction.position = path.origin + path.direction * hit.t;
     interaction.normal = vec3(0.0);
-    interaction.distance_to_edge = 0.0;
     interaction.edge_coordinate = 0.0;
 
     if (hit.hit_type == HIT_SURFACE) {
@@ -121,10 +118,10 @@ bool prepareInteraction(
         return false;
     }
 
+    // The strip hit only locates the bend; the path itself bends on the edge.
+    // Its sampling weight was already taken at the strip hit.
     DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
-    float proxy_leg_length = length(interaction.position - path.vertex);
     interaction.position = edge.start + hit.edge_coordinates.y * edge.edge_dir;
-    interaction.distance_to_edge = hit.edge_coordinates.x;
     interaction.edge_coordinate = hit.edge_coordinates.y;
 
     vec3 edge_leg = interaction.position - path.vertex;
@@ -132,15 +129,6 @@ bool prepareInteraction(
     if (edge_leg_length <= RAY_EPSILON) {
         return false;
     }
-
-    // Moving the hit from the strip point P to the edge point E changes the
-    // distance from the vertex where the direction was sampled, so the
-    // projected density changes by the cube of the distance ratio. Distances
-    // are unfolded through mirror reflections, which preserve solid angle.
-    float sampled_distance = path.distance - path.spreading_origin_distance;
-    float density_ratio = (sampled_distance + proxy_leg_length)
-        / (sampled_distance + edge_leg_length);
-    path.pressure_weight *= density_ratio * density_ratio * density_ratio;
 
     path.direction = edge_leg / edge_leg_length;
     path.distance += edge_leg_length;
@@ -184,7 +172,6 @@ void connectInteractionToSource(
             interaction.position,
             interaction.edge_coordinate,
             path.direction,
-            interaction.distance_to_edge,
             path.distance,
             path.spreading_origin_distance,
             path.pressure_weight,
@@ -212,9 +199,6 @@ bool continuePath(inout ListenerPath path, PathInteraction interaction) {
     } else {
         sampled = sampleDiffractionContinuation(
             diffraction_edges.edges[interaction.data_id],
-            path.direction,
-            interaction.distance_to_edge,
-            path.distance - path.spreading_origin_distance,
             path.random_state,
             path.pressure_weight,
             direction
@@ -242,9 +226,10 @@ bool continuePath(inout ListenerPath path, PathInteraction interaction) {
     return finiteVector(path.origin) && finiteFloat(path.distance);
 }
 
-// Select one entire edge event, including its source connection. Applying the
-// inverse probability before that connection weights both local and future
-// contributions. Every proxy uses the same choice within the shared budget.
+// Chooses whether a strip hit passes straight or bends at the edge. Either
+// choice divides by its probability, so both stay unbiased. A bend also takes
+// the strip capture weight, measured where the ray actually hit the strip,
+// which covers its source connection and every later contribution.
 bool sampleDiffractionEvent(inout ListenerPath path, HitPayload hit) {
     DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
     // A wedge of PI or less is a plane continuation with no shadow; its strip
@@ -252,28 +237,30 @@ bool sampleDiffractionEvent(inout ListenerPath path, HitPayload hit) {
     if (edge.edge_angle_radians <= PI + DIRECTION_EPSILON) {
         return false;
     }
-    vec3 edge_position = edge.start + hit.edge_coordinates.y * edge.edge_dir;
-    vec3 incident_leg = edge_position - path.vertex;
-    float incident_length = length(incident_leg);
-    float capture_weight = diffractionEdgeCapture(
+    // Distance from the vertex where this direction was sampled to the strip
+    // hit, unfolded through mirror reflections, which preserve solid angle.
+    vec3 strip_point = path.origin + path.direction * hit.t;
+    float sampled_distance = path.distance - path.spreading_origin_distance
+        + length(strip_point - path.vertex);
+    float capture = diffractionEdgeCapture(
         edge,
-        normalizeOrZero(incident_leg),
+        path.direction,
         hit.edge_coordinates.x,
-        path.distance - path.spreading_origin_distance + incident_length
+        sampled_distance
     );
-
-    // Thin proxies have few hits but a large capture weight. Spend more of
-    // those hits on diffraction, retaining both events with bounded variance.
-    // This is proposal importance only: each chosen event divides by its PDF.
-    if (capture_weight <= 0.0) {
+    if (capture <= 0.0) {
         return false;
     }
 
-    float diffraction_probability = clamp(capture_weight / (1.0 + capture_weight), 0.05, 0.95);
-    bool diffract = randomFloat(path.random_state) < diffraction_probability;
-    float probability = diffract ? diffraction_probability : 1.0 - diffraction_probability;
-    path.pressure_weight /= probability;
-    return diffract;
+    // Thin strips have few hits but a large capture weight, so they bend more
+    // often. This only shapes variance; each choice divides by its probability.
+    float bend_probability = clamp(capture / (1.0 + capture), 0.05, 0.95);
+    if (randomFloat(path.random_state) < bend_probability) {
+        path.pressure_weight *= capture / bend_probability;
+        return true;
+    }
+    path.pressure_weight /= 1.0 - bend_probability;
+    return false;
 }
 
 // Advance traversal without bending the acoustic path or inserting an IR
