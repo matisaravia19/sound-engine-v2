@@ -212,7 +212,6 @@ bool continuePath(inout ListenerPath path, PathInteraction interaction) {
     } else {
         sampled = sampleDiffractionContinuation(
             diffraction_edges.edges[interaction.data_id],
-            interaction.position,
             path.direction,
             interaction.distance_to_edge,
             path.distance - path.spreading_origin_distance,

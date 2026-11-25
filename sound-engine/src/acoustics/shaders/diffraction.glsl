@@ -170,17 +170,15 @@ void connectDiffractionToSource(
     depositPressure(total_path_length, amplitude, listener_arrival_direction);
 }
 
-// Samples the direction leaving an edge bend. The knife-edge loss is applied
-// at the next vertex, so this is only a proposal: a power-cosine lobe toward
-// the source keeps the common edge-to-source bend cheap, and a uniform sphere
-// component keeps every direction reachable, for example toward a second edge.
-// The throughput gains this bend's capture measure divided by the mixture PDF.
-const float DIFFRACTION_GUIDE_PROBABILITY = 0.8;
-const float DIFFRACTION_GUIDE_EXPONENT = 32.0;
-
+// Samples the direction leaving an edge bend uniformly over the sphere. The
+// direct edge-to-source bend is already covered by connectDiffractionToSource,
+// so continuations only feed longer paths (edge -> surface or edge -> edge),
+// whose directions need no preferred axis. Directions into the solid wedge
+// carry no field and are discarded; lit-side directions are kept and end at
+// their next vertex, where diffractionPressureFactor is zero. The uniform
+// density 1 / (4 PI) gives every continuation the same weight, capture * 4 PI.
 bool sampleDiffractionContinuation(
     DiffractionEdge edge,
-    vec3 edge_position,
     vec3 incoming_direction,
     float distance_to_edge,
     float incident_distance,
@@ -188,32 +186,16 @@ bool sampleDiffractionContinuation(
     inout float path_throughput,
     out vec3 continuation_direction
 ) {
-    vec3 guide_axis = normalizeOrZero(pc.source_position - edge_position);
-    float guide_probability = dot(guide_axis, guide_axis) > 0.0
-        ? DIFFRACTION_GUIDE_PROBABILITY
-        : 0.0;
-    if (randomFloat(random_state) < guide_probability) {
-        float lobe_pdf;
-        if (!samplePowerCosine(guide_axis, DIFFRACTION_GUIDE_EXPONENT, random_state,
-                               continuation_direction, lobe_pdf)) {
-            return false;
-        }
-    } else {
-        continuation_direction = uniformSphereDirection(random_state);
-    }
+    continuation_direction = uniformSphereDirection(random_state);
     if (insideSolidWedge(edge, continuation_direction)) {
         return false;
     }
-
-    float pdf = guide_probability
-            * powerCosinePdf(dot(guide_axis, continuation_direction), DIFFRACTION_GUIDE_EXPONENT)
-        + (1.0 - guide_probability) / (4.0 * PI);
     float capture = diffractionEdgeCapture(
         edge, incoming_direction, distance_to_edge, incident_distance
     );
-    if (!finiteFloat(pdf) || pdf <= 0.0 || capture <= 0.0) {
+    if (capture <= 0.0) {
         return false;
     }
-    path_throughput *= capture / pdf;
+    path_throughput *= capture * 4.0 * PI;
     return finiteFloat(path_throughput);
 }
