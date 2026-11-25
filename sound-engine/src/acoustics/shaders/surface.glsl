@@ -12,8 +12,8 @@ float surfaceSourceResponse(
     vec3 source_direction,
     float source_fraction
 ) {
-    // These are pressure-domain local responses. The normalized lobe value
-    // includes directional density, with pressure gains converted before scene upload.
+    // These are energy-domain local responses: reflected energy fractions times
+    // a normalized lobe density. Energy fractions are converted on the host.
     float response = 0.0;
     // Because incoming_direction points toward the surface, reflect() produces
     // the backward path's ideal outgoing reflection direction.
@@ -25,14 +25,14 @@ float surfaceSourceResponse(
         ? clamp(16384.0 * source_fraction * source_fraction, 64.0, 1024.0)
         : specularExponent(material.roughness);
     if (dot(source_direction, normal) > DIRECTION_EPSILON) {
-        response += material.specular_pressure
+        response += material.specular_energy
             * foldedPowerCosinePdf(
                 source_direction,
                 reflection_axis,
                 normal,
                 connection_exponent
             );
-        response += material.rough_pressure
+        response += material.rough_energy
             * foldedPowerCosinePdf(
                 source_direction,
                 reflection_axis,
@@ -52,7 +52,8 @@ void connectSurfaceToSource(
     float spreading_origin_distance,
     float path_throughput,
     float monte_carlo_normalization,
-    vec3 listener_arrival_direction
+    vec3 listener_arrival_direction,
+    float edge_factor
 ) {
     // Next-event estimation explicitly connects every accepted surface vertex
     // to the point source. It preserves this path's accumulated listener-side
@@ -81,13 +82,16 @@ void connectSurfaceToSource(
     if (local_response <= 0.0) {
         return;
     }
-    if (!traceVisibility(hit_position + normal * RAY_EPSILON, source_direction, source_distance)) {
+    if (edge_factor <= 0.0
+        || !traceVisibility(hit_position + normal * RAY_EPSILON, source_direction, source_distance)) {
         return;
     }
+    float transmittance = segmentEdgeTransmittance(hit_position, pc.source_position, NO_EDGE);
 
-    // The previous edge already carries the incident capture measure.
-    // Apply suffix spreading once; the acoustic delay still uses the full path.
-    float spreading = 1.0 / max(total_path_length - spreading_origin_distance, RAY_EPSILON);
+    // Energy spreads over the whole unfolded path, including any edge bends;
+    // edge_factor carries the knife-edge loss of the path's pending edge.
+    float spreading_length = max(total_path_length, RAY_EPSILON);
+    float spreading = 1.0 / (spreading_length * spreading_length);
     // A normalized reflection lobe is a density in source-connection solid
     // angle, while this estimator integrates uniformly sampled listener solid
     // angle. For a planar first reflection, perturbing the listener direction
@@ -99,13 +103,15 @@ void connectSurfaceToSource(
     // this is not an accumulated differential for those paths.
     float angular_scale = connection_path_length / max(source_distance, RAY_EPSILON);
     float source_connection_jacobian = angular_scale * angular_scale;
-    float amplitude = pc.source_amplitude
+    float energy = pc.source_amplitude * pc.source_amplitude
         * path_throughput
         * local_response
         * source_connection_jacobian
         * spreading
+        * transmittance
+        * edge_factor
         * monte_carlo_normalization;
-    depositPressure(total_path_length, amplitude, listener_arrival_direction);
+    depositEnergy(total_path_length, energy, listener_arrival_direction);
 }
 
 // Samples exactly one of:
@@ -123,9 +129,10 @@ bool sampleSurfaceContinuation(
     out bool mirror_delta
 ) {
     mirror_delta = false;
-    // Branch selection operates in the pressure domain. Choosing one branch,
-    // rather than emitting both, keeps one continuation ray per invocation.
-    float weights[2] = float[2](material.specular_pressure, material.rough_pressure);
+    // Branch selection is proportional to each lobe's reflected energy.
+    // Choosing one branch, rather than emitting both, keeps one continuation
+    // ray per invocation.
+    float weights[2] = float[2](material.specular_energy, material.rough_energy);
     float weight_sum = weights[0] + weights[1];
     if (!finiteFloat(weight_sum) || weight_sum <= 0.0) {
         return false;

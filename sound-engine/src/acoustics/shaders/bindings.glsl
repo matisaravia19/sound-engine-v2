@@ -12,7 +12,10 @@ const uint OUTPUT_CHANNELS_STEREO = 1;
 const uint OUTPUT_CHANNELS_BINAURAL = 2;
 // Visibility rays see physical surfaces only. Continuation rays additionally
 // see virtual diffraction strips, whose instances use the disjoint 0x02 mask.
+// Strip-only traces enumerate the edges a clear segment passes near, so their
+// lit-side knife-edge loss can be applied without treating strips as occluders.
 const uint SURFACE_GEOMETRY_MASK = 0x01;
+const uint DIFFRACTION_STRIP_MASK = 0x02;
 const uint CONTINUATION_GEOMETRY_MASK = 0x03;
 
 // -----------------------------------------------------------------------------
@@ -27,15 +30,17 @@ struct IrSample {
 };
 
 // Float storage-buffer atomics are a required device feature. Every completed
-// path can therefore deposit pressure without an intermediate contribution
-// list, fixed-point encoding, or a later hit-to-IR compute pass.
+// path deposits nonnegative acoustic energy into its nearest sample without an
+// intermediate contribution list. A compute pass converts each accumulated
+// sample energy to pressure (its square root) after tracing completes.
 layout(std430, set = 0, binding = 1) buffer IrBuffer {
     IrSample samples[];
 } ir;
 
+// Reflected energy fractions per lobe; their sum is the reflected fraction 1 - alpha.
 struct SceneMaterial {
-    float specular_pressure;
-    float rough_pressure;
+    float specular_energy;
+    float rough_energy;
     float roughness;
 };
 
@@ -67,4 +72,6 @@ layout(push_constant) uniform PushConstants {
     layout(offset = 72) float minimum_throughput;
     layout(offset = 76) float head_radius_meters;
     layout(offset = 80) float max_ild_db;
+    // Broadband stand-in for the frequency-dependent knife-edge loss, in meters.
+    layout(offset = 84) float diffraction_wavelength;
 } pc;

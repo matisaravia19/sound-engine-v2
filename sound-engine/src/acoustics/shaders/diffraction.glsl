@@ -59,74 +59,95 @@ bool diffractionShadowDomain(
     return valid_angle_measure > DIRECTION_EPSILON;
 }
 
-// Broadband scalar approximation, not an exact BTM or frequency-domain UTD
-// coefficient. The four rational terms include both wedge-face distances;
-// axial mismatch narrows the response near the incident shadow boundary.
-// A 0.02-radian floor bounds variance at that boundary. See the derivation and
-// limitations in references/scalar-diffraction-validation.md.
+// Width of the regularized axial proposal near the incident shadow boundary.
+// It shapes continuation sampling only; it carries no acoustic gain.
 const float DIFFRACTION_ANGULAR_FLOOR = 0.02;
 
-float diffractionScalarResponse(
+// True when `outgoing_direction` leaves the edge into the geometric shadow of
+// `incoming_direction`, the region the straight path cannot reach. Lit-side
+// bends carry no energy: there the clear straight path already holds the
+// attenuated total field, so adding a bend would double count it.
+bool edgeOutgoingInShadow(
     DiffractionEdge edge,
     vec3 incoming_direction,
-    vec3 outgoing_direction,
-    bool shadow_only
+    vec3 outgoing_direction
 ) {
-    float incoming_axial = dot(incoming_direction, edge.edge_dir);
-    float outgoing_axial = dot(outgoing_direction, edge.edge_dir);
-    vec3 incoming_radial = incoming_direction - incoming_axial * edge.edge_dir;
-    vec3 outgoing_radial = outgoing_direction - outgoing_axial * edge.edge_dir;
-    float incoming_radius = length(incoming_radial);
+    vec3 incoming_radial;
+    vec3 parallel_component;
+    float incoming_radius;
+    float measure;
+    float start;
+    float end;
+    if (!diffractionShadowDomain(edge, incoming_direction, incoming_radial, incoming_radius,
+                                 parallel_component, measure, start, end)) {
+        return false;
+    }
+    vec3 outgoing_radial = outgoing_direction
+        - dot(outgoing_direction, edge.edge_dir) * edge.edge_dir;
     float outgoing_radius = length(outgoing_radial);
-    if (min(incoming_radius, outgoing_radius) <= DIRECTION_EPSILON) {
+    if (outgoing_radius <= DIRECTION_EPSILON) {
+        return false;
+    }
+    outgoing_radial /= outgoing_radius;
+    if (insideSolidWedge(edge, outgoing_radial)) {
+        return false;
+    }
+    // Same signed rotation as the continuation proposal's shadow interval.
+    float angle = atan(dot(edge.edge_dir, cross(incoming_radial, outgoing_radial)),
+                       dot(incoming_radial, outgoing_radial));
+    return angle >= start && angle <= end;
+}
+
+// Shadow-side knife-edge energy factor for a path bent at `edge_position`,
+// spread along the edge so the Monte Carlo edge integral recovers it.
+//
+// The path is unfolded into a straight incident leg of length `incoming_length`
+// and a straight outgoing leg of length `outgoing_length`. Its endpoints are
+// the virtual receiver V = E - a * incoming and virtual source S = E + b * out.
+// The loss is evaluated once at the stationary edge point between V and S,
+// rather than at each sampled point, so off-stationary samples do not bias it.
+// A normalized Gaussian in edge coordinate then distributes that value over
+// about one Fresnel zone, sqrt(lambda d1 d2 / (d1 + d2)). Its integral is one,
+// so the edge integral of capture * factor equals the stationary value; the
+// part of the kernel beyond a finite edge's ends is lost, as it should be.
+const float DIFFRACTION_MIN_KERNEL_WIDTH = 0.01;
+const float INV_SQRT_TWO_PI = 0.39894228040143267794;
+
+float diffractionEnergyFactor(
+    DiffractionEdge edge,
+    vec3 edge_position,
+    float edge_coordinate,
+    vec3 incoming_direction,
+    float incoming_length,
+    vec3 outgoing_direction,
+    float outgoing_length
+) {
+    if (incoming_length <= RAY_EPSILON || outgoing_length <= RAY_EPSILON) {
         return 0.0;
     }
-    vec3 incident_side = -incoming_radial / incoming_radius;
-    vec3 outgoing_side = outgoing_radial / outgoing_radius;
-    float incident_angle = mod(atan(
-        dot(edge.edge_dir, cross(edge.positive_shadow_dir, incident_side)),
-        dot(edge.positive_shadow_dir, incident_side)
-    ) + TWO_PI, TWO_PI);
-    float outgoing_angle = mod(atan(
-        dot(edge.edge_dir, cross(edge.positive_shadow_dir, outgoing_side)),
-        dot(edge.positive_shadow_dir, outgoing_side)
-    ) + TWO_PI, TWO_PI);
-    float near_angle = min(incident_angle, outgoing_angle);
-    float far_angle = max(incident_angle, outgoing_angle);
-    float bend = far_angle - near_angle - PI;
-    float exterior = edge.edge_angle_radians;
-    if (far_angle > exterior + DIRECTION_EPSILON || (shadow_only && bend <= 0.0)) {
-        return 0.0;
-    }
-    float face_a = near_angle;
-    float face_b = max(exterior - far_angle, 0.0);
-    vec4 angle = vec4(bend, bend + 2.0 * face_a, bend + 2.0 * face_b,
-                      2.0 * (exterior - PI) - bend);
-    float axial_mismatch = incoming_axial / incoming_radius
-        - outgoing_axial / outgoing_radius;
-    vec4 angle_squared = angle * angle;
-    vec4 taper = max(vec4(0.0), vec4(1.0) - angle_squared / (exterior * exterior));
-    // Only the shadow-boundary term needs its numerator regularized.
-    // Keep the other three face terms unchanged away from that boundary.
-    vec4 regularized_angle = angle;
-    regularized_angle.x = sqrt(angle_squared.x
-        + DIFFRACTION_ANGULAR_FLOOR * DIFFRACTION_ANGULAR_FLOOR);
-    // Extend the same four-term approximation across the shadow boundary.
-    // The leading term changes sign; no separately windowed lit correction is
-    // added. This local approximation does not guarantee field continuity.
-    if (bend <= 0.0) {
-        regularized_angle.x = -regularized_angle.x;
-    }
-    vec4 terms = regularized_angle * taper / (angle_squared + vec4(
-        axial_mismatch * axial_mismatch
-        + DIFFRACTION_ANGULAR_FLOOR * DIFFRACTION_ANGULAR_FLOOR));
-    return dot(terms, vec4(1.0)) / TWO_PI;
+    vec3 virtual_receiver = edge_position - incoming_length * incoming_direction;
+    vec3 virtual_source = edge_position + outgoing_length * outgoing_direction;
+    float stationary_t;
+    float receiver_distance;
+    float source_distance;
+    float detour;
+    edgeStationaryPath(edge, virtual_receiver, virtual_source,
+                       stationary_t, receiver_distance, source_distance, detour);
+    float wavelength = max(pc.diffraction_wavelength, RAY_EPSILON);
+    float nu = 2.0 * sqrt(detour / wavelength);
+    float fresnel_width = sqrt(wavelength * receiver_distance * source_distance
+        / max(receiver_distance + source_distance, RAY_EPSILON));
+    float sigma = max(0.5 * fresnel_width, DIFFRACTION_MIN_KERNEL_WIDTH);
+    float offset = (edge_coordinate - stationary_t) / sigma;
+    float kernel = INV_SQRT_TWO_PI / sigma * exp(-0.5 * offset * offset);
+    float factor = knifeEdgeEnergyFactor(nu) * kernel;
+    return finiteFloat(factor) ? factor : 0.0;
 }
 
 // Maps a normalized proxy strip to edge-line measure. K has units 1/m,
 // so K*a/cos(i) is dimensionless. With the projected solid-angle density,
-// this leaves incident 1/a spreading per unit edge length. Both estimators
-// must use this same factor; inserting K alone would break scene-scale laws.
+// integrating it over listener solid angle gives the edge integral of 1/a.
+// Energy estimators use diffractionEnergyCapture, which removes that 1/a.
 float diffractionCaptureWeight(
     DiffractionEdge edge,
     vec3 incoming_direction,
@@ -152,65 +173,38 @@ float diffractionCaptureWeight(
     return radial_kernel * incoming_distance / projected_incidence;
 }
 
-// Source connections retain the bilateral scalar response. Continued edge
-// interactions retain shadow-only response, evaluated at their physical endpoint.
-bool diffractionSourceResponse(
+
+// Converts listener solid angle at a strip hit into plain edge length, so
+// the integral of capture * diffractionEnergyFactor over listener directions
+// is the stationary knife-edge factor itself. Incident spreading is not part
+// of this measure; the path's total 1/length^2 is applied at the source.
+float diffractionEnergyCapture(
     DiffractionEdge edge,
     vec3 incoming_direction,
-    vec3 source_direction,
     float distance_to_edge,
-    float incoming_distance,
-    out float response
+    float incoming_distance
 ) {
-    vec3 incoming_perpendicular;
-    float perpendicular_length;
-    vec3 parallel_component;
-    float valid_angle_measure;
-    float angle_start;
-    float angle_end;
-    if (!diffractionShadowDomain(
-        edge,
-        incoming_direction,
-        incoming_perpendicular,
-        perpendicular_length,
-        parallel_component,
-        valid_angle_measure,
-        angle_start,
-        angle_end
-    )) {
-        return false;
-    }
-
-    // Source connections must stay outside the solid wedge.
-    vec3 source_perpendicular = source_direction
-        - dot(source_direction, edge.edge_dir) * edge.edge_dir;
-    source_perpendicular = normalizeOrZero(source_perpendicular);
-    if (dot(source_perpendicular, source_perpendicular) <= 0.0
-        || insideSolidWedge(edge, source_perpendicular)) {
-        return false;
-    }
-
-    float capture_weight = diffractionCaptureWeight(
-        edge, incoming_direction, distance_to_edge, incoming_distance
-    );
-    float directional_shape = diffractionScalarResponse(
-        edge, incoming_direction, source_direction, false
-    );
-    response = capture_weight * directional_shape;
-    return response != 0.0 && finiteFloat(response);
+    return diffractionCaptureWeight(edge, incoming_direction, distance_to_edge, incoming_distance)
+        * incoming_distance;
 }
 
 // Performs next-event estimation for listener -> ... -> edge -> source.
+// Only connections into the edge's geometric shadow contribute; a lit source
+// is reached by the clear straight path instead. `edge_factor` is the frozen
+// knife-edge factor of an earlier edge on this path, or one.
 void connectDiffractionToSource(
     DiffractionEdge edge,
+    uint edge_id,
     vec3 edge_hit_position,
+    float edge_coordinate,
     vec3 incoming_direction,
     float distance_to_edge,
     float edge_path_distance,
     float spreading_origin_distance,
     float path_throughput,
     float monte_carlo_normalization,
-    vec3 listener_arrival_direction
+    vec3 listener_arrival_direction,
+    float edge_factor
 ) {
     // Interaction preparation already reached the physical edge. The source
     // connection evaluates its local response using that same path state.
@@ -220,20 +214,28 @@ void connectDiffractionToSource(
         return;
     }
     float total_path_length = edge_path_distance + source_distance;
-    if (total_path_length > pc.maximum_path_length) {
+    if (total_path_length > pc.maximum_path_length || edge_factor <= 0.0) {
         return;
     }
 
     vec3 source_direction = to_source / source_distance;
-    float local_response;
-    if (!diffractionSourceResponse(
+    if (!edgeOutgoingInShadow(edge, incoming_direction, source_direction)) {
+        return;
+    }
+    float incoming_distance = edge_path_distance - spreading_origin_distance;
+    float capture = diffractionEnergyCapture(
+        edge, incoming_direction, distance_to_edge, incoming_distance
+    );
+    float local_factor = diffractionEnergyFactor(
         edge,
+        edge_hit_position,
+        edge_coordinate,
         incoming_direction,
+        incoming_distance,
         source_direction,
-        distance_to_edge,
-        edge_path_distance - spreading_origin_distance,
-        local_response
-    )) {
+        source_distance
+    );
+    if (capture <= 0.0 || local_factor <= 0.0) {
         return;
     }
     // Visibility skips the immediate endpoint along the connection direction;
@@ -241,17 +243,21 @@ void connectDiffractionToSource(
     if (!traceVisibility(edge_hit_position, source_direction, source_distance)) {
         return;
     }
-    // The local capture measure contains incident spreading. Only the final
-    // edge-to-source leg remains; using total length here would count it twice.
-    float spreading = 1.0 / source_distance;
-    float amplitude = pc.source_amplitude
+    float transmittance = segmentEdgeTransmittance(
+        edge_hit_position,
+        pc.source_position,
+        edge_id
+    );
+    float spreading_length = max(total_path_length, RAY_EPSILON);
+    float energy = pc.source_amplitude * pc.source_amplitude
         * path_throughput
-        * local_response
-        * spreading
+        * capture
+        * local_factor
+        * edge_factor
+        * transmittance
+        / (spreading_length * spreading_length)
         * monte_carlo_normalization;
-    // Cubic interpolation reduces phase-dependent cancellation error using
-    // four atomics per channel and no per-connection trigonometric kernel.
-    depositStablePressure(total_path_length, amplitude, listener_arrival_direction, true);
+    depositEnergy(total_path_length, energy, listener_arrival_direction);
 }
 
 // Samples a solid-angle proposal for one continued edge event. Finite axial
@@ -416,11 +422,13 @@ bool sampleDiffractionContinuation(
         guide_pdf = powerCosinePdf(dot(guide_axis, continuation_direction), guide_exponent);
     }
     float pdf = (1.0 - guide_probability) * base_pdf + guide_probability * guide_pdf;
-    float capture_weight = diffractionCaptureWeight(edge, incoming_direction,
-                                                    distance_to_edge, incident_distance);
-    if (!finiteFloat(pdf) || pdf <= 0.0 || capture_weight <= 0.0) {
+    float capture = diffractionEnergyCapture(edge, incoming_direction,
+                                             distance_to_edge, incident_distance);
+    if (!finiteFloat(pdf) || pdf <= 0.0 || capture <= 0.0) {
         return false;
     }
-    path_throughput *= capture_weight / pdf;
+    // The knife-edge factor needs the realized outgoing leg and the unfolded
+    // source distance, so the path applies it at each later source connection.
+    path_throughput *= capture / pdf;
     return finiteFloat(path_throughput);
 }

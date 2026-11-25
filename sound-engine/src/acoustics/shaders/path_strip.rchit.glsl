@@ -6,7 +6,7 @@
 // The procedural intersection stage has already found the virtual strip hit.
 // This closest-hit stage labels the event and forwards its radial distance and
 // finite-edge coordinate. Ray generation verifies and advances the incoming
-// segment to the physical edge before updating the ray's pressure weight.
+// segment to the physical edge before updating the ray's energy weight.
 
 layout(location = 0) rayPayloadInEXT HitPayload payload;
 hitAttributeEXT vec2 diffraction_hit;

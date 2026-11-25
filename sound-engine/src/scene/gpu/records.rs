@@ -4,32 +4,28 @@ use crate::gpu::rt::RtAabbSpec;
 use crate::scene::{DiffractionEdge, Material};
 use glam::{Mat4, Vec3};
 
-/// Broadband pressure coefficients matching `SceneMaterial` in the acoustic shaders.
+/// Broadband reflected energy fractions matching `SceneMaterial` in the acoustic shaders.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub(super) struct GpuMaterial {
-    /// Pressure gain assigned to the smooth or glossy reflection lobe.
-    pub(super) specular_pressure: f32,
-    /// Pressure gain assigned to the rough reflection lobe.
-    pub(super) rough_pressure: f32,
+    /// Fraction of incident energy reflected into the smooth or glossy lobe.
+    pub(super) specular_energy: f32,
+    /// Fraction of incident energy reflected into the rough (scattered) lobe.
+    pub(super) rough_energy: f32,
     /// Authored roughness clamped to the shader's unit interval.
     pub(super) roughness: f32,
 }
 
 impl From<&Material> for GpuMaterial {
-    /// Converts authored energy fractions to normalized reflection pressure gains.
+    /// Splits the authored reflected energy `1 - absorption` by the scattering coefficient.
     fn from(material: &Material) -> Self {
         let reflection = 1.0 - material.absorption.clamp(0.0, 1.0);
         let scattering = material.scattering.clamp(0.0, 1.0);
-        // The transport sums these lobes as pressure, not independent energies.
-        // Normalize their relative amplitudes so branch sampling cannot multiply
-        // reflected throughput by sqrt(1-s) + sqrt(s) at every interaction.
-        let specular = (1.0 - scattering).sqrt();
-        let rough = scattering.sqrt();
-        let reflection_pressure = reflection.sqrt() / (specular + rough);
+        // The transport carries energy, so the two lobes are independent
+        // energy fractions whose sum is the reflected energy.
         Self {
-            specular_pressure: reflection_pressure * specular,
-            rough_pressure: reflection_pressure * rough,
+            specular_energy: reflection * (1.0 - scattering),
+            rough_energy: reflection * scattering,
             roughness: material.roughness.clamp(0.0, 1.0),
         }
     }

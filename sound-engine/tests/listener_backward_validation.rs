@@ -44,13 +44,12 @@ fn validate_direct_and_ray_count_invariance(gpu: &VkBackend) -> SoundResult<()> 
         "direct path must not scale with listener ray count",
     )?;
     require(
-        nonzero_samples(&low) <= 16,
-        "windowed-sinc direct deposition must touch at most sixteen samples",
+        nonzero_samples(&low) == 1,
+        "direct energy must be deposited into a single sample",
     )?;
-    let expected_position = SAMPLE_RATE as f32 / 343.0;
     require(
-        (signed_arrival_centroid(&low) - expected_position).abs() < 0.01,
-        "direct path centroid must match its fractional arrival time",
+        low.samples[nearest_arrival_sample(1.0)].left > 0.0,
+        "direct path must arrive at the sample nearest its travel time",
     )
 }
 
@@ -96,21 +95,22 @@ fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
             };
             let ir = trace(gpu, scene, settings, query)?;
             let reflected_distance = vec3(-source.x, source.y, source.z).distance(listener);
-            let expected_pressure = 0.75_f32.sqrt() / reflected_distance;
-            let measured_pressure = signed_channel_sum(&ir) - source.distance(listener).recip();
+            let expected_energy = 0.75 / (reflected_distance * reflected_distance);
+            let measured_energy = channel_energy(&ir) - source.distance_squared(listener).recip();
             require_relative_close(
-                measured_pressure,
-                expected_pressure,
+                measured_energy,
+                expected_energy,
                 0.02,
-                "smooth reflection pressure must agree with the planar reference within 2%",
+                "smooth reflection energy must agree with the planar reference within 2%",
             )?;
             let cutoff = ((source.distance(listener) + reflected_distance) * 0.5 / 343.0
                 * SAMPLE_RATE as f32) as usize;
             let mut mass = 0.0;
             let mut moment = 0.0;
             for (index, sample) in ir.samples.iter().enumerate().skip(cutoff) {
-                mass += sample.left;
-                moment += index as f32 * sample.left;
+                let energy = sample.left * sample.left;
+                mass += energy;
+                moment += index as f32 * energy;
             }
             let centroid = moment / mass;
             let expected_sample = reflected_distance / 343.0 * SAMPLE_RATE as f32;
@@ -119,7 +119,7 @@ fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
                 "smooth reflection centroid must be within 0.75 samples of the planar reference",
             )?;
             println!(
-                "reflection seed={seed} source_x={} pressure={measured_pressure:.8} expected={expected_pressure:.8} delay_error_samples={:.4}",
+                "reflection seed={seed} source_x={} energy={measured_energy:.8} expected={expected_energy:.8} delay_error_samples={:.4}",
                 source.x,
                 centroid - expected_sample
             );
@@ -148,12 +148,12 @@ fn validate_diffraction_convergence_and_radius(gpu: &VkBackend) -> SoundResult<(
         query,
     )?;
     require(
-        nonzero_samples(&high) > 2 && channel_sum(&high) > 0.0,
+        nonzero_samples(&high) > 2 && channel_energy(&high) > 0.0,
         "authored edge must produce a distribution of diffraction delays",
     )?;
     require_relative_close(
-        channel_sum(&low),
-        channel_sum(&high),
+        channel_energy(&low),
+        channel_energy(&high),
         0.35,
         "diffraction level must converge without ray-count scaling",
     )?;
@@ -161,8 +161,8 @@ fn validate_diffraction_convergence_and_radius(gpu: &VkBackend) -> SoundResult<(
     let narrow = trace(gpu, diffraction_scene(Some(0.3)), config(262_144, 1), query)?;
     let wide = trace(gpu, diffraction_scene(Some(0.6)), config(262_144, 1), query)?;
     require_relative_close(
-        channel_sum(&narrow),
-        channel_sum(&wide),
+        channel_energy(&narrow),
+        channel_energy(&wide),
         0.35,
         "normalized diffraction level must remain stable across proxy radii",
     )
@@ -294,14 +294,15 @@ fn signed_channel_sum(ir: &IrSnapshot) -> f32 {
     ir.samples.iter().map(|sample| sample.left).sum()
 }
 
-fn signed_arrival_centroid(ir: &IrSnapshot) -> f32 {
-    let pressure = signed_channel_sum(ir);
-    ir.samples
-        .iter()
-        .enumerate()
-        .map(|(index, sample)| index as f32 * sample.left)
-        .sum::<f32>()
-        / pressure
+/// Left-channel energy. Published samples are square roots of summed path
+/// energies, so energies of separate arrivals add while pressures do not.
+fn channel_energy(ir: &IrSnapshot) -> f32 {
+    ir.samples.iter().map(|sample| sample.left * sample.left).sum()
+}
+
+/// IR sample nearest the arrival time of a path of the given length.
+fn nearest_arrival_sample(path_length: f32) -> usize {
+    (path_length / 343.0 * SAMPLE_RATE as f32).round() as usize
 }
 
 fn nonzero_samples(ir: &IrSnapshot) -> usize {
@@ -372,8 +373,8 @@ mod reflection_tests {
             "short direct IR must preserve 1/d pressure",
         )?;
         require(
-            (signed_arrival_centroid(&ir) - SAMPLE_RATE as f32 / 343.0).abs() < 0.01,
-            "short direct IR must preserve fractional arrival time",
+            nonzero_samples(&ir) == 1 && ir.samples[nearest_arrival_sample(1.0)].left > 0.0,
+            "short direct IR must arrive at the sample nearest its travel time",
         )
     }
 
@@ -433,15 +434,16 @@ mod reflection_tests {
                 .all(|s| s.left.abs() < 1.0e-6),
             "a straight crossing must consume the second interaction before the next wall",
         )?;
-        let late_pressure =
-            |ir: &IrSnapshot| -> f32 { ir.samples[late_start..].iter().map(|s| s.left).sum() };
+        let late_pressure = |ir: &IrSnapshot| -> f32 {
+            ir.samples[late_start..].iter().map(|s| s.left * s.left).sum()
+        };
         eprintln!(
             "two reflections: reference={}, budget2={}, budget3={}",
             late_pressure(&reference),
             late_pressure(&exhausted),
             late_pressure(&with_proxy)
         );
-        // Roulette preserves the mean pressure, not identical samples or RNG.
+        // Roulette preserves the mean energy, not identical samples or RNG.
         require_relative_close(
             late_pressure(&reference),
             late_pressure(&with_proxy),
@@ -481,12 +483,13 @@ mod reflection_tests {
         let reflected_distance = 17.0_f32.sqrt();
         let reflected_sample = (reflected_distance * SAMPLE_RATE as f32 / 343.0).round() as usize;
         let direct_sample = (SAMPLE_RATE as f32 / 343.0).round() as usize;
+        // Windowed energy per channel; the window spans binaural shifts and
+        // the reflection lobe's neighboring samples without mixing arrivals.
         let pressure = |ir: &IrSnapshot, center: usize| -> [f32; 2] {
             let mut result = [0.0; 2];
-            // Include binaural shifts and fractional-delay taps without mixing arrivals.
             for s in &ir.samples[center - 48..=center + 48] {
-                result[0] += s.left;
-                result[1] += s.right;
+                result[0] += s.left * s.left;
+                result[1] += s.right * s.right;
             }
             result
         };
@@ -525,14 +528,14 @@ mod reflection_tests {
             let direct = pressure(&reference, direct_sample);
             let reflected = pressure(&reference, reflected_sample);
             require(
-                (direct[0].hypot(direct[1]) - 1.0).abs() < 1e-4,
-                "direct pressure must equal 1/d",
+                (direct[0] + direct[1] - 1.0).abs() < 1e-4,
+                "direct energy must equal 1/d^2",
             )?;
             require_relative_close(
-                reflected[0].hypot(reflected[1]),
-                0.8 / reflected_distance,
+                reflected[0] + reflected[1],
+                0.64 / (reflected_distance * reflected_distance),
                 0.03,
-                "reflection pressure must equal sqrt(1-absorption)/image distance",
+                "reflection energy must equal (1-absorption)/image distance^2",
             )?;
             scene.diffraction_edges.push(DiffractionEdge {
                 id: 1,
@@ -547,7 +550,7 @@ mod reflection_tests {
             let exhausted = trace(&gpu, scene.clone(), settings, query)?;
             let lost_reflected = pressure(&exhausted, reflected_sample);
             require(
-                lost_reflected[0].hypot(lost_reflected[1]) < 1.0e-6,
+                lost_reflected[0] + lost_reflected[1] < 1.0e-12,
                 "a proxy must consume the sole interaction before the mirror wall",
             )?;
 
@@ -582,7 +585,7 @@ mod reflection_tests {
             let exhausted = trace(&gpu, scene.clone(), settings, query)?;
             let lost_reflected = pressure(&exhausted, reflected_sample);
             require(
-                lost_reflected[0].hypot(lost_reflected[1]) < 1.0e-6,
+                lost_reflected[0] + lost_reflected[1] < 1.0e-12,
                 "two straight proxies must exhaust two interactions before the wall",
             )?;
             settings.tracing.max_bounces = 3;

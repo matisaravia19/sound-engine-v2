@@ -6,7 +6,11 @@ use crate::core::config::OutputChannels;
 use crate::core::error::SoundResult;
 use crate::core::units::SPEED_OF_SOUND_METERS_PER_SECOND;
 use crate::gpu::backend::VkBackend;
-use crate::gpu::compute::BufferBarrierSpec;
+use crate::gpu::StorageBufferWrite;
+use crate::gpu::compute::{
+    BufferBarrierSpec, ComputeContext, ComputePipelineSpec, DispatchSpec, PipelineId,
+    PushConstantSpec,
+};
 use crate::gpu::rt::{
     OwnedRtPipeline, RtDescriptorBindingSpec, RtDescriptorWrite, RtPipelineSpec,
     RtPushConstantSpec, RtShaderGroupSpec, RtTraceSpec,
@@ -19,16 +23,32 @@ use std::sync::Arc;
 
 const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/shaders");
 
-/// Listener-originated acoustic path tracer that deposits pressure paths directly into a GPU IR.
+/// Frequency whose wavelength sets the broadband knife-edge diffraction loss.
+///
+/// The knife-edge loss depends on wavelength, but the traced IR carries one
+/// broadband energy per sample, so a single representative frequency stands in
+/// for the whole spectrum until paths carry frequency bands.
+pub(crate) const DIFFRACTION_REFERENCE_FREQUENCY_HZ: f32 = 1000.0;
+
+/// Workgroup width of `ir_energy_to_pressure.comp.glsl`.
+const ENERGY_TO_PRESSURE_WORKGROUP_SIZE: u32 = 256;
+
+/// Listener-originated acoustic path tracer that builds a GPU pressure IR from path energies.
 ///
 /// The ray-generation invocation owns all path state and performs sequential
-/// continuation and source-visibility traces. The RT pipeline has recursion
-/// depth one because hit shaders only report compact traversal results.
-/// Scenes own their traversal structures, so queries can share this pipeline
-/// without retaining or rebuilding another scene's geometry.
+/// continuation and source-visibility traces, accumulating each path's energy
+/// into its nearest sample. A compute pass then replaces every sample's energy
+/// with its square root, the pressure published as the IR. The RT pipeline has
+/// recursion depth one because hit shaders only report compact traversal
+/// results. Scenes own their traversal structures, so queries can share this
+/// pipeline without retaining or rebuilding another scene's geometry.
 pub struct AcousticPipeline {
     config: AcousticPipelineConfig,
     listener_pipeline: OwnedRtPipeline,
+    /// Compute context that owns `energy_to_pressure_pipeline`; released on drop.
+    compute: Arc<ComputeContext>,
+    /// In-place per-sample square root applied after tracing.
+    energy_to_pressure_pipeline: PipelineId,
 }
 
 #[repr(C)]
@@ -49,6 +69,7 @@ struct ListenerTracePushConstants {
     minimum_throughput: f32,
     head_radius_meters: f32,
     max_ild_db: f32,
+    diffraction_wavelength: f32,
 }
 
 impl AcousticPipeline {
@@ -118,9 +139,21 @@ impl AcousticPipeline {
             max_ray_recursion_depth: 1,
         })?;
         let listener_pipeline = gpu.rt_context().own_pipeline(listener_pipeline);
+        let energy_to_pressure_shader = load_shader(
+            gpu,
+            ShaderStage::Compute,
+            "ir_energy_to_pressure.comp.glsl",
+        )?;
+        let energy_to_pressure_pipeline = gpu.compute().create_pipeline(ComputePipelineSpec {
+            shader_id: energy_to_pressure_shader,
+            storage_buffer_bindings: vec![0],
+            push_constant_ranges: vec![PushConstantSpec::new(0, size_of::<u32>() as u32)],
+        })?;
         Ok(Self {
             config,
             listener_pipeline,
+            compute: gpu.compute_context(),
+            energy_to_pressure_pipeline,
         })
     }
 
@@ -186,7 +219,10 @@ impl AcousticPipeline {
             minimum_throughput: self.config.tracing.minimum_throughput,
             head_radius_meters: self.config.binaural.head_radius_meters,
             max_ild_db: self.config.binaural.max_ild_db,
+            diffraction_wavelength: SPEED_OF_SOUND_METERS_PER_SECOND
+                / DIFFRACTION_REFERENCE_FREQUENCY_HZ,
         };
+        let value_count = storage_count * 2;
         let mut record_ms = 0.0;
         // Scene traversal data, pipeline and IR storage are retained until the wait below.
         let submission = unsafe {
@@ -225,11 +261,29 @@ impl AcousticPipeline {
                         dimensions: [ray_count, 1, 1],
                     },
                 )?;
-                // Ray-generation float atomics are shader writes. Make them visible
-                // to IR download, caching, or convolution.
+                // Every path energy must be accumulated before any sample is
+                // converted: the square root of a partial sum is not linear.
                 gpu.compute().record_buffer_barrier(
                     command_buffer,
-                    &BufferBarrierSpec::ray_tracing_shader_write_to_compute_or_transfer_read(
+                    &BufferBarrierSpec::ray_tracing_shader_write_to_compute_shader_read_write(
+                        ir_buffer.buffer,
+                    ),
+                );
+                gpu.compute().record_dispatch(
+                    command_buffer,
+                    &DispatchSpec {
+                        pipeline_id: self.energy_to_pressure_pipeline,
+                        storage_buffers: vec![StorageBufferWrite::new(0, ir_buffer.buffer)],
+                        push_constants: value_count.to_ne_bytes().to_vec(),
+                        push_constant_offset: 0,
+                        groups: [value_count.div_ceil(ENERGY_TO_PRESSURE_WORKGROUP_SIZE), 1, 1],
+                    },
+                )?;
+                // The converted pressure IR is published for download, caching,
+                // or convolution.
+                gpu.compute().record_buffer_barrier(
+                    command_buffer,
+                    &BufferBarrierSpec::compute_shader_write_to_compute_or_transfer_read(
                         ir_buffer.buffer,
                     ),
                 );
@@ -264,6 +318,15 @@ impl AcousticPipeline {
             gpu_scene.version(),
             validated_query,
         )
+    }
+}
+
+impl Drop for AcousticPipeline {
+    fn drop(&mut self) {
+        // build_validated_ir_gpu waits for each submission, so no recorded
+        // dispatch can still reference the private conversion pipeline.
+        self.compute
+            .release_pipeline(self.energy_to_pressure_pipeline);
     }
 }
 

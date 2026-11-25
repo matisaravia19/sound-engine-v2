@@ -2,7 +2,7 @@ use super::*;
 use std::mem::{align_of, size_of};
 
 #[test]
-fn uploaded_reflection_mixture_has_no_scattering_gain() {
+fn uploaded_lobes_split_reflected_energy_by_scattering() {
     for absorption in [0.0_f32, 0.2, 0.75, 1.0] {
         for scattering in [0.0_f32, 0.4, 1.0] {
             let material = Material {
@@ -12,11 +12,9 @@ fn uploaded_reflection_mixture_has_no_scattering_gain() {
                 roughness: 0.2,
             };
             let gpu = GpuMaterial::from(&material);
-            let reflected = (gpu.specular_pressure + gpu.rough_pressure).powi(2);
-            assert!((reflected - (1.0 - absorption)).abs() < 1e-6);
-            let separate_energy = gpu.specular_pressure.powi(2) + gpu.rough_pressure.powi(2);
-            assert!(separate_energy <= reflected + 1e-6);
-            assert!((gpu.rough_pressure.powi(2) - separate_energy * scattering).abs() < 1e-6);
+            let reflected = 1.0 - absorption;
+            assert!((gpu.specular_energy + gpu.rough_energy - reflected).abs() < 1e-6);
+            assert!((gpu.rough_energy - reflected * scattering).abs() < 1e-6);
         }
     }
 }

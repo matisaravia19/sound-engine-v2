@@ -247,7 +247,7 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
 
 #[test]
 fn push_constants_match_shader_layout() {
-    assert_eq!(size_of::<ListenerTracePushConstants>(), 84);
+    assert_eq!(size_of::<ListenerTracePushConstants>(), 88);
     assert_eq!(
         std::mem::offset_of!(ListenerTracePushConstants, minimum_throughput),
         72
@@ -259,5 +259,9 @@ fn push_constants_match_shader_layout() {
     assert_eq!(
         std::mem::offset_of!(ListenerTracePushConstants, max_ild_db),
         80
+    );
+    assert_eq!(
+        std::mem::offset_of!(ListenerTracePushConstants, diffraction_wavelength),
+        84
     );
 }
