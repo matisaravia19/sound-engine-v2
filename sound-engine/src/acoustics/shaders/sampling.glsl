@@ -65,6 +65,14 @@ void orthonormalBasis(vec3 axis, out vec3 tangent, out vec3 bitangent) {
     bitangent = cross(axis, tangent);
 }
 
+// Uniform direction on the unit sphere, with constant density 1 / (4 PI).
+vec3 uniformSphereDirection(inout uint random_state) {
+    float z = 1.0 - 2.0 * randomFloat(random_state);
+    float radius = sqrt(max(0.0, 1.0 - z * z));
+    float phi = TWO_PI * randomFloat(random_state);
+    return vec3(cos(phi) * radius, sin(phi) * radius, z);
+}
+
 float powerCosinePdf(float cosine, float exponent) {
     if (!finiteFloat(cosine) || !finiteFloat(exponent) || cosine <= 0.0 || exponent < 0.0) {
         return 0.0;

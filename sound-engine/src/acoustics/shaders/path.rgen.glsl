@@ -41,7 +41,7 @@ void main() {
     path.vertex = pc.listener_position;
     path.direction = direction;
     path.listener_direction = direction;
-    path.energy_weight = 1.0;
+    path.pressure_weight = 1.0;
     path.distance = 0.0;
     path.spreading_origin_distance = 0.0;
     path.random_state = hashState(ray_index ^ pc.sampling_seed ^ 0xa511e9b3u);
@@ -50,22 +50,10 @@ void main() {
     path.pending_diffraction = false;
     path.pending_edge_id = 0u;
     path.pending_incoming_direction = vec3(0.0);
+    path.pending_incoming_length = 0.0;
     path.pending_edge_position = vec3(0.0);
     path.pending_edge_coordinate = 0.0;
-    path.pending_incoming_length = 0.0;
-    path.pending_edge_distance = 0.0;
-    path.edge_active = false;
-    path.active_edge_id = 0u;
-    path.active_edge_position = vec3(0.0);
-    path.active_edge_coordinate = 0.0;
-    path.active_edge_incoming = vec3(0.0);
-    path.active_edge_incoming_length = 0.0;
-    path.active_edge_distance = 0.0;
-    path.active_edge_outgoing = vec3(0.0);
     path.crossed_strip = false;
-    path.initial_mirror = false;
-    path.mirror_normal = vec3(0.0);
-    path.mirror_material = 0u;
 
     // Keep the estimator's spherical measure separate from local path weights.
     float normalization = 4.0 * PI / float(pc.listener_ray_count);

@@ -12,13 +12,15 @@ struct ListenerPath {
     vec3 direction;
     // Arrival direction retained for listener-space panning.
     vec3 listener_direction;
-    // Local energy responses and sampling corrections; excludes 1/d^2 and 4*PI/N.
-    float energy_weight;
+    // Local pressure responses and sampling corrections; excludes 1/d and 4*PI/N.
+    float pressure_weight;
     // Acoustic length from the listener to the current accepted vertex.
     float distance;
-    // Accumulated length at the last diffracting vertex; zero at launch.
-    // Strip capture and angular Jacobians measure from this vertex, where the
-    // continuation direction was sampled. Energy spreading uses the total length.
+    // Accumulated length at the last edge bend; zero at launch. Strip capture,
+    // the strip-to-edge density correction, and angular Jacobians measure from
+    // this vertex, where the continuation direction was sampled. Mirror
+    // reflections do not reset it because they preserve solid angle.
+    // Spreading always uses the total length.
     float spreading_origin_distance;
     // Independent continuation stream; source connections do not consume it.
     uint random_state;
@@ -27,38 +29,20 @@ struct ListenerPath {
     // Distinguishes the uniform launch for projection and arrival direction.
     // Straight proxy crossings leave the physical scattering state unchanged.
     bool has_scattered;
-    // The last edge bend awaits its realized outgoing leg at the next vertex.
+    // The last edge bend awaits its next vertex, which completes the
+    // neighbours that its knife-edge loss is evaluated between.
     bool pending_diffraction;
-    // Edge defining the pending bend; valid only while pending_diffraction.
+    // Edge of the pending bend; the remaining pending fields are valid only
+    // while pending_diffraction: the incident direction and leg length (from
+    // the previous edge or the listener), the edge point, and its coordinate.
     uint pending_edge_id;
-    // Incident direction at that edge, before sampling its outgoing proposal.
     vec3 pending_incoming_direction;
-    // Physical edge point, its strip coordinate, the incident leg length from
-    // the previous edge or listener, and the path length at the edge.
+    float pending_incoming_length;
     vec3 pending_edge_position;
     float pending_edge_coordinate;
-    float pending_incoming_length;
-    float pending_edge_distance;
-    // An accepted shadow-side bend whose knife-edge factor depends on the
-    // unfolded distance to the source, so it is evaluated per source connection
-    // until a later edge bend freezes it with that edge as its far endpoint.
-    bool edge_active;
-    uint active_edge_id;
-    vec3 active_edge_position;
-    float active_edge_coordinate;
-    vec3 active_edge_incoming;
-    float active_edge_incoming_length;
-    float active_edge_distance;
-    vec3 active_edge_outgoing;
     // The current segment passed straight through at least one strip, so its
     // lit-side knife-edge loss is applied once its far vertex is known.
     bool crossed_strip;
-    // One initial ideal reflection can be relocated with the first edge.
-    // Finite lobes and longer reflection prefixes retain their approximation.
-    bool initial_mirror;
-    // Plane and material of that ray-discovered reflection, while valid.
-    vec3 mirror_normal;
-    uint mirror_material;
 };
 
 // A prepared physical interaction. A proxy hit is relocated before this record
@@ -81,8 +65,8 @@ struct PathInteraction {
 // Numerical truncation is shared by every walk; there is no roulette termination.
 bool canTracePath(ListenerPath path) {
     return path.interactions < pc.max_bounces
-        && finiteFloat(path.energy_weight)
-        && (path.pending_diffraction || abs(path.energy_weight) >= pc.minimum_throughput)
+        && finiteFloat(path.pressure_weight)
+        && (path.pending_diffraction || abs(path.pressure_weight) >= pc.minimum_throughput)
         && finiteVector(path.origin)
         && finiteVector(path.direction)
         && path.distance + length(path.origin - path.vertex) < pc.maximum_path_length;
@@ -113,62 +97,6 @@ bool traceNextInteraction(ListenerPath path, out HitPayload hit) {
     return hit.hit_type != HIT_NONE && finiteFloat(hit.t) && hit.t >= 0.0;
 }
 
-// Moving P to E also moves the stationary point on a preceding mirror. Trace
-// the corrected first leg against real solids: the remembered plane alone
-// cannot establish that its finite surface exists or remains unobstructed.
-bool relocateInitialMirror(inout ListenerPath path, vec3 edge_position, vec3 proxy_position) {
-    vec3 listener = pc.listener_position;
-    vec3 normal = path.mirror_normal;
-    vec3 virtual_listener = listener - 2.0 * dot(listener - path.vertex, normal) * normal;
-    vec3 unfolded_leg = edge_position - virtual_listener;
-    float denominator = dot(unfolded_leg, normal);
-    if (abs(denominator) <= DIRECTION_EPSILON) {
-        return false;
-    }
-
-    float fraction = dot(path.vertex - virtual_listener, normal) / denominator;
-    if (fraction <= 0.0 || fraction >= 1.0) {
-        return false;
-    }
-
-    vec3 mirror_position = virtual_listener + fraction * unfolded_leg;
-    vec3 first_leg = mirror_position - listener;
-    float first_length = length(first_leg);
-    if (first_length <= RAY_EPSILON) {
-        return false;
-    }
-
-    vec3 first_direction = first_leg / first_length;
-    hit_payload.hit_type = HIT_NONE;
-    traceRayEXT(
-        tlas,
-        gl_RayFlagsOpaqueEXT,
-        SURFACE_GEOMETRY_MASK,
-        0, 0, 0,
-        listener,
-        RAY_EPSILON,
-        first_direction,
-        first_length + 4.0 * RAY_EPSILON,
-        0
-    );
-
-    if (hit_payload.hit_type != HIT_SURFACE
-        || hit_payload.data_id != path.mirror_material
-        || abs(hit_payload.t - first_length) > 4.0 * RAY_EPSILON
-        || abs(dot(normalizeOrZero(hit_payload.world_normal), normal)) < 0.9999) {
-        return false;
-    }
-
-    // Reflection preserves solid angle. Its projection density is measured
-    // from the unfolded listener, rather than from the old reflection point.
-    float density_ratio = length(proxy_position - virtual_listener) / length(unfolded_leg);
-    path.energy_weight *= density_ratio * density_ratio * density_ratio;
-    path.vertex = mirror_position;
-    path.distance = first_length;
-    path.listener_direction = first_direction;
-    return true;
-}
-
 // Relocation belongs to interaction preparation, not to the continuation
 // sampler. Both the source connection and the next ray use the same edge point.
 bool prepareInteraction(
@@ -194,21 +122,25 @@ bool prepareInteraction(
     }
 
     DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
-    vec3 proxy_position = interaction.position;
     float proxy_leg_length = length(interaction.position - path.vertex);
     interaction.position = edge.start + hit.edge_coordinates.y * edge.edge_dir;
     interaction.distance_to_edge = hit.edge_coordinates.x;
     interaction.edge_coordinate = hit.edge_coordinates.y;
-
-    if (path.initial_mirror && !relocateInitialMirror(path, interaction.position, proxy_position)) {
-        return false;
-    }
 
     vec3 edge_leg = interaction.position - path.vertex;
     float edge_leg_length = length(edge_leg);
     if (edge_leg_length <= RAY_EPSILON) {
         return false;
     }
+
+    // Moving the hit from the strip point P to the edge point E changes the
+    // distance from the vertex where the direction was sampled, so the
+    // projected density changes by the cube of the distance ratio. Distances
+    // are unfolded through mirror reflections, which preserve solid angle.
+    float sampled_distance = path.distance - path.spreading_origin_distance;
+    float density_ratio = (sampled_distance + proxy_leg_length)
+        / (sampled_distance + edge_leg_length);
+    path.pressure_weight *= density_ratio * density_ratio * density_ratio;
 
     path.direction = edge_leg / edge_leg_length;
     path.distance += edge_leg_length;
@@ -219,37 +151,11 @@ bool prepareInteraction(
         return false;
     }
 
-    // Convert proxy area density to the relocated edge direction. For a
-    // continued diffraction, its PDF remains at P and its response is evaluated
-    // at E below. Surface delta/finite-lobe mixtures keep their approximation;
-    // this solid-angle correction does not apply to an ideal mirror delta.
-    if (!path.has_scattered || path.pending_diffraction) {
-        float density_ratio = proxy_leg_length / edge_leg_length;
-        path.energy_weight *= density_ratio * density_ratio * density_ratio;
-    }
-
     if (!path.has_scattered) {
         path.listener_direction = path.direction;
     }
 
     return true;
-}
-
-// Knife-edge factor of the active edge for an outgoing unfolded leg of the
-// given length. One when no accepted bend is active.
-float activeEdgeFactor(ListenerPath path, float outgoing_length) {
-    if (!path.edge_active) {
-        return 1.0;
-    }
-    return diffractionEnergyFactor(
-        diffraction_edges.edges[path.active_edge_id],
-        path.active_edge_position,
-        path.active_edge_coordinate,
-        path.active_edge_incoming,
-        path.active_edge_incoming_length,
-        path.active_edge_outgoing,
-        outgoing_length
-    );
 }
 
 // Both local evaluators use surface-only visibility. A blocked connection does
@@ -259,11 +165,6 @@ void connectInteractionToSource(
     PathInteraction interaction,
     float normalization
 ) {
-    // The unfolded virtual source of the active edge lies along its outgoing
-    // leg at the remaining path length, including this source connection.
-    float total_length = path.distance
-        + length(pc.source_position - interaction.position);
-    float edge_factor = activeEdgeFactor(path, total_length - path.active_edge_distance);
     if (interaction.type == HIT_SURFACE) {
         connectSurfaceToSource(
             interaction.position,
@@ -272,10 +173,9 @@ void connectInteractionToSource(
             scene_materials.materials[interaction.data_id],
             path.distance,
             path.spreading_origin_distance,
-            path.energy_weight,
+            path.pressure_weight,
             normalization,
-            path.listener_direction,
-            edge_factor
+            path.listener_direction
         );
     } else {
         connectDiffractionToSource(
@@ -287,10 +187,9 @@ void connectInteractionToSource(
             interaction.distance_to_edge,
             path.distance,
             path.spreading_origin_distance,
-            path.energy_weight,
+            path.pressure_weight,
             normalization,
-            path.listener_direction,
-            edge_factor
+            path.listener_direction
         );
     }
 }
@@ -302,20 +201,14 @@ bool continuePath(inout ListenerPath path, PathInteraction interaction) {
     bool sampled;
 
     if (interaction.type == HIT_SURFACE) {
-        bool mirror_delta;
         sampled = sampleSurfaceContinuation(
             scene_materials.materials[interaction.data_id],
             path.direction,
             interaction.normal,
             path.random_state,
-            path.energy_weight,
-            direction,
-            mirror_delta
+            path.pressure_weight,
+            direction
         );
-        path.initial_mirror = mirror_delta
-            && all(equal(path.vertex, pc.listener_position));
-        path.mirror_normal = interaction.normal;
-        path.mirror_material = interaction.data_id;
     } else {
         sampled = sampleDiffractionContinuation(
             diffraction_edges.edges[interaction.data_id],
@@ -324,7 +217,7 @@ bool continuePath(inout ListenerPath path, PathInteraction interaction) {
             interaction.distance_to_edge,
             path.distance - path.spreading_origin_distance,
             path.random_state,
-            path.energy_weight,
+            path.pressure_weight,
             direction
         );
     }
@@ -334,14 +227,12 @@ bool continuePath(inout ListenerPath path, PathInteraction interaction) {
     }
 
     if (interaction.type == HIT_DIFFRACTION_EDGE) {
-        path.initial_mirror = false;
         path.pending_diffraction = true;
         path.pending_edge_id = interaction.data_id;
         path.pending_incoming_direction = path.direction;
+        path.pending_incoming_length = path.distance - path.spreading_origin_distance;
         path.pending_edge_position = interaction.position;
         path.pending_edge_coordinate = interaction.edge_coordinate;
-        path.pending_incoming_length = path.distance - path.spreading_origin_distance;
-        path.pending_edge_distance = path.distance;
         path.spreading_origin_distance = path.distance;
     }
 
@@ -357,10 +248,15 @@ bool continuePath(inout ListenerPath path, PathInteraction interaction) {
 // contributions. Every proxy uses the same choice within the shared budget.
 bool sampleDiffractionEvent(inout ListenerPath path, HitPayload hit) {
     DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
+    // A wedge of PI or less is a plane continuation with no shadow; its strip
+    // only costs an interaction and never bends a path.
+    if (edge.edge_angle_radians <= PI + DIRECTION_EPSILON) {
+        return false;
+    }
     vec3 edge_position = edge.start + hit.edge_coordinates.y * edge.edge_dir;
     vec3 incident_leg = edge_position - path.vertex;
     float incident_length = length(incident_leg);
-    float capture_weight = diffractionCaptureWeight(
+    float capture_weight = diffractionEdgeCapture(
         edge,
         normalizeOrZero(incident_leg),
         hit.edge_coordinates.x,
@@ -377,7 +273,7 @@ bool sampleDiffractionEvent(inout ListenerPath path, HitPayload hit) {
     float diffraction_probability = clamp(capture_weight / (1.0 + capture_weight), 0.05, 0.95);
     bool diffract = randomFloat(path.random_state) < diffraction_probability;
     float probability = diffract ? diffraction_probability : 1.0 - diffraction_probability;
-    path.energy_weight /= probability;
+    path.pressure_weight /= probability;
     return diffract;
 }
 
@@ -422,7 +318,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
         uint ignored_edge = interaction.type == HIT_DIFFRACTION_EDGE
             ? interaction.data_id
             : NO_EDGE;
-        path.energy_weight *= segmentEdgeTransmittance(
+        path.pressure_weight *= segmentEdgeTransmittance(
             path.vertex,
             interaction.position,
             ignored_edge
@@ -430,37 +326,24 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
         path.crossed_strip = false;
     }
 
-    // Classify the previous bend along the realized physical leg, after P
-    // becomes E. A lit-side bend carries no energy because the clear straight
-    // path already holds it, so the walk ends there.
+    // The previous bend's next vertex is now known, so its knife-edge loss is
+    // evaluated between its neighbours, as in Epstein-Peterson multiple-edge
+    // diffraction. A bend the edge does not shadow carries no field because
+    // the clear straight path already holds it, so the walk ends there.
     if (path.pending_diffraction) {
-        vec3 outgoing = normalizeOrZero(interaction.position - path.vertex);
-        if (!edgeOutgoingInShadow(
+        float factor = diffractionPressureFactor(
             diffraction_edges.edges[path.pending_edge_id],
+            path.pending_edge_coordinate,
+            path.pending_edge_position,
             path.pending_incoming_direction,
-            outgoing
-        )) {
+            path.pending_incoming_length,
+            interaction.position
+        );
+        if (factor <= 0.0) {
             return false;
         }
+        path.pressure_weight *= factor;
         path.pending_diffraction = false;
-        path.edge_active = true;
-        path.active_edge_id = path.pending_edge_id;
-        path.active_edge_position = path.pending_edge_position;
-        path.active_edge_coordinate = path.pending_edge_coordinate;
-        path.active_edge_incoming = path.pending_incoming_direction;
-        path.active_edge_incoming_length = path.pending_incoming_length;
-        path.active_edge_distance = path.pending_edge_distance;
-        path.active_edge_outgoing = outgoing;
-    }
-
-    // A further edge bend freezes the active edge's factor with that edge as
-    // its far endpoint, as in Epstein-Peterson multiple-edge diffraction.
-    if (interaction.type == HIT_DIFFRACTION_EDGE && path.edge_active) {
-        path.energy_weight *= activeEdgeFactor(path, path.distance - path.active_edge_distance);
-        path.edge_active = false;
-        if (path.energy_weight <= 0.0) {
-            return false;
-        }
     }
 
     connectInteractionToSource(path, interaction, normalization);

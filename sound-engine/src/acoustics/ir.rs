@@ -125,9 +125,8 @@ fn validate_layout(buffer_bytes: u64, sample_rate: u32, sample_count: u32) -> So
 
 /// Stereo impulse-response sample stored as left and right channel values.
 ///
-/// This layout matches the shader's std430 `IrSample`. During tracing each
-/// value accumulates path energy; a published IR holds the nonnegative pressure
-/// obtained as the square root of that per-sample energy.
+/// This layout matches the shader's std430 `IrSample`. Values are signed
+/// pressure contributions rather than squared energy.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Zeroable, Pod)]
 pub struct IrSample {

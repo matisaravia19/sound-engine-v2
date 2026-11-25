@@ -1,4 +1,4 @@
-//! Hardware regressions for knife-edge diffraction energy and mirror/edge paths.
+//! Hardware regressions for knife-edge diffraction pressure and mirror/edge paths.
 
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
@@ -26,19 +26,20 @@ fn knife_edge_energy_factor(nu: f64) -> f64 {
     10.0_f64.powf(-loss_db / 10.0)
 }
 
-/// Summed IR energy: each published sample is the square root of its energy.
-fn ir_energy(ir: &super::IrSnapshot) -> f64 {
+/// Summed IR pressure. Deposition kernels preserve each arrival's summed
+/// pressure, and separate path sets add linearly.
+fn ir_pressure(ir: &super::IrSnapshot) -> f64 {
     ir.samples
         .iter()
         .map(|sample| {
-            assert!(sample.left.is_finite() && sample.left >= 0.0);
-            f64::from(sample.left) * f64::from(sample.left)
+            assert!(sample.left.is_finite());
+            f64::from(sample.left)
         })
         .sum()
 }
 
 /// One absorbing thin screen in the plane z = 0 covering x >= 0, with its
-/// free edge on the y axis. Only the direct path and edge paths carry energy.
+/// free edge on the y axis. Only the direct path and edge paths carry pressure.
 fn half_plane_screen(radius: f32) -> SceneDescription {
     let a = vec3(0.0, -40.0, 0.0);
     let b = vec3(40.0, -40.0, 0.0);
@@ -77,7 +78,7 @@ fn half_plane_screen(radius: f32) -> SceneDescription {
 
 #[test]
 #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
-fn single_edge_energy_follows_knife_edge_loss_across_the_shadow_boundary() -> SoundResult<()> {
+fn single_edge_pressure_follows_knife_edge_loss_across_the_shadow_boundary() -> SoundResult<()> {
     let gpu = VkBackend::new()?;
     let config = AcousticPipelineConfig {
         sound: SoundConfig {
@@ -101,7 +102,7 @@ fn single_edge_energy_follows_knife_edge_loss_across_the_shadow_boundary() -> So
     // x = offset, 5 m above the screen, crosses z = 0 at x = offset / 2.
     // Negative offsets clear the edge (lit), positive ones are blocked.
     let offsets = [-2.0_f32, -0.5, -0.002, 0.002, 0.5, 1.0, 2.0];
-    let mut energies = Vec::new();
+    let mut pressures = Vec::new();
     for (index, offset) in offsets.into_iter().enumerate() {
         let mut manager = SceneManager::new();
         manager.load(half_plane_screen(4.0))?;
@@ -110,21 +111,22 @@ fn single_edge_energy_follows_knife_edge_loss_across_the_shadow_boundary() -> So
             source: PointSource::new(vec3(0.0, 0.0, -5.0)),
             listener: ListenerPose::new(vec3(offset, 0.0, 5.0), -Vec3::Z, Vec3::Y),
         };
-        let energy = ir_energy(&pipeline.build_ir(&gpu, &mut manager, query)?);
+        let pressure = ir_pressure(&pipeline.build_ir(&gpu, &mut manager, query)?);
 
         let offset = f64::from(offset);
         let via_edge = 5.0 + (offset * offset + 25.0).sqrt();
         let direct = (offset * offset + 100.0).sqrt();
         let nu = 2.0 * ((via_edge - direct) / wavelength).sqrt();
         // Lit receivers hear the attenuated direct path; shadowed ones hear the
-        // edge path, which spreads over its own unfolded length.
+        // edge path, which spreads over its own unfolded length. Pressure uses
+        // the square root of the knife-edge energy loss.
         let reference = if offset < 0.0 {
-            knife_edge_energy_factor(-nu) / (direct * direct)
+            knife_edge_energy_factor(-nu).sqrt() / direct
         } else {
-            knife_edge_energy_factor(nu) / (via_edge * via_edge)
+            knife_edge_energy_factor(nu).sqrt() / via_edge
         };
-        let relative_error = energy / reference - 1.0;
-        println!("offset={offset} energy={energy} reference={reference} error={relative_error}");
+        let relative_error = pressure / reference - 1.0;
+        println!("offset={offset} pressure={pressure} reference={reference} error={relative_error}");
         // Lit values are deterministic; shadow values are Monte Carlo estimates.
         // Lit errors come from f32 detours near the boundary, where delta is
         // below a micrometer; shadow errors are Monte Carlo noise and the
@@ -134,12 +136,12 @@ fn single_edge_energy_follows_knife_edge_loss_across_the_shadow_boundary() -> So
             relative_error.abs() < tolerance,
             "offset {offset}: relative error {relative_error}"
         );
-        energies.push(energy);
+        pressures.push(pressure);
     }
 
-    // Both sides approach one quarter of the free-field energy at the boundary.
-    let step = energies[3] / energies[2] - 1.0;
-    assert!(step.abs() < 0.04, "shadow-boundary step {step}");
+    // Both sides approach half of the free-field pressure at the boundary.
+    let step = pressures[3] / pressures[2] - 1.0;
+    assert!(step.abs() < 0.02, "shadow-boundary step {step}");
     Ok(())
 }
 
@@ -222,10 +224,10 @@ fn screen_with_listener_side_floor(radius: f32, floor: bool) -> SceneDescription
 fn initial_mirror_then_edge_matches_unfolded_reference() -> SoundResult<()> {
     let gpu = VkBackend::new()?;
     let radii = [0.1, 1.0, 6.0];
-    let mut energies = [[0.0_f64; 3]; 3];
+    let mut pressures = [[0.0_f64; 3]; 3];
 
     for seed in [41, 42, 43, 44] {
-        for (mode, mode_energies) in energies.iter_mut().enumerate() {
+        for (mode, mode_pressures) in pressures.iter_mut().enumerate() {
             let floor = mode == 0;
             let config = AcousticPipelineConfig {
                 sound: SoundConfig {
@@ -268,9 +270,9 @@ fn initial_mirror_then_edge_matches_unfolded_reference() -> SoundResult<()> {
                         Vec3::Y,
                     ),
                 };
-                // Energies of separate path sets add; per-sample pressures do not.
+                // Pressures of separate path sets add linearly.
                 let ir = pipeline.build_ir(&gpu, &mut manager, query)?;
-                mode_energies[index] += ir_energy(&ir) / 4.0;
+                mode_pressures[index] += ir_pressure(&ir) / 4.0;
             }
         }
     }
@@ -278,13 +280,17 @@ fn initial_mirror_then_edge_matches_unfolded_reference() -> SoundResult<()> {
     for (index, radius) in radii.into_iter().enumerate() {
         // Unfolding is only the test oracle. The physical scene must discover
         // and validate its real mirror using rays before reaching the edge.
-        let reference = energies[1][index] + energies[2][index];
-        let relative_error = energies[0][index] / reference - 1.0;
+        let reference = pressures[1][index] + pressures[2][index];
+        let relative_error = pressures[0][index] / reference - 1.0;
         println!(
             "mirror/edge proxy={radius} floor={} direct={} image={} relative error={relative_error}",
-            energies[0][index], energies[1][index], energies[2][index]
+            pressures[0][index], pressures[1][index], pressures[2][index]
         );
-        assert!(relative_error.abs() < 0.01);
+        // The mirror point found by the ray is kept when its strip hit moves
+        // onto the edge, so the reflected leg is not exactly specular. A
+        // specular path is stationary in length, so the error is second order
+        // in that displacement and grows with the strip width.
+        assert!(relative_error.abs() < 0.02);
     }
 
     Ok(())

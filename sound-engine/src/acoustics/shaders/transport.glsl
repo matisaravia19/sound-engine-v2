@@ -10,10 +10,12 @@
 // - `source_direction` points from the current vertex toward the source.
 // - `initial_direction` is retained for listener-space panning even after bends.
 //
-// Paths carry energy. Spreading is always 1/total_length^2 over the whole
+// Paths carry pressure. Spreading is always 1/total_length over the whole
 // unfolded path, including paths bent at edges, and acoustic delay uses the
-// same total length. Diffraction contributes a knife-edge energy factor; its
-// strip capture measure only converts listener solid angle to edge length.
+// same total length. Diffraction contributes a knife-edge pressure factor, the
+// square root of its energy loss; its strip capture measure only converts
+// listener solid angle to edge length and stays linear, like every other
+// Monte Carlo measure, density and sampling weight.
 // Angular Jacobians still restart at an edge, because continuation directions
 // are sampled there. Initial spherical normalization is applied once.
 // Mixed surface/edge paths retain the finite-lobe surface approximation.
@@ -55,17 +57,18 @@ bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
 }
 
 // -----------------------------------------------------------------------------
-// Knife-edge diffraction loss (energy domain)
+// Knife-edge diffraction loss
 // -----------------------------------------------------------------------------
 //
 // Diffraction is modeled as a smooth attenuation of the total field rather
 // than as a separate additive edge term. Every path passing near an edge is
-// scaled by the knife-edge energy factor of its Fresnel-Kirchhoff parameter
+// scaled by the knife-edge pressure factor of its Fresnel-Kirchhoff parameter
 // nu = +-2 sqrt(delta / lambda), where delta is the detour through the edge.
 // nu < 0 when the straight path clears the edge (lit) and nu > 0 when the edge
 // blocks it (shadow). Clear straight segments carry the lit-side factor, and
-// edge-bent paths carry the shadow-side factor, so exactly one of them holds
-// energy at any receiver and the level is continuous at the shadow boundary.
+// edge-bent paths carry the shadow-side factor, so exactly one of them carries
+// the field at any receiver and the level is continuous at the shadow boundary.
+// The ITU curve is an energy loss; pressure paths use its square root.
 
 // Sentinel for segment traces that do not start at an edge.
 const uint NO_EDGE = 0xffffffffu;
@@ -113,10 +116,11 @@ void edgeStationaryPath(
     detour = max(from_distance + to_distance - length(to_point - from_point), 0.0);
 }
 
-// Lit-side energy factor for a clear segment passing the given edge. The
-// stationary point is clamped to the finite edge, so a segment passing beyond
-// an edge end is attenuated by the nearest real edge point.
-float litEdgeEnergyFactor(DiffractionEdge edge, vec3 from_point, vec3 to_point) {
+// Lit-side pressure factor for a clear segment passing the given edge: the
+// square root of the knife-edge energy loss. The stationary point is clamped
+// to the finite edge, so a segment passing beyond an edge end is attenuated by
+// the nearest real edge point.
+float litEdgePressureFactor(DiffractionEdge edge, vec3 from_point, vec3 to_point) {
     // A wedge of PI or less has no exterior shadow (a flat proxy is a plane
     // continuation), so nothing obstructs a passing path.
     if (edge.edge_angle_radians <= PI + DIRECTION_EPSILON) {
@@ -136,10 +140,10 @@ float litEdgeEnergyFactor(DiffractionEdge edge, vec3 from_point, vec3 to_point) 
         );
     }
     float nu = -2.0 * sqrt(detour / max(pc.diffraction_wavelength, RAY_EPSILON));
-    return knifeEdgeEnergyFactor(nu);
+    return sqrt(knifeEdgeEnergyFactor(nu));
 }
 
-// Product of lit-side factors for every diffraction strip crossed by the open
+// Product of lit-side pressure factors for every diffraction strip crossed by the open
 // segment from `from_point` to `to_point`. The caller has established, or will
 // establish, that the segment is clear of surfaces; this trace sees strips only.
 // Each crossing is found by a closest-hit trace restarted past the previous
@@ -177,7 +181,7 @@ float segmentEdgeTransmittance(vec3 from_point, vec3 to_point, uint ignored_edge
         uint edge_id = hit_payload.data_id;
         t_min = hit_payload.t + RAY_EPSILON;
         if (edge_id != ignored_edge) {
-            transmittance *= litEdgeEnergyFactor(
+            transmittance *= litEdgePressureFactor(
                 diffraction_edges.edges[edge_id],
                 from_point,
                 to_point

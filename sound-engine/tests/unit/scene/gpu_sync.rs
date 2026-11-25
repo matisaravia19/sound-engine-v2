@@ -61,8 +61,8 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(resources.diffraction.blas.as_ref().unwrap().id, diffraction);
     assert_eq!(resources.diffraction_edge_buffer().buffer, edge_buffer);
     assert_eq!(
-        read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].specular_energy,
-        0.25
+        read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].specular_pressure,
+        0.5
     );
 
     // Inserting/removing a lower material ID shifts sorted GPU indices even

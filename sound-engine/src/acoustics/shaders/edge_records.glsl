@@ -5,17 +5,13 @@ struct DiffractionEdge {
     vec3 start;
     float diffraction_radius;
     vec3 end;
-    float _pad_end;
-    vec3 edge_dir;
     float edge_length;
-    vec3 bisector_dir;
+    vec3 edge_dir;
     float edge_angle_radians;
-    vec3 positive_plane_normal;
+    vec3 bisector_dir;
     float _pad0;
-    vec3 positive_shadow_dir;
+    vec3 positive_plane_normal;
     float _pad1;
-    vec3 negative_shadow_dir;
-    float solid_wedge_cos;
 };
 
 layout(std430, set = 0, binding = 4) readonly buffer DiffractionEdgeBuffer {

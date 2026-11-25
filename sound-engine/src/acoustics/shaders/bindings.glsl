@@ -30,17 +30,16 @@ struct IrSample {
 };
 
 // Float storage-buffer atomics are a required device feature. Every completed
-// path deposits nonnegative acoustic energy into its nearest sample without an
-// intermediate contribution list. A compute pass converts each accumulated
-// sample energy to pressure (its square root) after tracing completes.
+// path can therefore deposit pressure without an intermediate contribution
+// list, fixed-point encoding, or a later hit-to-IR compute pass.
 layout(std430, set = 0, binding = 1) buffer IrBuffer {
     IrSample samples[];
 } ir;
 
-// Reflected energy fractions per lobe; their sum is the reflected fraction 1 - alpha.
+// Normalized pressure gains per lobe; see GpuMaterial for their construction.
 struct SceneMaterial {
-    float specular_energy;
-    float rough_energy;
+    float specular_pressure;
+    float rough_pressure;
     float roughness;
 };
 

@@ -4,28 +4,32 @@ use crate::gpu::rt::RtAabbSpec;
 use crate::scene::{DiffractionEdge, Material};
 use glam::{Mat4, Vec3};
 
-/// Broadband reflected energy fractions matching `SceneMaterial` in the acoustic shaders.
+/// Broadband pressure coefficients matching `SceneMaterial` in the acoustic shaders.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub(super) struct GpuMaterial {
-    /// Fraction of incident energy reflected into the smooth or glossy lobe.
-    pub(super) specular_energy: f32,
-    /// Fraction of incident energy reflected into the rough (scattered) lobe.
-    pub(super) rough_energy: f32,
+    /// Pressure gain assigned to the smooth or glossy reflection lobe.
+    pub(super) specular_pressure: f32,
+    /// Pressure gain assigned to the rough reflection lobe.
+    pub(super) rough_pressure: f32,
     /// Authored roughness clamped to the shader's unit interval.
     pub(super) roughness: f32,
 }
 
 impl From<&Material> for GpuMaterial {
-    /// Splits the authored reflected energy `1 - absorption` by the scattering coefficient.
+    /// Converts authored energy fractions to normalized reflection pressure gains.
     fn from(material: &Material) -> Self {
         let reflection = 1.0 - material.absorption.clamp(0.0, 1.0);
         let scattering = material.scattering.clamp(0.0, 1.0);
-        // The transport carries energy, so the two lobes are independent
-        // energy fractions whose sum is the reflected energy.
+        // The transport sums these lobes as pressure, not independent energies.
+        // Normalize their relative amplitudes so branch sampling cannot multiply
+        // reflected throughput by sqrt(1-s) + sqrt(s) at every interaction.
+        let specular = (1.0 - scattering).sqrt();
+        let rough = scattering.sqrt();
+        let reflection_pressure = reflection.sqrt() / (specular + rough);
         Self {
-            specular_energy: reflection * (1.0 - scattering),
-            rough_energy: reflection * scattering,
+            specular_pressure: reflection_pressure * specular,
+            rough_pressure: reflection_pressure * rough,
             roughness: material.roughness.clamp(0.0, 1.0),
         }
     }
@@ -77,18 +81,17 @@ pub(super) struct GpuDiffractionEdge {
     /// Half-width in meters of the procedural diffraction strip.
     pub(super) diffraction_radius: f32,
     end: [f32; 3],
-    // std430 keeps the following vec3 aligned to a 16-byte boundary.
-    _pad_end: f32,
-    edge_dir: [f32; 3],
     edge_length: f32,
-    bisector_dir: [f32; 3],
+    edge_dir: [f32; 3],
+    /// Exterior (air) wedge angle; PI or less marks a flat proxy without a shadow.
     edge_angle_radians: f32,
-    positive_plane_normal: [f32; 3],
+    /// Unit exterior bisector, perpendicular to the edge; the strip extends along it.
+    bisector_dir: [f32; 3],
+    // std430 keeps each following vec3 aligned to a 16-byte boundary.
     _pad0: f32,
-    positive_shadow_dir: [f32; 3],
+    /// Strip plane normal, the bisector crossed with the edge direction.
+    positive_plane_normal: [f32; 3],
     _pad1: f32,
-    negative_shadow_dir: [f32; 3],
-    solid_wedge_cos: f32,
 }
 
 impl From<&DiffractionEdge> for GpuDiffractionEdge {
@@ -100,30 +103,18 @@ impl From<&DiffractionEdge> for GpuDiffractionEdge {
         let bisector_dir =
             (edge.bisector_dir - edge_dir * edge.bisector_dir.dot(edge_dir)).normalize();
         let positive_plane_normal = bisector_dir.cross(edge_dir).normalize();
-        let delta = ((edge.edge_angle_radians - std::f32::consts::PI) * 0.5)
-            .clamp(0.0, std::f32::consts::FRAC_PI_2);
-        let (sin_delta, cos_delta) = delta.sin_cos();
-        let positive_shadow_dir =
-            (cos_delta * positive_plane_normal - sin_delta * bisector_dir).normalize();
-        let negative_shadow_dir =
-            (-cos_delta * positive_plane_normal - sin_delta * bisector_dir).normalize();
-        let solid_wedge_cos = ((std::f32::consts::TAU - edge.edge_angle_radians) * 0.5).cos();
 
         Self {
             start: edge.start.to_array(),
             diffraction_radius: edge.diffraction_radius,
             end: edge.end.to_array(),
-            _pad_end: 0.0,
-            edge_dir: edge_dir.to_array(),
             edge_length,
-            bisector_dir: bisector_dir.to_array(),
+            edge_dir: edge_dir.to_array(),
             edge_angle_radians: edge.edge_angle_radians,
-            positive_plane_normal: positive_plane_normal.to_array(),
+            bisector_dir: bisector_dir.to_array(),
             _pad0: 0.0,
-            positive_shadow_dir: positive_shadow_dir.to_array(),
+            positive_plane_normal: positive_plane_normal.to_array(),
             _pad1: 0.0,
-            negative_shadow_dir: negative_shadow_dir.to_array(),
-            solid_wedge_cos,
         }
     }
 }

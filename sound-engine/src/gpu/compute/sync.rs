@@ -163,21 +163,6 @@ impl BufferBarrierSpec {
         }
     }
 
-    /// Synchronizes compute shader writes with later compute or transfer reads.
-    pub fn compute_shader_write_to_compute_or_transfer_read(buffer: vk::Buffer) -> Self {
-        Self {
-            src_stage: vk::PipelineStageFlags::COMPUTE_SHADER,
-            dst_stage: vk::PipelineStageFlags::COMPUTE_SHADER | vk::PipelineStageFlags::TRANSFER,
-            src_access: vk::AccessFlags::SHADER_WRITE,
-            dst_access: vk::AccessFlags::SHADER_READ | vk::AccessFlags::TRANSFER_READ,
-            src_queue_family: vk::QUEUE_FAMILY_IGNORED,
-            dst_queue_family: vk::QUEUE_FAMILY_IGNORED,
-            buffer,
-            offset: 0,
-            size: vk::WHOLE_SIZE,
-        }
-    }
-
     /// Synchronizes compute shader writes with later transfer reads on the same buffer.
     pub fn compute_shader_write_to_transfer_read(buffer: vk::Buffer) -> Self {
         Self {
