@@ -52,6 +52,8 @@ struct Options {
     warm_repeats: usize,
     case_filter: Option<String>,
     output: Option<PathBuf>,
+    /// Directory for the raw measured and exact IRs, for offline band analysis.
+    ir_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -140,7 +142,7 @@ struct TimeDomainMetrics {
 fn main() -> SoundResult<()> {
     if env::args().any(|arg| arg == "--help") {
         println!(
-            "acoustic_method_benchmark [--rays 65536] [--seed 7] [--seed-repeats 1] [--warm-repeats 5] [--case NAME] [--output FILE]\nUse --list-cases for available controls. Timings are synchronous host wall times."
+            "acoustic_method_benchmark [--rays 65536] [--seed 7] [--seed-repeats 1] [--warm-repeats 5] [--case NAME] [--output FILE] [--ir-dir DIR]\nUse --list-cases for available controls. Timings are synchronous host wall times."
         );
         return Ok(());
     }
@@ -199,11 +201,39 @@ time_relative_l1,time_relative_l2,measured_pressure_sum,exact_pressure_sum,measu
             continue;
         }
         let exact_samples = exact_fractional_ir(&case.exact_paths);
+        if let Some(dir) = &options.ir_dir {
+            std::fs::create_dir_all(dir)?;
+            let bytes: Vec<u8> = exact_samples.iter().flat_map(|v| v.to_le_bytes()).collect();
+            std::fs::write(dir.join(format!("{}-exact.f64", case.name)), bytes)?;
+            let paths: String = case
+                .exact_paths
+                .iter()
+                .map(|path| format!("{},{}
+", path.length_meters, path.pressure_reflection))
+                .collect();
+            std::fs::write(
+                dir.join(format!("{}-paths.csv", case.name)),
+                format!("length_meters,pressure_reflection
+{paths}"),
+            )?;
+        }
         for seed_offset in 0..options.seed_repeats {
             let mut run_options = options.clone();
             run_options.seed = options.seed.wrapping_add(seed_offset);
             let measurement = trace_case(gpu, &run_options, &case)?;
             let time_metrics = time_domain_metrics(&measurement.ir.samples, &exact_samples);
+            if let Some(dir) = &options.ir_dir {
+                let bytes: Vec<u8> = measurement
+                    .ir
+                    .samples
+                    .iter()
+                    .flat_map(|sample| sample.left.to_le_bytes())
+                    .collect();
+                std::fs::write(
+                    dir.join(format!("{}-seed{}-measured.f32", case.name, run_options.seed)),
+                    bytes,
+                )?;
+            }
             for &frequency in FREQUENCIES_HZ {
                 let measured = transfer_from_samples(&measurement.ir.samples, frequency);
                 let exact_continuous = exact_transfer(&case.exact_paths, frequency);
@@ -349,6 +379,7 @@ fn parse_options() -> SoundResult<Options> {
         warm_repeats: 5,
         case_filter: None,
         output: None,
+        ir_dir: None,
     };
     let args = env::args().skip(1).collect::<Vec<_>>();
     let mut index = 0;
@@ -383,6 +414,13 @@ fn parse_options() -> SoundResult<Options> {
                 options.output =
                     Some(PathBuf::from(args.get(index).ok_or_else(|| {
                         SoundError::invalid_argument("--output needs a path")
+                    })?));
+            }
+            "--ir-dir" => {
+                index += 1;
+                options.ir_dir =
+                    Some(PathBuf::from(args.get(index).ok_or_else(|| {
+                        SoundError::invalid_argument("--ir-dir needs a path")
                     })?));
             }
             unknown => {

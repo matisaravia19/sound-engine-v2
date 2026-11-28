@@ -37,6 +37,7 @@ fn scalar_diffraction_tracks_shadow_scale_and_reversal() -> SoundResult<()> {
                 warm_repeats: 1,
                 case_filter: None,
                 output: None,
+                ir_dir: None,
             };
             let result = trace_case(&gpu, &options, &case)?;
             assert!(result.ir.samples.iter().all(|sample| sample.left.is_finite()));
@@ -101,6 +102,7 @@ fn multiple_reflection_pressure_is_stable_under_rotation() -> SoundResult<()> {
                 warm_repeats: 1,
                 case_filter: None,
                 output: None,
+                ir_dir: None,
             };
             let result = trace_case(&gpu, &options, &case)?;
             let measured: f64 = result.ir.samples.iter().map(|s| s.left as f64).sum();
