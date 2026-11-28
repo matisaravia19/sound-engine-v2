@@ -34,6 +34,7 @@ void main() {
     ListenerPath path;
     path.origin = pc.listener_position;
     path.vertex = pc.listener_position;
+    path.previous_vertex = pc.listener_position;
     path.direction = direction;
     path.listener_direction = direction;
     path.energy_low = vec4(1.0);

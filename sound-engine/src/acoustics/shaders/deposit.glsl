@@ -94,34 +94,3 @@ void depositEnergy(
         center_sample_position - half_itd_samples, 1u, kind, low * right_gain, high * right_gain
     );
 }
-
-// Evaluates the direct path listener -> source exactly, with energy 1/d^2 in
-// every band. A direct path crossing a diffraction strip is blocked: the
-// listener rays crossing that strip carry it instead, so UBD deflection shapes
-// it like any other path near that edge.
-void evaluateDirectPath() {
-    vec3 to_source = pc.source_position - pc.listener_position;
-    float distance_to_source = length(to_source);
-    if (!finiteFloat(distance_to_source) || distance_to_source <= DIRECTION_EPSILON) {
-        return;
-    }
-    vec3 source_direction = to_source / distance_to_source;
-    if (!traceVisibility(
-            pc.listener_position + source_direction * RAY_EPSILON,
-            source_direction,
-            distance_to_source
-        )) {
-        return;
-    }
-    // Invocation zero evaluates this once; it is not a listener-sphere Monte
-    // Carlo sample, so it does not receive the 4*PI/N term.
-    float energy = pc.source_amplitude * pc.source_amplitude
-        / (distance_to_source * distance_to_source);
-    depositEnergy(
-        distance_to_source,
-        source_direction,
-        ENERGY_COHERENT,
-        vec4(energy),
-        vec4(energy)
-    );
-}

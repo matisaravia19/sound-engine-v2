@@ -7,12 +7,16 @@ const float TWO_PI = 6.28318530717958647692;
 // same primitive. This is a geometric tolerance, not an acoustic distance.
 const float RAY_EPSILON = 0.001;
 const float DIRECTION_EPSILON = 0.00001;
+// Gaussian Fresnel windows are cut beyond exp(-40) of their peak. The dropped
+// tail is negligible, and contributions never reach float underflow, where
+// scaling the source would change which ones round to zero.
+const float WINDOW_TAIL_EXPONENT = 40.0;
 const uint OUTPUT_CHANNELS_MONO = 0;
 const uint OUTPUT_CHANNELS_STEREO = 1;
 const uint OUTPUT_CHANNELS_BINAURAL = 2;
 // Surfaces and virtual diffraction strips use disjoint instance masks. Both
 // continuation and source connections see both: a connection crossing a strip
-// is blocked, because the paths deflected by that strip carry its energy.
+// is attenuated by the fraction the strip transmits (diffraction.glsl).
 const uint SURFACE_GEOMETRY_MASK = 0x01;
 const uint DIFFRACTION_STRIP_MASK = 0x02;
 const uint CONTINUATION_GEOMETRY_MASK = 0x03;

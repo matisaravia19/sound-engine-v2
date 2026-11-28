@@ -105,8 +105,13 @@ float coneMass(float center, float width) {
 
 // Window density at z for a cone of `width` around `center`.
 float coneDensity(float z, float center, float width) {
-    float offset = (z - center) / width;
-    return exp(-PI * offset * offset) / (width * max(coneMass(center, width), 1.0e-6));
+    float exponent = PI * ((z - center) / width) * ((z - center) / width);
+    // Tails below e^-40 are dropped rather than left to underflow, so a
+    // contribution is either negligible-but-exact or zero at every amplitude.
+    if (exponent > WINDOW_TAIL_EXPONENT) {
+        return 0.0;
+    }
+    return exp(-exponent) / (width * max(coneMass(center, width), 1.0e-6));
 }
 
 // Samples z from the window by rejection, so its density is coneDensity.
@@ -128,6 +133,76 @@ bool sampleCone(float center, float width, inout uint random_state, out float z)
 vec3 deflectedDirection(DiffractionEdge edge, EdgeFrame frame, float eps, float z) {
     vec3 rotated = cos(eps) * frame.across + sin(eps) * cross(edge.edge_dir, frame.across);
     return normalizeOrZero(z * edge.edge_dir + sqrt(max(1.0 - z * z, 0.0)) * rotated);
+}
+
+// -----------------------------------------------------------------------------
+// Transmitted and deflected parts
+// -----------------------------------------------------------------------------
+//
+// A deflection smaller than the Fresnel width of a straight path through the
+// crossing cannot be told from no deflection. A perpendicular offset delta at
+// the crossing lengthens the path by delta^2 (1/d1 + 1/d2) / 2, which reaches
+// half a wavelength at delta_F^2 = lambda / (1/d1 + 1/d2), and turns the
+// direction in the plane perpendicular to the edge by delta (1/d1 + 1/d2) /
+// sin(beta). So
+//     eps0 = sqrt(lambda (1/d1 + 1/d2)) / sin(beta).
+//
+// A path hitting the strip and connecting to the source leaves out
+// deflections below eps0 when the straight connection between its previous
+// vertex and the source exists: that connection crosses the strip and carries
+// them instead, attenuated by T. If a surface blocks the straight connection
+// (the shadow side of the edge), the small deflections carry the only energy
+// there and are kept. Sampled continuations always use the whole of D: the
+// split only decides which connection carries the energy.
+//
+// T must equal what the left-out deflections would have carried. They come
+// from the strip hits around the crossing whose deflection toward the source
+// is below eps0, a patch about a Fresnel zone wide, where the bypass distance
+// a, and so D, changes. Moving the hit by da along the strip changes the
+// needed deflection by da cos(eps1) (1/d1 + 1/d2) / sin(beta), so
+//     T = Int_{-eps0}^{eps0} D_{a(eps)}(eps) deps,   a(eps) = a_c + eps / G,
+// counting only hits on the strip, 0 <= a <= its radius. For a lone strip
+// this reproduces exactly the energy of blocking the connection; overlapping
+// strips then attenuate each other's connections instead of cutting them.
+
+// Straight-through width eps0 for one band, given 1/d1 + 1/d2.
+float straightWidth(float across_length, float wavelength, float inverse_distances) {
+    return min(sqrt(wavelength * inverse_distances) / max(across_length, 1.0e-3), PI);
+}
+
+const uint TRANSMISSION_STEPS = 16;
+
+// T for one band of a connection crossing a strip at `distance_to_edge`.
+// The integral is taken over the cumulative distribution of D at the
+// crossing, which flattens its peak, so a few midpoints suffice.
+float transmittedFraction(
+    DiffractionEdge edge,
+    EdgeFrame frame,
+    uint band,
+    float distance_to_edge,
+    float inverse_distances
+) {
+    float wavelength = pc.speed_of_sound / BAND_CENTER_HZ[band];
+    float straight = straightWidth(frame.across_length, wavelength, inverse_distances);
+    float cos_incidence = max(abs(dot(frame.across, edge.positive_plane_normal)), 1.0e-3);
+    // Meters of bypass distance per radian of needed deflection.
+    float meters_per_radian = frame.across_length / (cos_incidence * inverse_distances);
+    // UBD's k per meter of bypass distance (see edgeFrame).
+    float k_per_meter = frame.k[band] / max(distance_to_edge, 1.0e-6);
+    float center_k = frame.k[band];
+    float low = ubdCumulative(center_k, -straight);
+    float high = ubdCumulative(center_k, straight);
+    float total = 0.0;
+    for (uint step = 0u; step < TRANSMISSION_STEPS; ++step) {
+        float cumulative = low + (float(step) + 0.5) / float(TRANSMISSION_STEPS) * (high - low);
+        float eps = sampleUbdDeflection(center_k, cumulative);
+        float bypass = distance_to_edge + eps * meters_per_radian;
+        if (bypass < 0.0 || bypass > edge.diffraction_radius) {
+            continue;
+        }
+        total += ubdDensity(k_per_meter * bypass, eps) / ubdDensity(center_k, eps);
+    }
+    return clamp(total / float(TRANSMISSION_STEPS) * (high - low), 0.0, 1.0);
 }
 
 // Samples the continuation of a deflected path.
@@ -176,8 +251,9 @@ vec3 sampleDeflection(
 }
 
 // Energy per band that the edge sends from the source along the path, as a
-// weight on the path's energy: D(eps) times the cone window for the direction
-// toward the source, over its squared distance. `spreading_distance` is the
+// weight on the path's energy: D(eps), zero within eps0 when
+// `straight_connected`, times the cone window for the direction toward the
+// source, over its squared distance. `spreading_distance` is the
 // unfolded distance back to the point the incoming energy spreads from.
 //
 // `stationary_length` returns the delay every connection in the cone shares:
@@ -189,6 +265,7 @@ void edgeConnectionWeights(
     DiffractionEdge edge,
     vec3 position,
     float spreading_distance,
+    bool straight_connected,
     out vec4 weight_low,
     out vec4 weight_high,
     out float stationary_length
@@ -223,7 +300,13 @@ void edgeConnectionWeights(
         float width = coneWidth(
             frame.across_length, pc.speed_of_sound / BAND_CENTER_HZ[band], inverse_distances
         );
-        float weight = ubdDensity(frame.k[band], eps) * coneDensity(z, frame.along, width)
+        float straight = straightWidth(
+            frame.across_length, pc.speed_of_sound / BAND_CENTER_HZ[band], inverse_distances
+        );
+        float deflection = !straight_connected || abs(eps) >= straight
+            ? ubdDensity(frame.k[band], eps)
+            : 0.0;
+        float weight = deflection * coneDensity(z, frame.along, width)
             / (source_distance * source_distance);
         if (band < 4u) {
             weight_low[band] = weight;
@@ -231,4 +314,78 @@ void edgeConnectionWeights(
             weight_high[band - 4u] = weight;
         }
     }
+}
+
+// -----------------------------------------------------------------------------
+// Connections through strips
+// -----------------------------------------------------------------------------
+
+// Upper bound on strips one connection is traced through; a connection
+// crossing more is treated as blocked.
+const uint MAX_CONNECTION_CROSSINGS = 16;
+
+// Traces the straight segment from `origin` to `target`. Returns false if a
+// surface blocks it; otherwise multiplies the band transmittances by T of
+// every strip it crosses, each with the Fresnel width of this segment.
+// This writes `hit_payload`, so it must not run while a continuation hit is unread.
+bool traceTransmittance(vec3 origin, vec3 target, inout vec4 low, inout vec4 high) {
+    vec3 offset = target - origin;
+    float total = length(offset);
+    if (!finiteFloat(total)) {
+        return false;
+    }
+    if (total <= 2.0 * RAY_EPSILON) {
+        return true;
+    }
+    vec3 direction = offset / total;
+    vec3 position = origin;
+    float traveled = 0.0;
+    for (uint crossing = 0u; crossing < MAX_CONNECTION_CROSSINGS; ++crossing) {
+        float remaining = total - traveled;
+        if (remaining <= 2.0 * RAY_EPSILON) {
+            return true;
+        }
+        // Miss record 0 reports HIT_NONE; surfaces and strips route to their
+        // closest-hit records, which report the first interaction.
+        hit_payload.hit_type = HIT_NONE;
+        traceRayEXT(
+            tlas,
+            gl_RayFlagsOpaqueEXT,
+            CONTINUATION_GEOMETRY_MASK,
+            0,
+            0,
+            0,
+            position,
+            RAY_EPSILON,
+            direction,
+            remaining - RAY_EPSILON,
+            0
+        );
+        if (hit_payload.hit_type == HIT_NONE) {
+            return true;
+        }
+        if (hit_payload.hit_type != HIT_DIFFRACTION_EDGE) {
+            return false;
+        }
+        traveled += hit_payload.t;
+        position = origin + direction * traveled;
+        DiffractionEdge edge = diffraction_edges.edges[hit_payload.data_id];
+        EdgeFrame frame;
+        if (!edgeFrame(edge, direction, hit_payload.edge_coordinates.x, frame)) {
+            continue;
+        }
+        float inverse_distances = 1.0 / max(traveled, RAY_EPSILON)
+            + 1.0 / max(total - traveled, RAY_EPSILON);
+        for (uint band = 0u; band < BAND_COUNT; ++band) {
+            float transmitted = transmittedFraction(
+                edge, frame, band, hit_payload.edge_coordinates.x, inverse_distances
+            );
+            if (band < 4u) {
+                low[band] *= transmitted;
+            } else {
+                high[band - 4u] *= transmitted;
+            }
+        }
+    }
+    return false;
 }

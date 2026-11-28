@@ -12,6 +12,9 @@ struct ListenerPath {
     // Last physical vertex (listener, surface hit or strip crossing), used for
     // acoustic distances, excluding numerical offsets.
     vec3 vertex;
+    // The vertex before `vertex`; at a strip, the point whose own connection
+    // to the source carries the straight-through energy.
+    vec3 previous_vertex;
     // Backward propagation direction, from the listener toward the next vertex.
     vec3 direction;
     // Launch direction, used for listener-space panning.
@@ -45,10 +48,11 @@ bool canTracePath(ListenerPath path) {
         && path.distance < pc.maximum_path_length;
 }
 
-// Connects the path's vertex to the source: if the straight segment from
-// `origin` is clear, deposits the path's energy times the per-band weights,
-// which hold the vertex response and the spreading of the last leg, at the
-// given total path length.
+// Connects the path's vertex to the source: unless a surface blocks the
+// straight segment from `origin`, deposits the path's energy times the
+// per-band weights, which hold the vertex response and the spreading of the
+// last leg, and times the transmittance of the strips crossed, at the given
+// total path length.
 void connectToSource(
     ListenerPath path,
     vec3 origin,
@@ -61,10 +65,7 @@ void connectToSource(
     if (all(equal(weight_low, vec4(0.0))) && all(equal(weight_high, vec4(0.0)))) {
         return;
     }
-    vec3 offset = pc.source_position - origin;
-    float offset_length = length(offset);
-    if (!finiteFloat(offset_length) || offset_length <= DIRECTION_EPSILON
-        || !traceVisibility(origin, offset / offset_length, offset_length)) {
+    if (!traceTransmittance(origin, pc.source_position, weight_low, weight_high)) {
         return;
     }
     float scale = normalization * pc.source_amplitude * pc.source_amplitude;
@@ -171,6 +172,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
 
     vec3 position = path.origin + path.direction * hit.t;
     path.distance += length(position - path.vertex);
+    path.previous_vertex = path.vertex;
     path.vertex = position;
 
     if (hit.hit_type == HIT_SURFACE) {
@@ -209,13 +211,19 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     if (hit.hit_type == HIT_DIFFRACTION_EDGE
         && path.deflections < MAX_DEFLECTIONS
         && edgeFrame(edge, path.direction, hit.edge_coordinates.x, frame)) {
-        ++path.deflections;
         float spreading_distance = path.distance - path.spreading_start;
         vec4 weight_low;
         vec4 weight_high;
         float stationary_length;
         edgeConnectionWeights(
-            frame, edge, position, spreading_distance, weight_low, weight_high, stationary_length
+            frame,
+            edge,
+            position,
+            spreading_distance,
+            surfacesClear(path.previous_vertex, pc.source_position),
+            weight_low,
+            weight_high,
+            stationary_length
         );
         // The connection leaves from the strip point itself; tmin keeps it
         // off the strip plane it starts on.
@@ -228,6 +236,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
             weight_low,
             weight_high
         );
+        ++path.deflections;
         path.direction = sampleDeflection(
             edge,
             frame,
@@ -240,4 +249,30 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     }
     path.origin = position + path.direction * RAY_EPSILON;
     return finiteVector(path.direction) && dot(path.direction, path.direction) > 0.0;
+}
+
+// Evaluates the direct path listener -> source exactly, with energy 1/d^2 in
+// every band, attenuated by any strip it crosses; the rest of the energy
+// arrives deflected, through listener paths hitting that strip.
+void evaluateDirectPath() {
+    float distance_to_source = length(pc.source_position - pc.listener_position);
+    if (!finiteFloat(distance_to_source) || distance_to_source <= DIRECTION_EPSILON) {
+        return;
+    }
+    vec4 low = vec4(1.0);
+    vec4 high = vec4(1.0);
+    if (!traceTransmittance(pc.listener_position, pc.source_position, low, high)) {
+        return;
+    }
+    // Invocation zero evaluates this once; it is not a listener-sphere Monte
+    // Carlo sample, so it does not receive the 4*PI/N term.
+    float energy = pc.source_amplitude * pc.source_amplitude
+        / (distance_to_source * distance_to_source);
+    depositEnergy(
+        distance_to_source,
+        (pc.source_position - pc.listener_position) / distance_to_source,
+        ENERGY_COHERENT,
+        low * energy,
+        high * energy
+    );
 }

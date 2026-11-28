@@ -106,7 +106,10 @@ void specularWeights(
     float zone_scale = to_mirror * from_mirror / total;
     for (uint band = 0u; band < BAND_COUNT; ++band) {
         float zone = pc.speed_of_sound / BAND_CENTER_HZ[band] * zone_scale;
-        float window = cos_mirror * exp(-PI * offset_squared / zone) / zone;
+        float exponent = PI * offset_squared / zone;
+        float window = exponent > WINDOW_TAIL_EXPONENT
+            ? 0.0
+            : cos_mirror * exp(-exponent) / zone;
         float weight = window * jacobian;
         if (band < 4u) {
             weight_low[band] = weight;
