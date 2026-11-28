@@ -78,3 +78,18 @@ vec3 cosineHemisphereDirection(vec3 normal, inout uint random_state) {
         tangent * (radius * cos(phi)) + bitangent * (radius * sin(phi)) + normal * height
     );
 }
+
+// Error function, Abramowitz & Stegun 7.1.26 (absolute error below 1.5e-7).
+float erfApprox(float x) {
+    float t = 1.0 / (1.0 + 0.3275911 * abs(x));
+    float poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741
+        + t * (-1.453152027 + t * 1.061405429))));
+    float value = 1.0 - poly * exp(-x * x);
+    return x < 0.0 ? -value : value;
+}
+
+// Standard normal sample (Box-Muller).
+float normalSample(inout uint random_state) {
+    float radius = sqrt(-2.0 * log(max(randomFloat(random_state), 1.0e-12)));
+    return radius * cos(TWO_PI * randomFloat(random_state));
+}

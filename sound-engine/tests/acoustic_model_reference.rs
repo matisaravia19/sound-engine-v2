@@ -1,7 +1,7 @@
 //! Independent CPU calculations of acoustic estimator properties.
 //!
-//! These checks cover the UBD deflection density, the source-sphere detector
-//! and binaural formulas. Actual GPU transport is exercised by
+//! These checks cover the UBD deflection density, the Fresnel windows of
+//! mirror reflections and diffraction cones, and binaural formulas. Actual GPU transport is exercised by
 //! `listener_backward_validation` and the hardware tests; the reference
 //! calculations here never execute the shaders.
 
@@ -98,24 +98,103 @@ fn band_mixture_weights_keep_every_band_energy() {
     }
 }
 
+/// Error function as the shaders approximate it; mirrors `erfApprox`.
+fn erf_approx(x: f64) -> f64 {
+    let t = 1.0 / (1.0 + 0.3275911 * x.abs());
+    let poly = t * (0.254829592
+        + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    let value = 1.0 - poly * (-x * x).exp();
+    if x < 0.0 { -value } else { value }
+}
+
+/// Cone window density in z; mirrors `coneDensity`.
+fn cone_density(z: f64, center: f64, width: f64) -> f64 {
+    let scale = PI.sqrt() / width;
+    let mass = 0.5 * (erf_approx((1.0 - center) * scale) - erf_approx((-1.0 - center) * scale));
+    let offset = (z - center) / width;
+    (-PI * offset * offset).exp() / (width * mass)
+}
+
 #[test]
-fn source_sphere_chord_estimator_recovers_inverse_square_energy() {
-    // Integrates the detector weight chord / volume over the listener sphere
-    // of directions for a source at distance d; mirrors `detectSource`. The
-    // sphere spans a fixed angle, radius = angle * d. The estimate is the mean
-    // of 1/rho^2 over the sphere, which exceeds 1/d^2 by about angle^2 / 5.
-    let angle = 0.06_f64;
-    for distance in [0.5_f64, 2.0, 10.0, 50.0] {
-        let radius = angle * distance;
-        let volume = 4.0 / 3.0 * PI * radius.powi(3);
-        let max_angle = (radius / distance).asin();
-        let energy = integrate(200_000, 0.0, max_angle, |direction| {
-            let miss = distance * direction.sin();
-            let chord = 2.0 * (radius * radius - miss * miss).max(0.0).sqrt();
-            2.0 * PI * direction.sin() * chord / volume
-        });
-        let bias = energy * distance * distance - 1.0;
-        assert!((0.0..1.0e-3).contains(&bias), "d={distance}: bias {bias}");
+fn diffraction_cone_window_is_normalized_on_the_valid_axial_range() {
+    // The window conserves energy for any centre and width, including low
+    // frequencies whose width exceeds the whole range of z.
+    for center in [-0.95, -0.3, 0.0, 0.6, 0.99] {
+        for width in [1.0e-3, 0.05, 0.5, 2.0, 10.0] {
+            let total = integrate(400_000, -1.0, 1.0, |z| cone_density(z, center, width));
+            assert!((total - 1.0).abs() < 1.0e-5, "center {center} width {width}: {total}");
+        }
+    }
+}
+
+/// Specular weight of a hit at `hit` on the plane z = 0 for a path from
+/// `origin`, over the image energy; mirrors `specularWeights`.
+fn specular_weight(origin: [f64; 3], source: [f64; 3], hit: [f64; 3], wavelength: f64) -> f64 {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let norm = |a: [f64; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    let incoming = sub(hit, origin);
+    let spreading = norm(incoming);
+    let cos_in = origin[2] / spreading;
+    let image = [source[0], source[1], -source[2]];
+    let unfolded = sub(image, origin);
+    let total = norm(unfolded);
+    let fraction = origin[2] / (origin[2] + source[2]);
+    let mirror = [origin[0] + unfolded[0] * fraction, origin[1] + unfolded[1] * fraction, 0.0];
+    let cos_mirror = (origin[2] + source[2]) / total;
+    let offset = sub(hit, mirror);
+    let axis_length = unfolded[0].hypot(unfolded[1]);
+    let along = if axis_length > 0.0 {
+        (offset[0] * unfolded[0] + offset[1] * unfolded[1]) / axis_length
+    } else {
+        0.0
+    };
+    let offset_squared =
+        (offset[0] * offset[0] + offset[1] * offset[1] - along * along) + along * along * cos_mirror * cos_mirror;
+    let zone = wavelength * (total * fraction) * (total * (1.0 - fraction)) / total;
+    let window = cos_mirror * (-PI * offset_squared / zone).exp() / zone;
+    window * spreading * spreading / cos_in / (total * total)
+}
+
+#[test]
+fn fresnel_window_returns_the_image_energy_over_an_infinite_plane() {
+    // Summing the specular weight over every listener direction that hits the
+    // plane, with the solid-angle measure cos / d^2 dA, gives exactly the
+    // image-source energy 1 / D^2, at grazing and normal incidence and for
+    // wavelengths from much smaller to larger than the geometry.
+    for (origin, source) in [
+        ([0.0, 0.0, 1.5], [0.0, 0.0, 1.5]),
+        ([0.0, 0.0, 1.5], [4.0, 1.0, 1.2]),
+        ([0.0, 0.0, 0.3], [12.0, -2.0, 0.4]),
+    ] {
+        let image: [f64; 3] = [source[0], source[1], -source[2]];
+        let total = ((image[0] - origin[0]).powi(2) + (image[1] - origin[1]).powi(2)
+            + (image[2] - origin[2]).powi(2))
+        .sqrt();
+        for wavelength in [0.04, 0.343, 5.5] {
+            let extent = 400.0_f64;
+            let steps = 1500;
+            let mut energy = 0.0;
+            // Polar grid about the mirror point, finer near it.
+            let fraction = origin[2] / (origin[2] + source[2]);
+            let center = [origin[0] + (image[0] - origin[0]) * fraction, origin[1] + (image[1] - origin[1]) * fraction];
+            let radii: Vec<f64> = (0..=steps)
+                .map(|step| 1.0e-4 * (extent / 1.0e-4_f64).powf(step as f64 / steps as f64))
+                .collect();
+            let angles = 720;
+            for ring in radii.windows(2) {
+                let radius = 0.5 * (ring[0] + ring[1]);
+                for sector in 0..angles {
+                    let angle = (sector as f64 + 0.5) / angles as f64 * 2.0 * PI;
+                    let hit = [center[0] + radius * angle.cos(), center[1] + radius * angle.sin(), 0.0];
+                    let distance_squared = (hit[0] - origin[0]).powi(2) + (hit[1] - origin[1]).powi(2) + origin[2].powi(2);
+                    let solid_angle = origin[2] / distance_squared.sqrt() / distance_squared
+                        * radius * (ring[1] - ring[0]) * 2.0 * PI / angles as f64;
+                    energy += solid_angle * specular_weight(origin, source, hit, wavelength);
+                }
+            }
+            let ratio = energy * total * total;
+            assert!((ratio - 1.0).abs() < 2.0e-3, "{origin:?} {source:?} lambda {wavelength}: {ratio}");
+        }
     }
 }
 

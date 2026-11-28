@@ -1,6 +1,14 @@
 // -----------------------------------------------------------------------------
 // Surface reflection
 // -----------------------------------------------------------------------------
+//
+// A surface reflects R = 1 - absorption of the incident energy: a fraction s
+// (the scattering coefficient) diffusely (Lambert) and 1 - s specularly.
+//
+// Paths continue by sampling this response. Their connections to the source
+// evaluate it explicitly: the Lambert part directly, and the specular part
+// through its Fresnel zone (connectSpecularToSource), since an exact mirror
+// direction is never hit by a sampled ray.
 
 // Reflects a path at a surface. Every band keeps the reflected energy fraction;
 // the path then continues diffusely with probability equal to the scattering
@@ -28,4 +36,82 @@ bool reflectAtSurface(
         ? cosineHemisphereDirection(normal, random_state)
         : reflect(incoming_direction, normal);
     return finiteVector(outgoing_direction) && dot(outgoing_direction, normal) > 0.0;
+}
+
+// Energy per band that the specular part of a reflection at `position` sends
+// from the source to the path, as a weight on the path's energy.
+//
+// A mirror reflection is not formed at one point: by Huygens' principle it is
+// the sum of the wavelets from its Fresnel zone, the patch of surface where the
+// path is within half a wavelength of the mirror path. Its radius is
+//     r_F^2 = lambda d1 d2 / (d1 + d2)
+// for distances d1, d2 from the mirror point to both ends, and on an oblique
+// plane the zone stretches by 1 / cos(theta) in the plane of incidence.
+//
+// The reflection's energy, 1 / D^2 for an unfolded path length D, is spread
+// over the zone by a normalized Gaussian window g, whose integral over the
+// plane is one (its effective area, r_F^2 / cos, matches the stationary-phase
+// value of the Fresnel integral). A path hitting the plane at a point is a
+// sample of the window: ray hits land with area density cos_in / d^2 per unit
+// solid angle at the spreading origin, so the weight
+//     g * d^2 / cos_in / D^2
+// sums to 1 / D^2 over all hits of an infinite plane, at every frequency.
+// On a finite surface the window spills over its border, which is the
+// low-frequency loss of small reflectors.
+//
+// `spreading_distance` is the unfolded distance back to the point the energy
+// spreads from: the listener, or the last diffuse or edge vertex. The mirror
+// point is found from the plane through `position` alone, reflecting the
+// source once; no earlier vertex is revisited. `mirror_length` returns the
+// unfolded length from that point to the source through the mirror point:
+// the delay of the reflection, which every hit in its zone shares.
+void specularWeights(
+    vec3 position,
+    vec3 normal,
+    vec3 incoming_direction,
+    float spreading_distance,
+    out vec4 weight_low,
+    out vec4 weight_high,
+    out float mirror_length
+) {
+    weight_low = vec4(0.0);
+    weight_high = vec4(0.0);
+    mirror_length = 0.0;
+    float cos_in = -dot(incoming_direction, normal);
+    float source_height = dot(pc.source_position - position, normal);
+    if (cos_in <= DIRECTION_EPSILON || source_height <= RAY_EPSILON
+        || spreading_distance <= RAY_EPSILON) {
+        return;
+    }
+    vec3 origin = position - incoming_direction * spreading_distance;
+    vec3 image = pc.source_position - 2.0 * source_height * normal;
+    float origin_height = spreading_distance * cos_in;
+    vec3 unfolded = image - origin;
+    float total = length(unfolded);
+    mirror_length = total;
+    float to_mirror = total * origin_height / (origin_height + source_height);
+    float from_mirror = total - to_mirror;
+    vec3 mirror_point = origin + unfolded * (origin_height / (origin_height + source_height));
+    float cos_mirror = (origin_height + source_height) / total;
+
+    // Offset from the mirror point, compressed by cos in the plane of
+    // incidence, where the zone is longer.
+    vec3 offset = position - mirror_point;
+    vec3 incidence_axis = normalizeOrZero(unfolded - dot(unfolded, normal) * normal);
+    float along = dot(offset, incidence_axis);
+    float offset_squared = max(dot(offset, offset) - along * along, 0.0)
+        + along * along * cos_mirror * cos_mirror;
+
+    float jacobian = spreading_distance * spreading_distance / cos_in / (total * total);
+    float zone_scale = to_mirror * from_mirror / total;
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        float zone = pc.speed_of_sound / BAND_CENTER_HZ[band] * zone_scale;
+        float window = cos_mirror * exp(-PI * offset_squared / zone) / zone;
+        float weight = window * jacobian;
+        if (band < 4u) {
+            weight_low[band] = weight;
+        } else {
+            weight_high[band - 4u] = weight;
+        }
+    }
 }

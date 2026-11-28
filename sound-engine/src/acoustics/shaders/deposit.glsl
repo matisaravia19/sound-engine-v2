@@ -96,8 +96,9 @@ void depositEnergy(
 }
 
 // Evaluates the direct path listener -> source exactly, with energy 1/d^2 in
-// every band. A direct path passing near an edge is left to the rays instead,
-// so that UBD deflection shapes it like any other path near that edge.
+// every band. A direct path crossing a diffraction strip is blocked: the
+// listener rays crossing that strip carry it instead, so UBD deflection shapes
+// it like any other path near that edge.
 void evaluateDirectPath() {
     vec3 to_source = pc.source_position - pc.listener_position;
     float distance_to_source = length(to_source);
@@ -109,8 +110,7 @@ void evaluateDirectPath() {
             pc.listener_position + source_direction * RAY_EPSILON,
             source_direction,
             distance_to_source
-        )
-        || segmentCrossesStrip(pc.listener_position, pc.source_position)) {
+        )) {
         return;
     }
     // Invocation zero evaluates this once; it is not a listener-sphere Monte

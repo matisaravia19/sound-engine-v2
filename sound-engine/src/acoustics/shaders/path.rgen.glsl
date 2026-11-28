@@ -39,12 +39,11 @@ void main() {
     path.energy_low = vec4(1.0);
     path.energy_high = vec4(1.0);
     path.distance = 0.0;
+    path.spreading_start = 0.0;
     path.random_state = hashState(ray_index ^ pc.sampling_seed ^ 0xa511e9b3u);
     path.reflections = 0u;
     path.deflections = 0u;
-    path.scattered = false;
     path.diffuse = false;
-    path.connected = false;
 
     // Keep the estimator's spherical measure separate from local path weights.
     float normalization = 4.0 * PI / float(pc.listener_ray_count);

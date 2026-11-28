@@ -19,3 +19,7 @@ pub(crate) use spatial::{canonicalize_listener, validate_source};
 #[cfg(test)]
 #[path = "../../tests/unit/acoustics/diffraction.rs"]
 mod diffraction_tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/acoustics/reflection.rs"]
+mod reflection_tests;

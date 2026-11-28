@@ -68,7 +68,7 @@ fn validate_occlusion(gpu: &VkBackend) -> SoundResult<()> {
 
 fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
     // Unequal wall distances and swapped endpoints check the same physical
-    // reflection from two independent sets of rays reaching the source sphere.
+    // reflection from two independent sets of rays connected to the source.
     let a = vec3(1.1, -0.3, 0.2);
     let b = vec3(2.7, 0.8, -0.4);
     for (source, listener) in [(a, b), (b, a)] {

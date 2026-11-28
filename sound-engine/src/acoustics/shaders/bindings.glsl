@@ -10,9 +10,9 @@ const float DIRECTION_EPSILON = 0.00001;
 const uint OUTPUT_CHANNELS_MONO = 0;
 const uint OUTPUT_CHANNELS_STEREO = 1;
 const uint OUTPUT_CHANNELS_BINAURAL = 2;
-// Visibility rays see physical surfaces only. Continuation rays additionally
-// see virtual diffraction strips, whose instances use the disjoint 0x02 mask.
-// Strip-only traces tell whether the direct path passes near an edge.
+// Surfaces and virtual diffraction strips use disjoint instance masks. Both
+// continuation and source connections see both: a connection crossing a strip
+// is blocked, because the paths deflected by that strip carry its energy.
 const uint SURFACE_GEOMETRY_MASK = 0x01;
 const uint DIFFRACTION_STRIP_MASK = 0x02;
 const uint CONTINUATION_GEOMETRY_MASK = 0x03;
@@ -28,8 +28,9 @@ layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 const uint BAND_COUNT = 8;
 const float BAND_CENTER_HZ[8] = float[8](62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0);
 
-// Arrivals whose delay is exact (no diffuse reflection) are synthesized as
-// positive impulses; diffuse arrivals as random-sign noise. They are kept apart.
+// Arrivals without a diffuse reflection, whose delay is exact up to the
+// Fresnel zone, are synthesized as positive impulses; diffuse arrivals as
+// random-sign noise. They are kept apart.
 const uint ENERGY_COHERENT = 0;
 const uint ENERGY_DIFFUSE = 1;
 
@@ -80,7 +81,4 @@ layout(push_constant) uniform PushConstants {
     layout(offset = 72) float minimum_throughput;
     layout(offset = 76) float head_radius_meters;
     layout(offset = 80) float max_ild_db;
-    // Angle in radians the source sphere spans from the listener: its radius
-    // is this times the path length (see sourceRadius).
-    layout(offset = 84) float source_angular_radius;
 } pc;

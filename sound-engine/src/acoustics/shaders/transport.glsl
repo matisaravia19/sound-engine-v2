@@ -2,21 +2,23 @@
 // loop is defined in path_loop.glsl and ray generation. Miss and closest-hit
 // stages return compact data; they never continue a path or write the IR.
 //
-// The model, in order of a path's life:
+// The model: every path is connected explicitly to a point source; nothing
+// has a detection volume.
 // - Rays leave the listener uniformly, each carrying energy in eight octave
 //   bands. `direction` always points away from the listener along the path.
-// - Surfaces absorb energy and reflect either specularly or diffusely
-//   (Lambert), choosing diffuse with probability equal to the scattering.
+// - The direct path is one exact visibility test.
+// - At every surface hit the path is connected to the source with a visibility
+//   ray, weighted by the surface's response for that direction: Lambert for
+//   the scattered part, and for the specular part a Gaussian window over the
+//   mirror reflection's Fresnel zone (surface.glsl). The path then continues
+//   specularly or diffusely, like the response it samples.
 // - Rays crossing a diffraction strip are deflected by Uncertainty-Based
-//   Diffraction (UBD): the closer they pass the edge, relative to each band's
-//   wavelength, the wider the deflection.
-// - The source is a small sphere. A ray crossing it deposits its energy,
-//   weighted by its chord length, into a band energy histogram. synthesis.rs
-//   then turns the histogram into a pressure IR. At each deflection the energy
-//   UBD sends straight into the sphere is also added directly (next-event
-//   estimation), since a sampled deflection rarely hits it.
-// - The direct path is evaluated exactly once instead of by rays, unless it
-//   passes near an edge, where rays carry it so its deflection is included.
+//   Diffraction (UBD) about the edge, within a cone of Fresnel width along it,
+//   and are connected to the source in the same way (diffraction.glsl).
+// - Connections crossing a strip are blocked: the paths that cross it and are
+//   deflected carry that energy, so it is counted once.
+// - Deposits go to a band energy histogram; synthesis.rs turns it into a
+//   pressure IR.
 
 #include "bindings.glsl"
 #include "sampling.glsl"
@@ -31,8 +33,9 @@ bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
     // The segment counts as blocked unless visibility.rmiss.glsl clears it.
     // Any hit terminates traversal and skips closest-hit shaders, so visibility
     // needs no hit record of its own: the SBT offset is irrelevant and stays 0.
-    // The surface-only mask excludes diffraction strips, which are not occluders.
-    // Miss index 1 selects visibility.rmiss.glsl.
+    // Strips are tested by their intersection shader like in continuation
+    // traces, so a crossing blocks the connection. Miss index 1 selects
+    // visibility.rmiss.glsl.
     // tmin skips the offset origin's immediate neighborhood. Reducing tmax by
     // the same tolerance prevents geometry at the source endpoint from
     // incorrectly classifying the connection as blocked.
@@ -41,7 +44,7 @@ bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
         tlas,
         gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT
             | gl_RayFlagsSkipClosestHitShaderEXT,
-        SURFACE_GEOMETRY_MASK,
+        CONTINUATION_GEOMETRY_MASK,
         0,
         0,
         1,
@@ -52,34 +55,6 @@ bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
         1
     );
     return visibility_payload.occluded == 0u;
-}
-
-// True when the open segment crosses any diffraction strip. Strips of flat
-// wedges never report hits (see strip.rint.glsl), so only real edges count.
-// This writes `hit_payload`, so it must not run while a continuation hit is unread.
-bool segmentCrossesStrip(vec3 from_point, vec3 to_point) {
-    vec3 segment = to_point - from_point;
-    float segment_length = length(segment);
-    if (!finiteFloat(segment_length) || segment_length <= 2.0 * RAY_EPSILON) {
-        return false;
-    }
-    hit_payload.hit_type = HIT_NONE;
-    // Miss record 0 reports HIT_NONE; strip instances route to the strip
-    // closest-hit, which runs for the first accepted crossing.
-    traceRayEXT(
-        tlas,
-        gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
-        DIFFRACTION_STRIP_MASK,
-        0,
-        0,
-        0,
-        from_point,
-        RAY_EPSILON,
-        segment / segment_length,
-        segment_length - RAY_EPSILON,
-        0
-    );
-    return hit_payload.hit_type == HIT_DIFFRACTION_EDGE;
 }
 
 #include "deposit.glsl"

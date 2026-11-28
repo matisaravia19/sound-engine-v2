@@ -20,14 +20,6 @@ use std::sync::Arc;
 
 const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/shaders");
 
-/// Angle in radians that the source sphere spans as seen along a path; its
-/// radius is this angle times the path length.
-///
-/// Every path then receives about N a^2 / 4 of N listener rays (about 60 of
-/// 65,536 here), whatever its length or order. A larger angle means less noise
-/// but blurs geometry finer than the sphere; the energy bias is about a^2 / 5.
-pub(crate) const SOURCE_ANGULAR_RADIUS: f32 = 0.06;
-
 /// Listener-originated acoustic path tracer that builds a pressure IR from
 /// traced band energies.
 ///
@@ -60,7 +52,6 @@ struct ListenerTracePushConstants {
     minimum_throughput: f32,
     head_radius_meters: f32,
     max_ild_db: f32,
-    source_angular_radius: f32,
 }
 
 impl AcousticPipeline {
@@ -229,7 +220,6 @@ impl AcousticPipeline {
             minimum_throughput: self.config.tracing.minimum_throughput,
             head_radius_meters: self.config.binaural.head_radius_meters,
             max_ild_db: self.config.binaural.max_ild_db,
-            source_angular_radius: SOURCE_ANGULAR_RADIUS,
         };
         let mut record_ms = 0.0;
         // Scene traversal data, pipeline and IR storage are retained until the wait below.
