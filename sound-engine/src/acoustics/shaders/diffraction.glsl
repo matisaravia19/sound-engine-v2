@@ -321,8 +321,9 @@ void edgeConnectionWeights(
 // -----------------------------------------------------------------------------
 
 // Upper bound on strips one connection is traced through; a connection
-// crossing more is treated as blocked.
-const uint MAX_CONNECTION_CROSSINGS = 16;
+// crossing more is treated as blocked. Across a grating of overlapping
+// strips, such as RS7, a connection crosses more than 16.
+const uint MAX_CONNECTION_CROSSINGS = 64;
 
 // Traces the straight segment from `origin` to `target`. Returns false if a
 // surface blocks it; otherwise multiplies the band transmittances by T of
