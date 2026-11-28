@@ -53,19 +53,19 @@ fn diffraction_requires_visible_ray_traced_geometry() {
         let ir = pipeline.build_ir(&gpu, &mut scene, query).unwrap();
         assert!(ir.samples.iter().all(|sample| sample.left.is_finite()));
         if variant == 0 {
-            let first = ir
-                .samples
-                .iter()
-                .position(|sample| sample.left.abs() > 1e-8)
-                .unwrap();
-            // The four-tap cubic delay starts one sample before floor(arrival).
-            // Earlier pressure would indicate a path shorter than the geometry.
-            let earliest = (1.6758_f32 / 343.0 * 48000.0).floor() as usize - 1;
-            assert!(
-                first >= earliest,
-                "arrival {first} precedes cubic support {earliest}"
-            );
+            // No path is shorter than the geometry. The zero-phase band
+            // filters ring slightly ahead of an arrival whose bands differ,
+            // as diffracted ones do, so bound that energy instead of
+            // requiring exact silence before the arrival.
+            let earliest = (1.6758_f32 / 343.0 * 48000.0).floor() as usize;
+            let early: f32 = ir.samples[..earliest].iter().map(|s| s.left * s.left).sum();
+            println!("energy before the arrival: {}", early / ir.energy);
             assert!(ir.energy > 0.0);
+            assert!(
+                early < 0.02 * ir.energy,
+                "{} of the energy precedes the geometric arrival",
+                early / ir.energy
+            );
         } else {
             assert!(
                 ir.samples.iter().all(|sample| sample.left == 0.0),
@@ -99,14 +99,16 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
     };
     for edge_count in [2, 3] {
         let mut reference = Vec::<f32>::new();
+        // Deflections do not use the reflection budget, so a missing edge, not
+        // a smaller budget, shows that every edge event is required.
         let variants = [
             (0, 1.0, edge_count),     // Reference needs every edge event.
             (1, 0.5, edge_count),     // Source scaling must survive all events.
-            (2, 1.0, edge_count - 1), // A missing event cannot reach the source.
+            (2, 1.0, edge_count - 1), // A missing edge cannot reach the source.
             (3, 0.0, edge_count),     // Silent sources must not inject pressure.
         ];
 
-        for (index, amplitude, bounces) in variants {
+        for (index, amplitude, edges) in variants {
             // Alternating absorbing half-screens require every edge in order.
             // The three-screen case detects an independent two-edge cutoff.
             let walls = (0..edge_count)
@@ -121,7 +123,7 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
                 })
                 .collect();
             let mut description = geometry::scene_from_walls(walls, 1.0);
-            for edge_index in 0..edge_count {
+            for edge_index in 0..edges {
                 let x = if edge_index % 2 == 0 {
                     -0.5
                 } else {
@@ -139,12 +141,14 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
                     end: vec3(x, 40.0, z),
                     bisector_dir: bisector,
                     edge_angle_radians: std::f32::consts::TAU,
-                    diffraction_radius: 0.3,
+                    // Each deflection must reach the next strip; UBD needs
+                    // strips wide enough for that at this ray budget.
+                    diffraction_radius: 2.0,
                 });
             }
             let mut scene = SceneManager::new();
             scene.load(description).unwrap();
-            config.tracing.max_bounces = bounces;
+            config.tracing.max_bounces = 2;
             let pipeline = AcousticPipeline::new(&gpu, config).unwrap();
             let ir = pipeline
                 .build_ir(
@@ -171,7 +175,7 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
             let samples = ir.samples.iter().map(|s| s.left).collect::<Vec<_>>();
             assert!(samples.iter().all(|s| s.is_finite()));
             eprintln!(
-                "edges={edge_count} budget={bounces} amplitude={amplitude} energy={}",
+                "screens={edge_count} edges={edges} amplitude={amplitude} energy={}",
                 ir.energy
             );
             if index == 0 {
@@ -195,7 +199,7 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
                 let norm: f64 = reference.iter().map(|&s| (s as f64).powi(2)).sum();
                 assert!(
                     (residual / norm).sqrt() < 1e-4,
-                    "ray pressure inheritance failed in variant {index}"
+                    "source scaling failed in variant {index}"
                 );
             }
         }

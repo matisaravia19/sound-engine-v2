@@ -302,7 +302,9 @@ fn box_scene() -> SceneDescription {
                 end: vec3(side * 0.36, 1.0, 10.0),
                 bisector_dir: vec3(side, 1.0, 0.0).normalize(),
                 edge_angle_radians: 1.5 * std::f32::consts::PI,
-                diffraction_radius: 0.1,
+                // UBD needs strips a few wavelengths wide to carry sound over
+                // both edges with this ray budget.
+                diffraction_radius: 1.0,
             })
             .collect(),
     }
@@ -347,7 +349,8 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
             ir_num_samples: 4096,
         },
         acoustics: AcousticsConfig {
-            listener_ray_count: 65536,
+            // Two UBD deflections must both reach the source sphere.
+            listener_ray_count: 1_048_576,
             max_bounces: 2,
             maximum_path_length: 15.0,
             minimum_throughput: 0.0,

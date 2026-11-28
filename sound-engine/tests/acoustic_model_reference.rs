@@ -1,96 +1,35 @@
 //! Independent CPU calculations of acoustic estimator properties.
 //!
-//! These checks cover normalization, sampling measures, and binaural formulas.
-//! Actual GPU transport is exercised by `listener_backward_validation` and the
-//! hardware tests; the reference calculations here never execute the shaders.
+//! These checks cover the UBD deflection density, the source-sphere detector
+//! and binaural formulas. Actual GPU transport is exercised by
+//! `listener_backward_validation` and the hardware tests; the reference
+//! calculations here never execute the shaders.
 
 use glam::Vec3;
+use std::f64::consts::PI;
 
 const SPEED_OF_SOUND_METERS_PER_SECOND: f32 = 343.0;
 
-fn power_cosine_pdf(cosine: f32, exponent: f32) -> f32 {
-    if !cosine.is_finite() || !exponent.is_finite() || cosine <= 0.0 || exponent < 0.0 {
-        return 0.0;
+/// UBD deflection density for k = 2 sqrt(2) b over [-PI, PI]; mirrors `ubdDensity`.
+fn ubd_density(k: f64, eps: f64) -> f64 {
+    if k < 1.0e-4 {
+        return 1.0 / (2.0 * PI);
     }
-    (exponent + 1.0) * cosine.powf(exponent) / (2.0 * std::f32::consts::PI)
+    k / (2.0 * (k * PI).atan()) / (1.0 + (k * eps).powi(2))
 }
 
-fn pressure_branch_probabilities(energies: &[f32]) -> Vec<f32> {
-    let weights = energies
-        .iter()
-        .map(|energy| energy.max(0.0).sqrt())
-        .collect::<Vec<_>>();
-    let sum = weights.iter().sum::<f32>();
-    if sum <= 0.0 || !sum.is_finite() {
-        return vec![0.0; energies.len()];
+/// Inverse cumulative distribution of `ubd_density`; mirrors `sampleUbdDeflection`.
+fn sample_ubd_deflection(k: f64, uniform_sample: f64) -> f64 {
+    let centered = 2.0 * uniform_sample - 1.0;
+    if k < 1.0e-4 {
+        return centered * PI;
     }
-    weights.into_iter().map(|weight| weight / sum).collect()
+    (centered * (k * PI).atan()).tan() / k
 }
 
-fn deposit_fractional(samples: &mut [f32], sample_position: f32, amplitude: f32) {
-    if !sample_position.is_finite()
-        || !amplitude.is_finite()
-        || sample_position <= -1.0
-        || sample_position >= samples.len() as f32
-    {
-        return;
-    }
-    let base = sample_position.floor() as isize;
-    let fraction = sample_position - base as f32;
-    if base >= 0
-        && let Some(sample) = samples.get_mut(base as usize)
-    {
-        *sample += amplitude * (1.0 - fraction);
-    }
-    let next = base + 1;
-    if next >= 0
-        && let Some(sample) = samples.get_mut(next as usize)
-    {
-        *sample += amplitude * fraction;
-    }
-}
-
-fn direct_lanczos_weights(fraction: f32) -> [f32; 16] {
-    const RADIUS: i32 = 8;
-    let mut weights = [0.0; 16];
-    for (index, offset) in (-RADIUS + 1..=RADIUS).enumerate() {
-        let distance = offset as f32 - fraction;
-        let sinc = if distance.abs() < 1.0e-6 {
-            1.0
-        } else {
-            (std::f32::consts::PI * distance).sin() / (std::f32::consts::PI * distance)
-        };
-        let window_argument = distance / RADIUS as f32;
-        let window = if distance.abs() < 1.0e-6 {
-            1.0
-        } else {
-            (std::f32::consts::PI * window_argument).sin()
-                / (std::f32::consts::PI * window_argument)
-        };
-        weights[index] = sinc * window;
-    }
-    let sum = weights.iter().sum::<f32>();
-    for weight in &mut weights {
-        *weight /= sum;
-    }
-    weights
-}
-
-fn specular_exponent_from_roughness(roughness: f32) -> f32 {
-    let alpha = roughness.clamp(0.0, 1.0).max(0.0001);
-    (2.0 / (alpha * alpha) - 2.0).clamp(1.0, 4096.0)
-}
-
-fn folded_power_cosine_pdf(direction: Vec3, axis: Vec3, normal: Vec3, exponent: f32) -> f32 {
-    power_cosine_pdf(direction.dot(axis).max(0.0), exponent)
-        + power_cosine_pdf(direction.reflect(normal).dot(axis).max(0.0), exponent)
-}
-
-fn diffraction_radial_kernel(distance_to_edge: f32, radius: f32) -> f32 {
-    if distance_to_edge < 0.0 {
-        return 0.0;
-    }
-    2.0 * (1.0 - distance_to_edge / radius).clamp(0.0, 1.0) / radius
+fn integrate(steps: usize, low: f64, high: f64, f: impl Fn(f64) -> f64) -> f64 {
+    let step = (high - low) / steps as f64;
+    (0..steps).map(|i| f(low + (i as f64 + 0.5) * step)).sum::<f64>() * step
 }
 
 fn analytic_binaural_estimate(
@@ -118,131 +57,66 @@ fn analytic_binaural_estimate(
 }
 
 #[test]
-fn power_cosine_pdf_integrates_to_one() {
-    let exponent = 32.0;
-    let steps = 100_000;
-    let integral = (0..steps)
-        .map(|index| {
-            let cosine = (index as f32 + 0.5) / steps as f32;
-            power_cosine_pdf(cosine, exponent) * 2.0 * std::f32::consts::PI / steps as f32
-        })
-        .sum::<f32>();
-    assert!((integral - 1.0).abs() < 0.001);
-}
-
-#[test]
-fn folded_surface_lobe_preserves_probability_at_grazing_angles() {
-    let normal = Vec3::Y;
-    let axis = Vec3::new(1.0, 0.05, 0.0).normalize();
-    let exponent = 32.0;
-    let polar_steps = 512;
-    let azimuth_steps = 1_024;
-    let mut integral = 0.0;
-    for polar_index in 0..polar_steps {
-        let cosine = (polar_index as f32 + 0.5) / polar_steps as f32;
-        let sine = (1.0 - cosine * cosine).sqrt();
-        for azimuth_index in 0..azimuth_steps {
-            let azimuth =
-                std::f32::consts::TAU * (azimuth_index as f32 + 0.5) / azimuth_steps as f32;
-            let direction = Vec3::new(sine * azimuth.cos(), cosine, sine * azimuth.sin());
-            integral += folded_power_cosine_pdf(direction, axis, normal, exponent);
-        }
-    }
-    integral *= std::f32::consts::TAU / (polar_steps * azimuth_steps) as f32;
-    assert!(
-        (integral - 1.0).abs() < 0.002,
-        "folded lobe integral was {integral}"
-    );
-}
-
-#[test]
-fn diffraction_strip_kernel_is_finite_normalized_and_bounded() {
-    for radius in [0.05, 0.2, 1.0, 4.0] {
-        let steps = 100_000;
-        let width = radius / steps as f32;
-        let integral = (0..steps)
-            .map(|index| {
-                let distance = (index as f32 + 0.5) * width;
-                diffraction_radial_kernel(distance, radius) * width
-            })
-            .sum::<f32>();
-        assert!((integral - 1.0).abs() < 1.0e-4);
-        assert_eq!(diffraction_radial_kernel(0.0, radius), 2.0 / radius);
-        assert_eq!(diffraction_radial_kernel(-0.5 * radius, radius), 0.0);
-        assert_eq!(diffraction_radial_kernel(radius, radius), 0.0);
-        assert_eq!(diffraction_radial_kernel(2.0 * radius, radius), 0.0);
+fn ubd_density_is_normalized_over_the_full_circle() {
+    for k in [0.0, 1.0e-5, 0.1, 1.0, 10.0, 1000.0] {
+        let total = integrate(200_000, -PI, PI, |eps| ubd_density(k, eps));
+        assert!((total - 1.0).abs() < 1.0e-4, "k={k}: integral {total}");
     }
 }
 
 #[test]
-fn projected_strip_density_is_radius_independent_for_uniform_launches() {
-    // Independent area-to-solid-angle integration. Relocating proxy samples
-    // must recover the edge density for both approaching and receding strips.
-    for normal_distance in [0.1_f64, 1.0, 3.0] {
-        for lateral in [-1.0_f64, 0.0, 1.0] {
-            for radius in [0.05_f64, 0.2, 0.9] {
-                let edge_distance = normal_distance.hypot(lateral);
-                let expected = normal_distance / edge_distance.powi(3);
-                let mut measured = 0.0;
-                for step in 0..4096 {
-                    let r = (step as f64 + 0.5) * radius / 4096.0;
-                    let proxy_distance = normal_distance.hypot(lateral + r);
-                    let density = normal_distance / proxy_distance.powi(3);
-                    let weight = (proxy_distance / edge_distance).powi(3);
-                    measured += density * weight * 2.0 * (1.0 - r / radius) / 4096.0;
-                }
-                assert!((measured / expected - 1.0).abs() < 1e-10);
-            }
+fn ubd_density_narrows_as_the_apparent_slit_widens() {
+    // Probability of deflecting by more than 30 degrees falls as k grows,
+    // i.e. as rays pass farther from the edge or the wavelength shrinks.
+    let wide = |k: f64| 1.0 - integrate(20_000, -PI / 6.0, PI / 6.0, |eps| ubd_density(k, eps));
+    assert!(wide(0.0) > wide(1.0) && wide(1.0) > wide(10.0) && wide(10.0) > wide(100.0));
+}
+
+#[test]
+fn ubd_sampler_inverts_the_density() {
+    for k in [0.0, 0.5, 5.0, 50.0] {
+        for eps in [-3.0, -0.4, 0.0, 0.01, 1.2, 3.1] {
+            // The sampler maps u to eps; the density's CDF must map eps back to u.
+            let cdf = integrate(100_000, -PI, eps, |x| ubd_density(k, x));
+            let sampled = sample_ubd_deflection(k, cdf);
+            assert!((sampled - eps).abs() < 1.0e-3, "k={k}, eps={eps}: {sampled}");
         }
     }
 }
 
 #[test]
-fn branch_probabilities_follow_pressure_weights() {
-    let probabilities = pressure_branch_probabilities(&[0.81, 0.09]);
-    assert!((probabilities[0] - 0.75).abs() < 1.0e-6);
-    assert!((probabilities[1] - 0.25).abs() < 1.0e-6);
-}
-
-#[test]
-fn fractional_deposition_preserves_signed_amplitude() {
-    let mut samples = [0.0; 4];
-    deposit_fractional(&mut samples, 1.25, -2.0);
-    assert_eq!(samples, [0.0, -1.5, -0.5, 0.0]);
-}
-
-#[test]
-fn fractional_deposition_rejects_invalid_state() {
-    let mut samples = [0.0; 2];
-    deposit_fractional(&mut samples, f32::NAN, 1.0);
-    deposit_fractional(&mut samples, 0.0, f32::INFINITY);
-    assert_eq!(samples, [0.0, 0.0]);
-}
-
-#[test]
-fn direct_lanczos_delay_preserves_pressure_and_bounds_energy_ripple() {
-    let mut minimum_energy = f32::INFINITY;
-    let mut maximum_energy = f32::NEG_INFINITY;
-    for step in 0..=100 {
-        let weights = direct_lanczos_weights(step as f32 / 100.0);
-        assert!((weights.iter().sum::<f32>() - 1.0).abs() < 1.0e-5);
-        let energy = weights.iter().map(|weight| weight * weight).sum::<f32>();
-        minimum_energy = minimum_energy.min(energy);
-        maximum_energy = maximum_energy.max(energy);
+fn band_mixture_weights_keep_every_band_energy() {
+    // One band proposes the deflection; each band is weighted by its density
+    // over the mixture. The expected weight of every band is then one.
+    let k = [0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4];
+    let mixture = |eps: f64| k.iter().map(|&k| ubd_density(k, eps)).sum::<f64>() / k.len() as f64;
+    for &band in &k {
+        let expected = integrate(400_000, -PI, PI, |eps| {
+            mixture(eps) * ubd_density(band, eps) / mixture(eps)
+        });
+        assert!((expected - 1.0).abs() < 1.0e-4, "k={band}: {expected}");
     }
-    let ripple_db = 10.0 * (maximum_energy / minimum_energy).log10();
-    assert!(
-        ripple_db < 0.4,
-        "direct fractional-delay energy ripple was {ripple_db} dB"
-    );
 }
 
 #[test]
-fn specular_exponent_uses_rms_slope_relation() {
-    assert_eq!(specular_exponent_from_roughness(0.0), 4096.0);
-    assert!((specular_exponent_from_roughness(0.15) - 86.888_89).abs() < 1.0e-4);
-    assert_eq!(specular_exponent_from_roughness(1.0), 1.0);
-    assert!(specular_exponent_from_roughness(0.1) > specular_exponent_from_roughness(0.2));
+fn source_sphere_chord_estimator_recovers_inverse_square_energy() {
+    // Integrates the detector weight chord / volume over the listener sphere
+    // of directions for a source at distance d; mirrors `detectSource`. The
+    // sphere spans a fixed angle, radius = angle * d. The estimate is the mean
+    // of 1/rho^2 over the sphere, which exceeds 1/d^2 by about angle^2 / 5.
+    let angle = 0.06_f64;
+    for distance in [0.5_f64, 2.0, 10.0, 50.0] {
+        let radius = angle * distance;
+        let volume = 4.0 / 3.0 * PI * radius.powi(3);
+        let max_angle = (radius / distance).asin();
+        let energy = integrate(200_000, 0.0, max_angle, |direction| {
+            let miss = distance * direction.sin();
+            let chord = 2.0 * (radius * radius - miss * miss).max(0.0).sqrt();
+            2.0 * PI * direction.sin() * chord / volume
+        });
+        let bias = energy * distance * distance - 1.0;
+        assert!((0.0..1.0e-3).contains(&bias), "d={distance}: bias {bias}");
+    }
 }
 
 #[test]
@@ -299,28 +173,4 @@ fn binaural_ild_gains_preserve_unit_energy() {
         let (_, gains) = analytic_binaural_estimate(lateral, 0.0875, 12.0, 48_000);
         assert!((gains[0] * gains[0] + gains[1] * gains[1] - 1.0).abs() < 1.0e-6);
     }
-}
-
-#[test]
-fn binaural_fractional_deposition_preserves_each_ear_pressure() {
-    let (offsets, gains) = analytic_binaural_estimate(0.6, 0.0875, 12.0, 48_000);
-    let center = 10.25;
-    let amplitude = -2.0;
-    let mut left = [0.0; 32];
-    let mut right = [0.0; 32];
-    deposit_fractional(&mut left, center + offsets[0], amplitude * gains[0]);
-    deposit_fractional(&mut right, center + offsets[1], amplitude * gains[1]);
-    assert!((left.iter().sum::<f32>() - amplitude * gains[0]).abs() < 1.0e-6);
-    assert!((right.iter().sum::<f32>() - amplitude * gains[1]).abs() < 1.0e-6);
-}
-
-#[test]
-fn fractional_deposition_clips_only_the_out_of_bounds_portion() {
-    let mut samples = [0.0; 2];
-    deposit_fractional(&mut samples, -0.25, -2.0);
-    assert_eq!(samples, [-1.5, 0.0]);
-
-    samples.fill(0.0);
-    deposit_fractional(&mut samples, 1.25, 2.0);
-    assert_eq!(samples, [0.0, 1.5]);
 }

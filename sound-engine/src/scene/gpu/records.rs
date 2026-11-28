@@ -4,33 +4,22 @@ use crate::gpu::rt::RtAabbSpec;
 use crate::scene::{DiffractionEdge, Material};
 use glam::{Mat4, Vec3};
 
-/// Broadband pressure coefficients matching `SceneMaterial` in the acoustic shaders.
+/// Broadband energy coefficients matching `SceneMaterial` in the acoustic shaders.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub(super) struct GpuMaterial {
-    /// Pressure gain assigned to the smooth or glossy reflection lobe.
-    pub(super) specular_pressure: f32,
-    /// Pressure gain assigned to the rough reflection lobe.
-    pub(super) rough_pressure: f32,
-    /// Authored roughness clamped to the shader's unit interval.
-    pub(super) roughness: f32,
+    /// Reflected energy fraction, `1 - absorption`.
+    pub(super) reflection: f32,
+    /// Fraction of reflected energy scattered diffusely.
+    pub(super) scattering: f32,
 }
 
 impl From<&Material> for GpuMaterial {
-    /// Converts authored energy fractions to normalized reflection pressure gains.
+    /// Clamps the authored energy fractions to `[0, 1]`.
     fn from(material: &Material) -> Self {
-        let reflection = 1.0 - material.absorption.clamp(0.0, 1.0);
-        let scattering = material.scattering.clamp(0.0, 1.0);
-        // The transport sums these lobes as pressure, not independent energies.
-        // Normalize their relative amplitudes so branch sampling cannot multiply
-        // reflected throughput by sqrt(1-s) + sqrt(s) at every interaction.
-        let specular = (1.0 - scattering).sqrt();
-        let rough = scattering.sqrt();
-        let reflection_pressure = reflection.sqrt() / (specular + rough);
         Self {
-            specular_pressure: reflection_pressure * specular,
-            rough_pressure: reflection_pressure * rough,
-            roughness: material.roughness.clamp(0.0, 1.0),
+            reflection: 1.0 - material.absorption.clamp(0.0, 1.0),
+            scattering: material.scattering.clamp(0.0, 1.0),
         }
     }
 }

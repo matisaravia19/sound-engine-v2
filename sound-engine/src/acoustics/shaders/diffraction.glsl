@@ -1,187 +1,110 @@
 // -----------------------------------------------------------------------------
-// Knife-edge diffraction: strip capture, edge loss, and edge continuation
+// Uncertainty-Based Diffraction (UBD) at diffraction strips
 // -----------------------------------------------------------------------------
 //
-// Rays find edges geometrically through their strips. A strip hit that bends
-// is moved onto the physical edge, and the bent path carries the knife-edge
-// pressure loss of that edge between its two neighbouring vertices. Only
-// bends that the edge actually shadows carry a field: where the straight
-// segment between the neighbours is clear, it already carries the attenuated
-// total field (see segmentEdgeTransmittance), so a bend would double count.
-
-// True when `direction` leaves the edge into its solid wedge. Paths that start
-// inside a solid carry no field, so continuation sampling discards them.
-bool insideSolidWedge(DiffractionEdge edge, vec3 direction) {
-    vec3 radial = normalizeOrZero(direction - dot(direction, edge.edge_dir) * edge.edge_dir);
-    float half_interior = 0.5 * (TWO_PI - edge.edge_angle_radians);
-    return dot(radial, -edge.bisector_dir) > cos(half_interior) + DIRECTION_EPSILON;
-}
-
-// True when the edge blocks the straight segment between two points.
+// Stephenson's UBD model (Pohl & Stephenson, DAGA 2012, eqs. 1-2): a particle
+// passing an edge at bypass distance a is deflected by an angle eps with
+// density
+//     D(eps) = D0 / (1 + 2 u^2),   u = 2 b eps,   b = 6 a cos(eps1),
+// where b is the apparent slit width, eps1 the incidence angle on the
+// transparent wall over the edge, and distances are in wavelengths. The strip
+// is that transparent wall: a is the hit's distance to the edge along it.
+// Deflection spans the full circle, eps in [-PI, PI], so particles can bend
+// into the shadow and back toward the lit side alike, and D0 normalizes D
+// over that range. Energy is redistributed, never created or removed.
 //
-// In the plane perpendicular to the edge, with u along the exterior bisector
-// and v along the strip normal, the strip is the half-line v = 0, u > 0 and the
-// solid surrounds the half-line u < 0. A blocked segment therefore crosses
-// v = 0 at u < 0. This is the sign of the knife-edge parameter nu. It is only
-// ambiguous where the segment passes through the edge itself (nu = 0), where
-// the lit and shadow factors coincide, so that ambiguity cannot change the field.
-bool edgeBlocksSegment(DiffractionEdge edge, vec3 from_point, vec3 to_point) {
-    vec3 from_offset = from_point - edge.start;
-    vec3 to_offset = to_point - edge.start;
-    float from_u = dot(from_offset, edge.bisector_dir);
-    float from_v = dot(from_offset, edge.positive_plane_normal);
-    float to_u = dot(to_offset, edge.bisector_dir);
-    float to_v = dot(to_offset, edge.positive_plane_normal);
-    if (from_v * to_v > 0.0 || abs(from_v - to_v) <= DIRECTION_EPSILON) {
+// In 3D the deflection rotates the direction about the edge, so the component
+// along the edge is kept (Keller's cone), and eps and eps1 are measured in the
+// plane perpendicular to the edge.
+
+// A direction relative to an edge: `along` the edge, and a unit `across`
+// direction in the plane perpendicular to it, of length `across_length`.
+struct EdgeFrame {
+    float along;
+    vec3 across;
+    float across_length;
+    // k = 2 sqrt(2) b per band, so that 1 + 2 u^2 = 1 + (k eps)^2.
+    float k[8];
+};
+
+// Builds the frame and per-band UBD parameters for a ray crossing a strip at
+// `distance_to_edge` meters from the edge. False for rays running along the
+// edge, which never cross the strip at an angle.
+bool edgeFrame(DiffractionEdge edge, vec3 direction, float distance_to_edge, out EdgeFrame frame) {
+    frame.along = dot(direction, edge.edge_dir);
+    vec3 across = direction - frame.along * edge.edge_dir;
+    frame.across_length = length(across);
+    if (frame.across_length <= DIRECTION_EPSILON) {
         return false;
     }
-    float crossing_u = from_u + (to_u - from_u) * from_v / (from_v - to_v);
-    return crossing_u < 0.0;
+    frame.across = across / frame.across_length;
+    float cos_incidence = abs(dot(frame.across, edge.positive_plane_normal));
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        float wavelength = pc.speed_of_sound / BAND_CENTER_HZ[band];
+        float slit_width = 6.0 * distance_to_edge * cos_incidence / wavelength;
+        frame.k[band] = 2.0 * sqrt(2.0) * slit_width;
+    }
+    return true;
 }
 
-// Shadow-side knife-edge pressure factor for a path bent at `edge_position`,
-// spread along the edge so the Monte Carlo edge integral recovers it. Zero
-// when the edge does not block the path between its neighbours.
+// Density of the deflection eps. Small k (a particle passing through the
+// edge) tends to the uniform circle.
+float ubdDensity(float k, float eps) {
+    if (k < 1.0e-4) {
+        return 1.0 / TWO_PI;
+    }
+    float scaled = k * eps;
+    return k / (2.0 * atan(k * PI)) / (1.0 + scaled * scaled);
+}
+
+// Probability that the deflection is below eps, for eps in [-PI, PI].
+float ubdCumulative(float k, float eps) {
+    if (k < 1.0e-4) {
+        return 0.5 + eps / TWO_PI;
+    }
+    return 0.5 + atan(k * eps) / (2.0 * atan(k * PI));
+}
+
+// Inverts ubdCumulative for a uniform sample.
+float sampleUbdDeflection(float k, float uniform_sample) {
+    float centered = 2.0 * uniform_sample - 1.0;
+    if (k < 1.0e-4) {
+        return centered * PI;
+    }
+    return tan(centered * atan(k * PI)) / k;
+}
+
+// The direction leaving the edge frame after a deflection by eps about the edge.
+vec3 deflectedDirection(DiffractionEdge edge, EdgeFrame frame, float eps) {
+    vec3 rotated = cos(eps) * frame.across + sin(eps) * cross(edge.edge_dir, frame.across);
+    return normalizeOrZero(frame.along * edge.edge_dir + frame.across_length * rotated);
+}
+
+// Samples the continuation of a deflected path.
 //
-// The incident leg is unfolded to the virtual receiver
-// V = E - incoming_length * incoming_direction, which is the previous edge or
-// the listener seen through any mirror reflections. `next_point` is the next
-// vertex: the source, a surface hit, or the next edge (Epstein-Peterson).
-// The loss is evaluated once at the stationary edge point between V and the
-// next vertex, so off-stationary samples do not bias it. A normalized Gaussian
-// in edge coordinate distributes that value over about one Fresnel zone,
-// sqrt(lambda d1 d2 / (d1 + d2)). Its integral is one, so the edge integral of
-// capture * factor equals the stationary value; kernel mass beyond a finite
-// edge's ends is lost, as it should be.
-const float DIFFRACTION_MIN_KERNEL_WIDTH = 0.01;
-const float INV_SQRT_TWO_PI = 0.39894228040143267794;
-
-float diffractionPressureFactor(
+// Each band has its own D, so one ray cannot follow all of them. One band is
+// picked uniformly and its D proposes eps; every band is then weighted by its
+// own density over the mixture of all eight. This keeps each band's expected
+// energy exact while the ray takes a single direction.
+vec3 sampleDeflection(
     DiffractionEdge edge,
-    float edge_coordinate,
-    vec3 edge_position,
-    vec3 incoming_direction,
-    float incoming_length,
-    vec3 next_point
-) {
-    if (incoming_length <= RAY_EPSILON || length(next_point - edge_position) <= RAY_EPSILON) {
-        return 0.0;
-    }
-    vec3 virtual_receiver = edge_position - incoming_length * incoming_direction;
-    if (!edgeBlocksSegment(edge, virtual_receiver, next_point)) {
-        return 0.0;
-    }
-    float stationary_t;
-    float receiver_distance;
-    float next_distance;
-    float detour;
-    edgeStationaryPath(edge, virtual_receiver, next_point,
-                       stationary_t, receiver_distance, next_distance, detour);
-    float wavelength = max(pc.diffraction_wavelength, RAY_EPSILON);
-    float nu = 2.0 * sqrt(detour / wavelength);
-    float fresnel_width = sqrt(wavelength * receiver_distance * next_distance
-        / max(receiver_distance + next_distance, RAY_EPSILON));
-    float sigma = max(0.5 * fresnel_width, DIFFRACTION_MIN_KERNEL_WIDTH);
-    float offset = (edge_coordinate - stationary_t) / sigma;
-    float kernel = INV_SQRT_TWO_PI / sigma * exp(-0.5 * offset * offset);
-    float factor = sqrt(knifeEdgeEnergyFactor(nu)) * kernel;
-    return finiteFloat(factor) ? factor : 0.0;
-}
-
-// Converts the solid angle in which a strip hit was sampled into length along
-// the edge, so that summing capture * diffractionPressureFactor over sampled
-// directions gives the stationary knife-edge factor itself.
-//
-// A direction sampled at distance a hits strip area a^2 dOmega / cos(i), where
-// a and i are the distance to the strip hit and the angle to the strip normal.
-// A normalized triangular kernel K(r) over the strip's radial coordinate turns
-// area into edge length. Its support is limited to the sampled distance so
-// short legs do not project onto far strip points. Incident spreading is not
-// part of this measure; the path's total 1/length is applied at the source.
-float diffractionEdgeCapture(
-    DiffractionEdge edge,
-    vec3 ray_direction,
-    float distance_to_edge,
-    float sampled_distance
-) {
-    float projected_incidence = abs(dot(ray_direction, edge.positive_plane_normal));
-    float capture_radius = min(edge.diffraction_radius, sampled_distance);
-    if (projected_incidence <= DIRECTION_EPSILON || capture_radius <= RAY_EPSILON) {
-        return 0.0;
-    }
-    float radial_kernel = 2.0
-        * clamp(1.0 - distance_to_edge / capture_radius, 0.0, 1.0)
-        / capture_radius;
-    return radial_kernel * sampled_distance * sampled_distance / projected_incidence;
-}
-
-// Performs next-event estimation for listener -> ... -> edge -> source.
-// Only sources the edge shadows from the previous vertex contribute. The
-// strip capture weight is already part of path_throughput.
-void connectDiffractionToSource(
-    DiffractionEdge edge,
-    uint edge_id,
-    vec3 edge_position,
-    float edge_coordinate,
-    vec3 incoming_direction,
-    float edge_path_distance,
-    float spreading_origin_distance,
-    float path_throughput,
-    float monte_carlo_normalization,
-    vec3 listener_arrival_direction
-) {
-    vec3 to_source = pc.source_position - edge_position;
-    float source_distance = length(to_source);
-    float total_path_length = edge_path_distance + source_distance;
-    if (!finiteFloat(source_distance)
-        || source_distance <= DIRECTION_EPSILON
-        || total_path_length > pc.maximum_path_length) {
-        return;
-    }
-
-    float incoming_distance = edge_path_distance - spreading_origin_distance;
-    float factor = diffractionPressureFactor(
-        edge,
-        edge_coordinate,
-        edge_position,
-        incoming_direction,
-        incoming_distance,
-        pc.source_position
-    );
-    vec3 source_direction = to_source / source_distance;
-    // Visibility skips the immediate endpoint along the connection direction;
-    // the strip itself is invisible to this surface-only trace.
-    if (factor <= 0.0
-        || !traceVisibility(edge_position, source_direction, source_distance)) {
-        return;
-    }
-    float transmittance = segmentEdgeTransmittance(edge_position, pc.source_position, edge_id);
-    float amplitude = pc.source_amplitude
-        * path_throughput
-        * factor
-        * transmittance
-        / max(total_path_length, RAY_EPSILON)
-        * monte_carlo_normalization;
-    depositPressure(total_path_length, amplitude, listener_arrival_direction);
-}
-
-// Samples the direction leaving an edge bend uniformly over the sphere. The
-// direct edge-to-source bend is already covered by connectDiffractionToSource,
-// so continuations only feed longer paths (edge -> surface or edge -> edge),
-// whose directions need no preferred axis. Directions into the solid wedge
-// carry no field and are discarded; lit-side directions are kept and end at
-// their next vertex, where diffractionPressureFactor is zero. The uniform
-// density 1 / (4 PI) gives every continuation the same weight, 4 PI.
-bool sampleDiffractionContinuation(
-    DiffractionEdge edge,
+    EdgeFrame frame,
     inout uint random_state,
-    inout float path_throughput,
-    out vec3 continuation_direction
+    inout vec4 energy_low,
+    inout vec4 energy_high
 ) {
-    continuation_direction = uniformSphereDirection(random_state);
-    if (insideSolidWedge(edge, continuation_direction)) {
-        return false;
+    uint proposal = min(uint(randomFloat(random_state) * float(BAND_COUNT)), BAND_COUNT - 1u);
+    float eps = sampleUbdDeflection(frame.k[proposal], randomFloat(random_state));
+    float density[8];
+    float mixture = 0.0;
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        density[band] = ubdDensity(frame.k[band], eps);
+        mixture += density[band];
     }
-    path_throughput *= 4.0 * PI;
-    return finiteFloat(path_throughput);
+    mixture /= float(BAND_COUNT);
+    for (uint band = 0u; band < 4u; ++band) {
+        energy_low[band] *= density[band] / mixture;
+        energy_high[band] *= density[band + 4u] / mixture;
+    }
+    return deflectedDirection(edge, frame, eps);
 }

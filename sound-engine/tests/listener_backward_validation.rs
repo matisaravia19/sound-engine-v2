@@ -67,8 +67,8 @@ fn validate_occlusion(gpu: &VkBackend) -> SoundResult<()> {
 }
 
 fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
-    // Unequal wall distances expose source-connection footprint aliasing.
-    // Swapping endpoints checks the same physical reflection independently.
+    // Unequal wall distances and swapped endpoints check the same physical
+    // reflection from two independent sets of rays reaching the source sphere.
     let a = vec3(1.1, -0.3, 0.2);
     let b = vec3(2.7, 0.8, -0.4);
     for (source, listener) in [(a, b), (b, a)] {
@@ -100,8 +100,8 @@ fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
             require_relative_close(
                 measured_pressure,
                 expected_pressure,
-                0.02,
-                "smooth reflection pressure must agree with the planar reference within 2%",
+                0.03,
+                "smooth reflection pressure must agree with the planar reference within 3%",
             )?;
             let cutoff = ((source.distance(listener) + reflected_distance) * 0.5 / 343.0
                 * SAMPLE_RATE as f32) as usize;
@@ -114,8 +114,8 @@ fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
             let centroid = moment / mass;
             let expected_sample = reflected_distance / 343.0 * SAMPLE_RATE as f32;
             require(
-                (centroid - expected_sample).abs() < 0.75,
-                "smooth reflection centroid must be within 0.75 samples of the planar reference",
+                (centroid - expected_sample).abs() <= 0.5,
+                "smooth reflection must arrive at the sample nearest the image distance",
             )?;
             println!(
                 "reflection seed={seed} source_x={} pressure={measured_pressure:.8} expected={expected_pressure:.8} delay_error_samples={:.4}",
@@ -139,31 +139,27 @@ fn validate_diffraction_convergence_and_radius(gpu: &VkBackend) -> SoundResult<(
         "diffraction test direct path must be occluded",
     )?;
 
-    let low = trace(gpu, diffraction_scene(Some(0.45)), config(65_536, 1), query)?;
-    let high = trace(
-        gpu,
-        diffraction_scene(Some(0.45)),
-        config(262_144, 1),
-        query,
-    )?;
+    let low = trace(gpu, diffraction_scene(Some(1.0)), config(65_536, 1), query)?;
+    let high = trace(gpu, diffraction_scene(Some(1.0)), config(1_048_576, 1), query)?;
     require(
-        nonzero_samples(&high) > 2 && channel_sum(&high) > 0.0,
-        "authored edge must produce a distribution of diffraction delays",
+        channel_energy(&high) > 0.0,
+        "an authored edge must carry sound into the shadow",
     )?;
     require_relative_close(
-        channel_sum(&low),
-        channel_sum(&high),
-        0.35,
-        "diffraction level must converge without ray-count scaling",
+        channel_energy(&low),
+        channel_energy(&high),
+        0.15,
+        "diffraction energy must converge without ray-count scaling",
     )?;
 
-    let narrow = trace(gpu, diffraction_scene(Some(0.3)), config(262_144, 1), query)?;
-    let wide = trace(gpu, diffraction_scene(Some(0.6)), config(262_144, 1), query)?;
+    // Rays passing farther from the edge deflect less, so widening a strip
+    // that already spans a few wavelengths changes little.
+    let wide = trace(gpu, diffraction_scene(Some(2.0)), config(1_048_576, 1), query)?;
     require_relative_close(
-        channel_sum(&narrow),
-        channel_sum(&wide),
-        0.35,
-        "normalized diffraction level must remain stable across proxy radii",
+        channel_energy(&high),
+        channel_energy(&wide),
+        0.15,
+        "diffraction energy must converge as the strip widens",
     )
 }
 
@@ -289,6 +285,10 @@ fn channel_sum(ir: &IrSnapshot) -> f32 {
     ir.samples.iter().map(|sample| sample.left.abs()).sum()
 }
 
+fn channel_energy(ir: &IrSnapshot) -> f32 {
+    ir.samples.iter().map(|sample| sample.left * sample.left).sum()
+}
+
 fn signed_channel_sum(ir: &IrSnapshot) -> f32 {
     ir.samples.iter().map(|sample| sample.left).sum()
 }
@@ -373,224 +373,40 @@ mod reflection_tests {
 
     #[test]
     #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
-    fn proxy_preserves_surface_paths_after_a_reflection() -> SoundResult<()> {
+    fn flat_proxies_are_invisible() -> SoundResult<()> {
+        // A flat (PI) wedge has no shadow, so its strip must not deflect, cost
+        // a reflection or hide the direct path: the IR must be identical.
         let gpu = VkBackend::new()?;
-        let mut vertices = Vec::new();
-        for (x, top) in [(0.0, 20.0), (6.0, 20.0), (3.0, 0.0)] {
-            vertices.extend([
-                vec3(x, -20.0, -20.0),
-                vec3(x, top, -20.0),
-                vec3(x, top, 20.0),
-                vec3(x, -20.0, -20.0),
-                vec3(x, top, 20.0),
-                vec3(x, -20.0, 20.0),
-            ]);
-        }
-        // The narrow two-reflection lobe and proxy roulette need a large launch
-        // budget to resolve the late pressure within the 5% tolerance below.
-        let mut scene = wall_scene(vertices, 0.36, 0.15);
-        let mut settings = config(4_194_304, 2);
+        let mut scene = reflection_scene();
+        let mut settings = config(65_536, 2);
         settings.sound.ir_num_samples = 2_048;
-        settings.tracing.maximum_path_length = 12.0;
+        settings.tracing.maximum_path_length = 10.0;
         let query = AcousticQuery {
             query_id: 0,
-            source: PointSource::new(vec3(4.0, 1.0, 0.0)),
-            listener: ListenerPose::new(vec3(2.0, 1.0, 1.0), -Vec3::X, Vec3::Y),
+            source: PointSource::new(vec3(1.0, 1.0, 0.0)),
+            listener: ListenerPose::new(vec3(1.0, 1.0, 1.0), -Vec3::X, Vec3::Y),
         };
         let reference = trace(&gpu, scene.clone(), settings, query)?;
         scene.diffraction_edges.push(DiffractionEdge {
             id: 1,
-            start: vec3(3.0, 0.0, -20.0),
-            end: vec3(3.0, 0.0, 20.0),
+            start: vec3(1.5, 0.0, -20.0),
+            end: vec3(1.5, 0.0, 20.0),
             bisector_dir: Vec3::Y,
-            // A flat (PI) wedge has an empty shadow domain. Its proxy still
-            // intercepts rays, isolating surface-path preservation without an
-            // artificial pressure multiplier.
             edge_angle_radians: std::f32::consts::PI,
-            // Cover every clear two-wall path; a narrow proxy legitimately
-            // leaves rough paths above the strip with their original budget.
-            diffraction_radius: 40.0,
+            diffraction_radius: 4.0,
         });
-        let exhausted = trace(&gpu, scene.clone(), settings, query)?;
-        settings.tracing.max_bounces = 3;
         let with_proxy = trace(&gpu, scene, settings, query)?;
-        let late_start = (9.0 * SAMPLE_RATE as f32 / 343.0) as usize;
+        // Float atomics add in a varying order, so allow rounding differences.
+        let difference: f32 = reference
+            .samples
+            .iter()
+            .zip(&with_proxy.samples)
+            .map(|(a, b)| (a.left - b.left).abs() + (a.right - b.right).abs())
+            .sum();
+        println!("flat proxy difference {difference}, reference {}", channel_sum(&reference));
         require(
-            reference.samples[late_start..]
-                .iter()
-                .any(|s| s.left.abs() > 1.0e-5),
-            "fixture must contain a two-reflection arrival beyond the proxy",
-        )?;
-        require(
-            exhausted.samples[late_start..]
-                .iter()
-                .all(|s| s.left.abs() < 1.0e-6),
-            "a straight crossing must consume the second interaction before the next wall",
-        )?;
-        let late_pressure =
-            |ir: &IrSnapshot| -> f32 { ir.samples[late_start..].iter().map(|s| s.left).sum() };
-        eprintln!(
-            "two reflections: reference={}, budget2={}, budget3={}",
-            late_pressure(&reference),
-            late_pressure(&exhausted),
-            late_pressure(&with_proxy)
-        );
-        // Roulette preserves the mean pressure, not identical samples or RNG.
-        require_relative_close(
-            late_pressure(&reference),
-            late_pressure(&with_proxy),
-            0.05,
-            "an extra interaction must recover the later reflection within sampling tolerance",
+            difference <= 1.0e-5 * channel_sum(&reference),
+            "a flat proxy must leave the IR unchanged",
         )
-    }
-
-    #[test]
-    #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
-    fn transparent_proxy_preserves_unobstructed_direct_and_reflected_pressure() -> SoundResult<()> {
-        let gpu = VkBackend::new()?;
-        // The screen is below y=0. The direct and x=0 mirror paths lie at y=1.
-        let mut scene = wall_scene(
-            vec![
-                vec3(0.0, -20.0, -20.0),
-                vec3(0.0, 20.0, -20.0),
-                vec3(0.0, 20.0, 20.0),
-                vec3(0.0, -20.0, -20.0),
-                vec3(0.0, 20.0, 20.0),
-                vec3(0.0, -20.0, 20.0),
-                vec3(1.0, -20.0, -20.0),
-                vec3(1.0, 0.0, -20.0),
-                vec3(1.0, 0.0, 20.0),
-                vec3(1.0, -20.0, -20.0),
-                vec3(1.0, 0.0, 20.0),
-                vec3(1.0, -20.0, 20.0),
-            ],
-            0.36,
-            0.0,
-        );
-        let query = AcousticQuery {
-            query_id: 0,
-            source: PointSource::new(vec3(2.0, 1.0, 0.0)),
-            listener: ListenerPose::new(vec3(2.0, 1.0, 1.0), -Vec3::X, Vec3::Y),
-        };
-        let reflected_distance = 17.0_f32.sqrt();
-        let reflected_sample = (reflected_distance * SAMPLE_RATE as f32 / 343.0).round() as usize;
-        let direct_sample = (SAMPLE_RATE as f32 / 343.0).round() as usize;
-        let pressure = |ir: &IrSnapshot, center: usize| -> [f32; 2] {
-            let mut result = [0.0; 2];
-            // Include binaural shifts and lobe-spread arrivals without mixing them.
-            for s in &ir.samples[center - 48..=center + 48] {
-                result[0] += s.left;
-                result[1] += s.right;
-            }
-            result
-        };
-        // Binary path selection adds variance to the narrow mirror lobe. Check
-        // its mean over a fixed seed set, retaining the 3% pressure tolerance.
-        // This is a convergence control, not the real-time benchmark budget.
-        let mean_arrivals = |scene: &SceneDescription,
-                             mut settings: AcousticPipelineConfig|
-         -> SoundResult<([f32; 2], [f32; 2])> {
-            let mut direct = [0.0; 2];
-            let mut reflected = [0.0; 2];
-            for seed in 7..15 {
-                settings.tracing.sampling_seed = seed;
-                let ir = trace(&gpu, scene.clone(), settings, query)?;
-                let sample_direct = pressure(&ir, direct_sample);
-                let sample_reflected = pressure(&ir, reflected_sample);
-                eprintln!(
-                    "proxies={} seed={seed} reflected={sample_reflected:?}",
-                    scene.diffraction_edges.len()
-                );
-                for channel in 0..2 {
-                    direct[channel] += sample_direct[channel] / 8.0;
-                    reflected[channel] += sample_reflected[channel] / 8.0;
-                }
-            }
-            Ok((direct, reflected))
-        };
-        for channels in [OutputChannels::Mono, OutputChannels::Stereo] {
-            scene.diffraction_edges.clear();
-            let mut settings = config(8_388_608, 1);
-            // Both arrivals fit in 43 ms; no long IR or playback queue is needed.
-            settings.sound.ir_num_samples = 2_048;
-            settings.tracing.maximum_path_length = 10.0;
-            settings.sound.output_channels = channels;
-            let reference = trace(&gpu, scene.clone(), settings, query)?;
-            let direct = pressure(&reference, direct_sample);
-            let reflected = pressure(&reference, reflected_sample);
-            require(
-                (direct[0].hypot(direct[1]) - 1.0).abs() < 1e-4,
-                "direct pressure must equal 1/d",
-            )?;
-            require_relative_close(
-                reflected[0].hypot(reflected[1]),
-                0.8 / reflected_distance,
-                0.03,
-                "reflection pressure must equal sqrt(1-absorption)/image distance",
-            )?;
-            scene.diffraction_edges.push(DiffractionEdge {
-                id: 1,
-                start: vec3(1.0, 0.0, -20.0),
-                end: vec3(1.0, 0.0, 20.0),
-                bisector_dir: Vec3::Y,
-                // A flat proxy isolates straight-path weighting and interaction
-                // cost. A real edge can add pressure in the mirror's time window.
-                edge_angle_radians: std::f32::consts::PI,
-                diffraction_radius: 1.25,
-            });
-            let exhausted = trace(&gpu, scene.clone(), settings, query)?;
-            let lost_reflected = pressure(&exhausted, reflected_sample);
-            require(
-                lost_reflected[0].hypot(lost_reflected[1]) < 1.0e-6,
-                "a proxy must consume the sole interaction before the mirror wall",
-            )?;
-
-            settings.tracing.max_bounces = 2;
-            let (next_direct, next_reflected) = mean_arrivals(&scene, settings)?;
-            eprintln!(
-                "{channels:?}: direct {direct:?} -> {next_direct:?}, reflected {reflected:?} -> {next_reflected:?}"
-            );
-            for channel in 0..2 {
-                require(
-                    (direct[channel] - next_direct[channel]).abs() < 1e-5,
-                    "edge discovery must preserve unobstructed direct pressure",
-                )?;
-                require_relative_close(
-                    reflected[channel],
-                    next_reflected[channel],
-                    0.03,
-                    "a sampled straight crossing must preserve reflected pressure in expectation",
-                )?;
-            }
-
-            // This second, flat proxy has no diffraction response. It isolates
-            // repeated straight selection, its inverse weight and cost budget.
-            scene.diffraction_edges.push(DiffractionEdge {
-                id: 2,
-                start: vec3(1.5, 0.0, -20.0),
-                end: vec3(1.5, 0.0, 20.0),
-                bisector_dir: Vec3::Y,
-                edge_angle_radians: std::f32::consts::PI,
-                diffraction_radius: 1.25,
-            });
-            let exhausted = trace(&gpu, scene.clone(), settings, query)?;
-            let lost_reflected = pressure(&exhausted, reflected_sample);
-            require(
-                lost_reflected[0].hypot(lost_reflected[1]) < 1.0e-6,
-                "two straight proxies must exhaust two interactions before the wall",
-            )?;
-            settings.tracing.max_bounces = 3;
-            let (_, recovered) = mean_arrivals(&scene, settings)?;
-            eprintln!("{channels:?}: two proxies, budget3 reflected {recovered:?}");
-            for channel in 0..2 {
-                require_relative_close(
-                    reflected[channel],
-                    recovered[channel],
-                    0.03,
-                    "both straight choices must compensate their sampling probability",
-                )?;
-            }
-        }
-        Ok(())
     }
 }

@@ -5,13 +5,8 @@
 #include "transport.glsl"
 #include "path_loop.glsl"
 
-// Every accepted surface or proxy consumes one interaction. The local step
-// selects one continuation; no suffix is saved or traced as a second branch.
 void traceListenerPath(ListenerPath path, float normalization) {
-    while (true) {
-        if (!tracePathStep(path, normalization)) {
-            return;
-        }
+    while (tracePathStep(path, normalization)) {
     }
 }
 
@@ -41,19 +36,15 @@ void main() {
     path.vertex = pc.listener_position;
     path.direction = direction;
     path.listener_direction = direction;
-    path.pressure_weight = 1.0;
+    path.energy_low = vec4(1.0);
+    path.energy_high = vec4(1.0);
     path.distance = 0.0;
-    path.spreading_origin_distance = 0.0;
     path.random_state = hashState(ray_index ^ pc.sampling_seed ^ 0xa511e9b3u);
-    path.interactions = 0u;
-    path.has_scattered = false;
-    path.pending_diffraction = false;
-    path.pending_edge_id = 0u;
-    path.pending_incoming_direction = vec3(0.0);
-    path.pending_incoming_length = 0.0;
-    path.pending_edge_position = vec3(0.0);
-    path.pending_edge_coordinate = 0.0;
-    path.crossed_strip = false;
+    path.reflections = 0u;
+    path.deflections = 0u;
+    path.scattered = false;
+    path.diffuse = false;
+    path.connected = false;
 
     // Keep the estimator's spherical measure separate from local path weights.
     float normalization = 4.0 * PI / float(pc.listener_ray_count);

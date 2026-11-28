@@ -4,18 +4,23 @@
 #include "edge_records.glsl"
 
 const float DIFFRACTION_PLANE_EPSILON = 0.00001;
+const float FLAT_WEDGE_RADIANS = 3.14160265;
 
 // Passed to closest-hit. x is the virtual plane hit distance to the closest edge
-// point and drives the normalized radial response. y records distance along the
-// finite edge segment so ray generation can advance to the physical edge.
+// point, the UBD bypass distance. y records distance along the finite edge.
 hitAttributeEXT vec2 diffraction_hit;
 
 void main() {
     DiffractionEdge edge = diffraction_edges.edges[gl_PrimitiveID];
 
-    // The diffraction primitive is represented as a finite plane strip around
-    // the authored edge. The plane is virtual: it detects nearby rays, then
-    // ray generation projects accepted hits back to the physical edge. The
+    // A wedge of PI or less is a plane continuation with no shadow, so it
+    // cannot diffract; its strip is invisible to every trace.
+    if (edge.edge_angle_radians <= FLAT_WEDGE_RADIANS) {
+        return;
+    }
+
+    // The diffraction primitive is a finite plane strip over the authored
+    // edge: UBD's transparent wall, where passing rays are deflected. The
     // procedural instance is identity-transformed because edge records are
     // already stored in world coordinates.
     float denom = dot(gl_ObjectRayDirectionEXT, edge.positive_plane_normal);
@@ -49,13 +54,12 @@ void main() {
     }
     float distance_to_edge = length(hit_position - closest);
 
-    // The exterior strip ends where its triangular sampling kernel reaches zero.
+    // Rays passing farther than the strip width are not deflected.
     if (distance_to_edge >= edge.diffraction_radius) {
         return;
     }
 
-    // The accepted ray retains its accumulated weight; this coordinate locates
-    // its next physical diffraction vertex, not an independent edge source.
+    // x is the UBD bypass distance; y is kept for diagnostics.
     diffraction_hit = vec2(distance_to_edge, edge_t);
     reportIntersectionEXT(hit_t, 0);
 }

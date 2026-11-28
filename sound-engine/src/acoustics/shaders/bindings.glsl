@@ -12,8 +12,7 @@ const uint OUTPUT_CHANNELS_STEREO = 1;
 const uint OUTPUT_CHANNELS_BINAURAL = 2;
 // Visibility rays see physical surfaces only. Continuation rays additionally
 // see virtual diffraction strips, whose instances use the disjoint 0x02 mask.
-// Strip-only traces enumerate the edges a clear segment passes near, so their
-// lit-side knife-edge loss can be applied without treating strips as occluders.
+// Strip-only traces tell whether the direct path passes near an edge.
 const uint SURFACE_GEOMETRY_MASK = 0x01;
 const uint DIFFRACTION_STRIP_MASK = 0x02;
 const uint CONTINUATION_GEOMETRY_MASK = 0x03;
@@ -24,23 +23,33 @@ const uint CONTINUATION_GEOMETRY_MASK = 0x03;
 
 layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
-struct IrSample {
-    float left;
-    float right;
-};
+// Octave bands carried by every path. Must match BAND_CENTER_HZ in
+// synthesis.rs, which turns the band energies into a pressure IR.
+const uint BAND_COUNT = 8;
+const float BAND_CENTER_HZ[8] = float[8](62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0);
 
-// Float storage-buffer atomics are a required device feature. Every completed
-// path can therefore deposit pressure without an intermediate contribution
-// list, fixed-point encoding, or a later hit-to-IR compute pass.
-layout(std430, set = 0, binding = 1) buffer IrBuffer {
-    IrSample samples[];
-} ir;
+// Arrivals whose delay is exact (no diffuse reflection) are synthesized as
+// positive impulses; diffuse arrivals as random-sign noise. They are kept apart.
+const uint ENERGY_COHERENT = 0;
+const uint ENERGY_DIFFUSE = 1;
 
-// Normalized pressure gains per lobe; see GpuMaterial for their construction.
+// Band energy histogram at sample resolution, two channels and two kinds per
+// sample. Float storage-buffer atomics are a required device feature, so
+// paths deposit without an intermediate contribution list.
+layout(std430, set = 0, binding = 1) buffer EnergyBuffer {
+    float values[];
+} ir_energy;
+
+uint energyIndex(uint sample_index, uint channel, uint kind, uint band) {
+    return ((sample_index * 2u + channel) * 2u + kind) * BAND_COUNT + band;
+}
+
+// Broadband energy coefficients; see GpuMaterial for their construction.
 struct SceneMaterial {
-    float specular_pressure;
-    float rough_pressure;
-    float roughness;
+    // Reflected energy fraction, 1 - absorption.
+    float reflection;
+    // Fraction of the reflected energy scattered diffusely (Lambert).
+    float scattering;
 };
 
 layout(std430, set = 0, binding = 3) readonly buffer SceneMaterialBuffer {
@@ -71,6 +80,7 @@ layout(push_constant) uniform PushConstants {
     layout(offset = 72) float minimum_throughput;
     layout(offset = 76) float head_radius_meters;
     layout(offset = 80) float max_ild_db;
-    // Broadband stand-in for the frequency-dependent knife-edge loss, in meters.
-    layout(offset = 84) float diffraction_wavelength;
+    // Angle in radians the source sphere spans from the listener: its radius
+    // is this times the path length (see sourceRadius).
+    layout(offset = 84) float source_angular_radius;
 } pc;

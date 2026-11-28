@@ -261,7 +261,7 @@ fn push_constants_match_shader_layout() {
         80
     );
     assert_eq!(
-        std::mem::offset_of!(ListenerTracePushConstants, diffraction_wavelength),
+        std::mem::offset_of!(ListenerTracePushConstants, source_angular_radius),
         84
     );
 }

@@ -1,4 +1,5 @@
 use super::spatial::ValidatedAcousticQuery;
+use super::synthesis::{ENERGY_VALUES_PER_SAMPLE, synthesize};
 use crate::acoustics::{
     AcousticPipelineConfig, AcousticQuery, GpuIrSnapshot, IrSample, IrSnapshot,
 };
@@ -19,18 +20,21 @@ use std::sync::Arc;
 
 const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/shaders");
 
-/// Frequency whose wavelength sets the broadband knife-edge diffraction loss.
+/// Angle in radians that the source sphere spans as seen along a path; its
+/// radius is this angle times the path length.
 ///
-/// The knife-edge loss depends on wavelength, but the traced IR is broadband,
-/// so a single representative frequency stands in for the whole spectrum until
-/// paths carry frequency bands.
-pub(crate) const DIFFRACTION_REFERENCE_FREQUENCY_HZ: f32 = 1000.0;
+/// Every path then receives about N a^2 / 4 of N listener rays (about 60 of
+/// 65,536 here), whatever its length or order. A larger angle means less noise
+/// but blurs geometry finer than the sphere; the energy bias is about a^2 / 5.
+pub(crate) const SOURCE_ANGULAR_RADIUS: f32 = 0.06;
 
-/// Listener-originated acoustic path tracer that deposits pressure paths directly into a GPU IR.
+/// Listener-originated acoustic path tracer that builds a pressure IR from
+/// traced band energies.
 ///
-/// The ray-generation invocation owns all path state and performs sequential
-/// continuation and source-visibility traces. The RT pipeline has recursion
-/// depth one because hit shaders only report compact traversal results.
+/// The ray-generation invocation owns all path state and deposits band
+/// energies into a GPU histogram; the host then synthesizes the pressure IR
+/// (see `synthesis.rs`). The RT pipeline has recursion depth one because hit
+/// shaders only report compact traversal results.
 /// Scenes own their traversal structures, so queries can share this pipeline
 /// without retaining or rebuilding another scene's geometry.
 pub struct AcousticPipeline {
@@ -56,7 +60,7 @@ struct ListenerTracePushConstants {
     minimum_throughput: f32,
     head_radius_meters: f32,
     max_ild_db: f32,
-    diffraction_wavelength: f32,
+    source_angular_radius: f32,
 }
 
 impl AcousticPipeline {
@@ -110,7 +114,7 @@ impl AcousticPipeline {
                 },
             ],
             // The compact descriptor set contains only traversal state, the
-            // final IR, and immutable scene lookup tables. There is no
+            // band energy histogram, and immutable scene lookup tables. There is no
             // per-ray hit or contribution storage.
             descriptor_bindings: vec![
                 RtDescriptorBindingSpec::acceleration_structure(0),
@@ -144,6 +148,9 @@ impl AcousticPipeline {
     }
 
     /// Builds one GPU-resident time-domain pressure IR.
+    ///
+    /// The IR is synthesized on the CPU from the traced band energies and
+    /// uploaded, so the result is ready for GPU convolution.
     pub fn build_ir_gpu(
         &self,
         gpu: &VkBackend,
@@ -161,6 +168,34 @@ impl AcousticPipeline {
         validated_query: ValidatedAcousticQuery,
     ) -> SoundResult<GpuIrSnapshot> {
         self.validate_backend(gpu)?;
+        let energy = self.trace_band_energy(gpu, scene, &validated_query)?;
+        let sample_count = self.config.sound.ir_num_samples;
+        let samples = synthesize(
+            &energy,
+            sample_count as usize,
+            self.config.sound.sample_rate,
+        );
+        let gpu_scene = scene.sync_gpu_if_needed(gpu)?;
+        let bytes = u64::from(sample_count) * size_of::<IrSample>() as u64;
+        let ir_buffer = Arc::new(gpu.memory().create_storage_buffer(bytes)?);
+        gpu.memory().upload_typed(&ir_buffer, &samples)?;
+        GpuIrSnapshot::from_validated_query(
+            ir_buffer,
+            self.config.sound.sample_rate,
+            sample_count,
+            gpu_scene.version(),
+            validated_query,
+        )
+    }
+
+    /// Traces a validated query into its band energy histogram, laid out as
+    /// `synthesis::energy_index` describes.
+    pub(super) fn trace_band_energy(
+        &self,
+        gpu: &VkBackend,
+        scene: &mut SceneManager,
+        validated_query: &ValidatedAcousticQuery,
+    ) -> SoundResult<Vec<f32>> {
         let query = validated_query.as_query();
         let ray_count = if self.config.tracing.max_bounces == 0 || query.source.amplitude == 0.0 {
             1
@@ -172,8 +207,8 @@ impl AcousticPipeline {
         let started = std::time::Instant::now();
         let gpu_scene = scene.sync_gpu_if_needed(gpu)?;
         let scene_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let storage_count = self.config.sound.ir_num_samples;
-        let bytes = u64::from(storage_count) * size_of::<IrSample>() as u64;
+        let value_count = self.config.sound.ir_num_samples as usize * ENERGY_VALUES_PER_SAMPLE;
+        let bytes = (value_count * size_of::<f32>()) as u64;
         let ir_buffer = Arc::new(gpu.memory().create_storage_buffer(bytes)?);
 
         let allocation_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -194,8 +229,7 @@ impl AcousticPipeline {
             minimum_throughput: self.config.tracing.minimum_throughput,
             head_radius_meters: self.config.binaural.head_radius_meters,
             max_ild_db: self.config.binaural.max_ild_db,
-            diffraction_wavelength: SPEED_OF_SOUND_METERS_PER_SECOND
-                / DIFFRACTION_REFERENCE_FREQUENCY_HZ,
+            source_angular_radius: SOURCE_ANGULAR_RADIUS,
         };
         let mut record_ms = 0.0;
         // Scene traversal data, pipeline and IR storage are retained until the wait below.
@@ -235,8 +269,8 @@ impl AcousticPipeline {
                         dimensions: [ray_count, 1, 1],
                     },
                 )?;
-                // Ray-generation float atomics are shader writes. Make them visible
-                // to IR download, caching, or convolution.
+                // Ray-generation float atomics are shader writes. Make them
+                // visible to the energy download.
                 gpu.compute().record_buffer_barrier(
                     command_buffer,
                     &BufferBarrierSpec::ray_tracing_shader_write_to_compute_or_transfer_read(
@@ -267,13 +301,9 @@ impl AcousticPipeline {
             );
         }
 
-        GpuIrSnapshot::from_validated_query(
-            ir_buffer,
-            self.config.sound.sample_rate,
-            storage_count,
-            gpu_scene.version(),
-            validated_query,
-        )
+        let mut energy = vec![0.0_f32; value_count];
+        gpu.memory().download_typed(&ir_buffer, &mut energy)?;
+        Ok(energy)
     }
 }
 

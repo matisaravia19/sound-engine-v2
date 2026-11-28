@@ -2,30 +2,25 @@ use super::*;
 use std::mem::{align_of, size_of};
 
 #[test]
-fn uploaded_reflection_mixture_has_no_scattering_gain() {
-    for absorption in [0.0_f32, 0.2, 0.75, 1.0] {
-        for scattering in [0.0_f32, 0.4, 1.0] {
-            let material = Material {
-                id: 1,
-                absorption,
-                scattering,
-                roughness: 0.2,
-            };
-            let gpu = GpuMaterial::from(&material);
-            let reflected = (gpu.specular_pressure + gpu.rough_pressure).powi(2);
-            assert!((reflected - (1.0 - absorption)).abs() < 1e-6);
-            let separate_energy = gpu.specular_pressure.powi(2) + gpu.rough_pressure.powi(2);
-            assert!(separate_energy <= reflected + 1e-6);
-            assert!((gpu.rough_pressure.powi(2) - separate_energy * scattering).abs() < 1e-6);
-        }
+fn uploaded_material_keeps_clamped_energy_fractions() {
+    for (absorption, scattering) in [(0.0_f32, 0.0_f32), (0.2, 0.4), (1.0, 1.0), (-0.5, 1.5)] {
+        let material = Material {
+            id: 1,
+            absorption,
+            scattering,
+            roughness: 0.2,
+        };
+        let gpu = GpuMaterial::from(&material);
+        assert!((gpu.reflection - (1.0 - absorption.clamp(0.0, 1.0))).abs() < 1e-6);
+        assert!((gpu.scattering - scattering.clamp(0.0, 1.0)).abs() < 1e-6);
     }
 }
 
 #[test]
 fn material_gpu_record_matches_std430_layout() {
-    assert_eq!(size_of::<GpuMaterial>(), 12);
+    assert_eq!(size_of::<GpuMaterial>(), 8);
     assert_eq!(align_of::<GpuMaterial>(), 4);
-    assert_eq!(std::mem::offset_of!(GpuMaterial, roughness), 8);
+    assert_eq!(std::mem::offset_of!(GpuMaterial, scattering), 4);
 }
 
 #[test]

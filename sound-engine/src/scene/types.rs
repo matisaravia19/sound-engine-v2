@@ -35,11 +35,11 @@ pub struct Material {
     pub id: MaterialId,
     /// Broadband absorbed energy fraction in `[0, 1]`; the remainder is reflected.
     pub absorption: f32,
-    /// Authored rough-reflection energy fraction in `[0, 1]`. Scalar transport
-    /// preserves the relative lobe amplitudes but normalizes their pressure sum;
-    /// it does not model independent diffuse phases or exact directional energy.
+    /// Fraction in `[0, 1]` of the reflected energy scattered diffusely
+    /// (Lambert); the remainder reflects specularly.
     pub scattering: f32,
-    /// Width control for finite glossy reflection lobes in `[0, 1]`.
+    /// Retained for scene compatibility; the energy transport does not use it,
+    /// since reflections are either ideal mirrors or Lambert scattering.
     pub roughness: f32,
 }
 
@@ -75,12 +75,13 @@ pub struct DiffractionEdge {
     /// Exterior air angle in radians: 3*PI/2 for a solid right-angle corner,
     /// TAU for a zero-thickness screen. Must match the physical mesh faces.
     pub edge_angle_radians: f32,
-    /// Width of the exterior ray-traced virtual edge strip in meters.
+    /// Width in meters of the exterior virtual strip over the edge.
     ///
-    /// The negative half of the bounding box lies in the solid wedge and is
-    /// rejected. The triangular kernel integrates to one over [0, width].
-    /// Accepted rays advance to the physical edge before continuing; this width
-    /// controls discovery and sampling variance, not the diffraction vertex.
+    /// Rays crossing the strip are deflected by Uncertainty-Based Diffraction,
+    /// more strongly the closer they pass the edge relative to the wavelength.
+    /// Rays passing farther are not deflected, so the width should span a few
+    /// wavelengths of the lowest band of interest. Flat wedges (exterior angle
+    /// of PI or less) never deflect.
     pub diffraction_radius: f32,
 }
 

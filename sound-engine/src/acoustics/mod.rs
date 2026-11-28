@@ -5,6 +5,7 @@ mod export;
 mod ir;
 mod pipeline;
 mod spatial;
+mod synthesis;
 
 pub use cache::IrCacheConfig;
 pub use config::AcousticPipelineConfig;

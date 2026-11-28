@@ -1,82 +1,175 @@
-// One iterative path, with a sampled straight/diffracted choice at every proxy.
-// Local responses and angular sampling live in transport.glsl.
-// A straight proxy crossing costs work but is not an acoustic scattering vertex.
+// One listener-originated path, traced iteratively. Local responses live in
+// surface.glsl and diffraction.glsl; detection and deposition in deposit.glsl.
 
-// One listener-originated path; no deferred branch or recursive path state.
+// Upper bound on strip deflections per path. Strips do not consume the
+// reflection budget, so this only stops pathological strip-to-strip loops;
+// later crossings pass straight through.
+const uint MAX_DEFLECTIONS = 8;
+
 struct ListenerPath {
     // Epsilon-offset origin used only for traversal.
     vec3 origin;
-    // Physical vertex used for acoustic distances, excluding numerical offsets.
+    // Last physical vertex (listener, surface hit or strip crossing), used for
+    // acoustic distances, excluding numerical offsets.
     vec3 vertex;
     // Backward propagation direction, from the listener toward the next vertex.
     vec3 direction;
-    // Arrival direction retained for listener-space panning.
+    // Launch direction, used for listener-space panning.
     vec3 listener_direction;
-    // Local pressure responses and sampling corrections; excludes 1/d and 4*PI/N.
-    float pressure_weight;
-    // Acoustic length from the listener to the current accepted vertex.
+    // Band energies 0-3 and 4-7, starting at one; excludes the 4*PI/N measure.
+    vec4 energy_low;
+    vec4 energy_high;
+    // Acoustic length from the listener to `vertex`.
     float distance;
-    // Accumulated length at the last edge bend; zero at launch. Strip capture,
-    // the strip-to-edge density correction, and angular Jacobians measure from
-    // this vertex, where the continuation direction was sampled. Mirror
-    // reflections do not reset it because they preserve solid angle.
-    // Spreading always uses the total length.
-    float spreading_origin_distance;
-    // Independent continuation stream; source connections do not consume it.
     uint random_state;
-    // Work budget used by surfaces and all proxies, including straight crossings.
-    uint interactions;
-    // Distinguishes the uniform launch for projection and arrival direction.
-    // Straight proxy crossings leave the physical scattering state unchanged.
-    bool has_scattered;
-    // The last edge bend awaits its next vertex, which completes the
-    // neighbours that its knife-edge loss is evaluated between.
-    bool pending_diffraction;
-    // Edge of the pending bend; the remaining pending fields are valid only
-    // while pending_diffraction: the incident direction and leg length (from
-    // the previous edge or the listener), the edge point, and its coordinate.
-    uint pending_edge_id;
-    vec3 pending_incoming_direction;
-    float pending_incoming_length;
-    vec3 pending_edge_position;
-    float pending_edge_coordinate;
-    // The current segment passed straight through at least one strip, so its
-    // lit-side knife-edge loss is applied once its far vertex is known.
-    bool crossed_strip;
+    uint reflections;
+    uint deflections;
+    // False until the first reflection or deflection; until then the path is
+    // the direct sound, which evaluateDirectPath handles.
+    bool scattered;
+    // True after a diffuse reflection: its arrival time is no longer exact.
+    bool diffuse;
+    // True while the segment leaving a deflection is traced: its source
+    // crossings were already counted by connectDeflectionToSource.
+    bool connected;
 };
 
-// A prepared physical interaction. A proxy hit is relocated before this record
-// is used for source connection or direction sampling.
-struct PathInteraction {
-    // Surface or edge tag selecting the local response and sampler.
-    uint type;
-    // Material or edge index, according to type.
-    uint data_id;
-    // Physical surface or edge point in world meters.
-    vec3 position;
-    // Surface normal; unused for edge interactions.
-    vec3 normal;
-    // Meters along the edge from its authored start; edge interactions only.
-    float edge_coordinate;
-};
-
-// Numerical truncation is shared by every walk; there is no roulette termination.
 bool canTracePath(ListenerPath path) {
-    return path.interactions < pc.max_bounces
-        && finiteFloat(path.pressure_weight)
-        && (path.pending_diffraction || abs(path.pressure_weight) >= pc.minimum_throughput)
+    float strongest = max(
+        max(max(path.energy_low.x, path.energy_low.y), max(path.energy_low.z, path.energy_low.w)),
+        max(max(path.energy_high.x, path.energy_high.y), max(path.energy_high.z, path.energy_high.w))
+    );
+    return finiteFloat(strongest)
+        && strongest >= pc.minimum_throughput
         && finiteVector(path.origin)
         && finiteVector(path.direction)
-        && path.distance + length(path.origin - path.vertex) < pc.maximum_path_length;
+        && path.distance < pc.maximum_path_length;
 }
 
-// Visibility has its own surface-only payload. This query discovers the next
-// interaction and never connects to the source or continues from closest-hit.
-bool traceNextInteraction(ListenerPath path, out HitPayload hit) {
+// Radius of the source sphere seen by a path of the given unfolded length.
+//
+// The sphere spans a fixed angle from the listener (it grows with path
+// length, as receiver spheres do in classic ray tracing), so every path,
+// short or long, is caught by about N * angle^2 / 4 of N listener rays. Its
+// bias, about angle^2 / 5 of the energy, is negligible for small angles.
+float sourceRadius(float path_length) {
+    return max(pc.source_angular_radius * path_length, RAY_EPSILON);
+}
+
+// Deposits the energy of a segment that crosses the source sphere.
+//
+// A ray crossing the sphere with chord length l deposits
+// (4 PI / N) * l / V, V the sphere volume. Over all launch directions this
+// sums to 1 / d^2 for a source at path length d, so the sphere replaces the
+// point-source spreading law. The arrival time uses the ray's closest approach
+// to the centre: for direct and mirror paths, sqrt(t^2 + miss^2) is the exact
+// image distance, so every ray of that path lands on the same sample.
+void detectSource(ListenerPath path, float segment_length, float normalization) {
+    if (!path.scattered || path.connected) {
+        return;
+    }
+    vec3 to_center = pc.source_position - path.origin;
+    float t_center = dot(to_center, path.direction);
+    float miss_squared = max(dot(to_center, to_center) - t_center * t_center, 0.0);
+    float along = path.distance + t_center;
+    float radius = sourceRadius(along);
+    float radius_squared = radius * radius;
+    if (miss_squared >= radius_squared) {
+        return;
+    }
+    float half_chord = sqrt(radius_squared - miss_squared);
+    float chord = min(t_center + half_chord, segment_length) - max(t_center - half_chord, 0.0);
+    if (chord <= 0.0) {
+        return;
+    }
+    float arrival_length = sqrt(along * along + miss_squared);
+    float sphere_volume = 4.0 / 3.0 * PI * radius_squared * radius;
+    float weight = normalization * chord / sphere_volume
+        * pc.source_amplitude * pc.source_amplitude;
+    depositEnergy(
+        arrival_length,
+        path.listener_direction,
+        path.diffuse ? ENERGY_DIFFUSE : ENERGY_COHERENT,
+        path.energy_low * weight,
+        path.energy_high * weight
+    );
+}
+
+// Next-event estimation at a deflection: the energy that UBD sends from the
+// strip point straight into the source sphere, added without waiting for a
+// sampled ray to hit it.
+//
+// Deflection keeps the component along the edge, so the possible rays form a
+// cone about the edge. The ray of that cone aimed at the source passes it at
+// distance `miss`; the sphere's slice through the cone is a disk of radius
+// rho = sqrt(r^2 - miss^2), spanning +-rho / h in eps, h being the source's
+// distance from the edge line through the strip point. The sampled estimator
+// would add D(eps) * chord / V over that span; here D is integrated exactly
+// and the chord replaced by its mean over the disk, PI rho / 2. Averaged over
+// listener rays, which hit the disk uniformly, the mean chord is exact.
+// Connections blocked by a surface or crossing another strip are left to the
+// sampled rays, which deflect there too; this one only covers straight paths.
+void connectDeflectionToSource(
+    ListenerPath path,
+    DiffractionEdge edge,
+    EdgeFrame frame,
+    float normalization
+) {
+    vec3 to_source = pc.source_position - path.vertex;
+    float axial = dot(to_source, edge.edge_dir);
+    vec3 radial = to_source - axial * edge.edge_dir;
+    float h = length(radial);
+    if (h <= RAY_EPSILON) {
+        return;
+    }
+    vec3 toward = radial / h;
+    vec3 aimed = frame.along * edge.edge_dir + frame.across_length * toward;
+    float forward = dot(to_source, aimed);
+    float miss_squared = max(dot(to_source, to_source) - forward * forward, 0.0);
+    float along = path.distance + forward;
+    float radius = sourceRadius(along);
+    float radius_squared = radius * radius;
+    if (forward <= 0.0 || miss_squared >= radius_squared) {
+        return;
+    }
+    float source_distance = length(to_source);
+    vec3 source_direction = to_source / source_distance;
+    if (!traceVisibility(path.vertex, source_direction, source_distance)
+        || segmentCrossesStrip(path.vertex, pc.source_position)) {
+        return;
+    }
+
+    float rho = sqrt(radius_squared - miss_squared);
+    float span = min(rho / h, PI);
+    float eps = atan(dot(cross(frame.across, toward), edge.edge_dir), dot(frame.across, toward));
+    float low_eps = max(eps - span, -PI);
+    float high_eps = min(eps + span, PI);
+    vec4 mass_low;
+    vec4 mass_high;
+    for (uint band = 0u; band < 4u; ++band) {
+        mass_low[band] = ubdCumulative(frame.k[band], high_eps)
+            - ubdCumulative(frame.k[band], low_eps);
+        mass_high[band] = ubdCumulative(frame.k[band + 4u], high_eps)
+            - ubdCumulative(frame.k[band + 4u], low_eps);
+    }
+
+    float sphere_volume = 4.0 / 3.0 * PI * radius_squared * radius;
+    float weight = normalization * (0.5 * PI * rho) / sphere_volume
+        * pc.source_amplitude * pc.source_amplitude;
+    depositEnergy(
+        sqrt(along * along + miss_squared),
+        path.listener_direction,
+        path.diffuse ? ENERGY_DIFFUSE : ENERGY_COHERENT,
+        path.energy_low * mass_low * weight,
+        path.energy_high * mass_high * weight
+    );
+}
+
+// Finds the next surface or strip. Visibility rays have their own payload.
+bool traceNextInteraction(ListenerPath path, float max_length, out HitPayload hit) {
     hit_payload.hit_type = HIT_NONE;
     hit_payload.t = 0.0;
-
-    // Instance SBT offsets route surfaces and proxies to their hit records.
+    // Instance SBT offsets route surfaces and strips to their hit records.
     traceRayEXT(
         tlas,
         gl_RayFlagsOpaqueEXT,
@@ -87,257 +180,76 @@ bool traceNextInteraction(ListenerPath path, out HitPayload hit) {
         path.origin,
         RAY_EPSILON,
         path.direction,
-        max(pc.maximum_path_length - path.distance - length(path.origin - path.vertex), RAY_EPSILON),
+        max_length,
         0
     );
-
     hit = hit_payload;
     return hit.hit_type != HIT_NONE && finiteFloat(hit.t) && hit.t >= 0.0;
 }
 
-// Relocation belongs to interaction preparation, not to the continuation
-// sampler. Both the source connection and the next ray use the same edge point.
-bool prepareInteraction(
-    inout ListenerPath path,
-    HitPayload hit,
-    out PathInteraction interaction
-) {
-    interaction.type = hit.hit_type;
-    interaction.data_id = hit.data_id;
-    interaction.position = path.origin + path.direction * hit.t;
-    interaction.normal = vec3(0.0);
-    interaction.edge_coordinate = 0.0;
-
-    if (hit.hit_type == HIT_SURFACE) {
-        interaction.normal = normalizeOrZero(hit.world_normal);
-        path.distance += length(interaction.position - path.vertex);
-        return path.distance <= pc.maximum_path_length;
-    }
-
-    if (hit.hit_type != HIT_DIFFRACTION_EDGE) {
-        return false;
-    }
-
-    // The strip hit only locates the bend; the path itself bends on the edge.
-    // Its sampling weight was already taken at the strip hit.
-    DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
-    interaction.position = edge.start + hit.edge_coordinates.y * edge.edge_dir;
-    interaction.edge_coordinate = hit.edge_coordinates.y;
-
-    vec3 edge_leg = interaction.position - path.vertex;
-    float edge_leg_length = length(edge_leg);
-    if (edge_leg_length <= RAY_EPSILON) {
-        return false;
-    }
-
-    path.direction = edge_leg / edge_leg_length;
-    path.distance += edge_leg_length;
-
-    // The proxy leg may be clear while the relocated physical leg is blocked.
-    if (path.distance > pc.maximum_path_length
-        || !traceVisibility(path.vertex, path.direction, edge_leg_length)) {
-        return false;
-    }
-
-    if (!path.has_scattered) {
-        path.listener_direction = path.direction;
-    }
-
-    return true;
-}
-
-// Both local evaluators use surface-only visibility. A blocked connection does
-// not terminate the path: its independently sampled continuation can survive.
-void connectInteractionToSource(
-    ListenerPath path,
-    PathInteraction interaction,
-    float normalization
-) {
-    if (interaction.type == HIT_SURFACE) {
-        connectSurfaceToSource(
-            interaction.position,
-            path.direction,
-            interaction.normal,
-            scene_materials.materials[interaction.data_id],
-            path.distance,
-            path.spreading_origin_distance,
-            path.pressure_weight,
-            normalization,
-            path.listener_direction
-        );
-    } else {
-        connectDiffractionToSource(
-            diffraction_edges.edges[interaction.data_id],
-            interaction.data_id,
-            interaction.position,
-            interaction.edge_coordinate,
-            path.direction,
-            path.distance,
-            path.spreading_origin_distance,
-            path.pressure_weight,
-            normalization,
-            path.listener_direction
-        );
-    }
-}
-
-// Only the local sampler differs by interaction type. Position, epsilon offset
-// and path-state updates are shared; no distance is added a second time here.
-bool continuePath(inout ListenerPath path, PathInteraction interaction) {
-    vec3 direction;
-    bool sampled;
-
-    if (interaction.type == HIT_SURFACE) {
-        sampled = sampleSurfaceContinuation(
-            scene_materials.materials[interaction.data_id],
-            path.direction,
-            interaction.normal,
-            path.random_state,
-            path.pressure_weight,
-            direction
-        );
-    } else {
-        sampled = sampleDiffractionContinuation(
-            diffraction_edges.edges[interaction.data_id],
-            path.random_state,
-            path.pressure_weight,
-            direction
-        );
-    }
-
-    if (!sampled) {
-        return false;
-    }
-
-    if (interaction.type == HIT_DIFFRACTION_EDGE) {
-        path.pending_diffraction = true;
-        path.pending_edge_id = interaction.data_id;
-        path.pending_incoming_direction = path.direction;
-        path.pending_incoming_length = path.distance - path.spreading_origin_distance;
-        path.pending_edge_position = interaction.position;
-        path.pending_edge_coordinate = interaction.edge_coordinate;
-        path.spreading_origin_distance = path.distance;
-    }
-
-    path.origin = interaction.position + direction * RAY_EPSILON;
-    path.vertex = interaction.position;
-    path.direction = direction;
-
-    return finiteVector(path.origin) && finiteFloat(path.distance);
-}
-
-// Chooses whether a strip hit passes straight or bends at the edge. Either
-// choice divides by its probability, so both stay unbiased. A bend also takes
-// the strip capture weight, measured where the ray actually hit the strip,
-// which covers its source connection and every later contribution.
-bool sampleDiffractionEvent(inout ListenerPath path, HitPayload hit) {
-    DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
-    // A wedge of PI or less is a plane continuation with no shadow; its strip
-    // only costs an interaction and never bends a path.
-    if (edge.edge_angle_radians <= PI + DIRECTION_EPSILON) {
-        return false;
-    }
-    // Distance from the vertex where this direction was sampled to the strip
-    // hit, unfolded through mirror reflections, which preserve solid angle.
-    vec3 strip_point = path.origin + path.direction * hit.t;
-    float sampled_distance = path.distance - path.spreading_origin_distance
-        + length(strip_point - path.vertex);
-    float capture = diffractionEdgeCapture(
-        edge,
-        path.direction,
-        hit.edge_coordinates.x,
-        sampled_distance
-    );
-    if (capture <= 0.0) {
-        return false;
-    }
-
-    // Thin strips have few hits but a large capture weight, so they bend more
-    // often. This only shapes variance; each choice divides by its probability.
-    float bend_probability = clamp(capture / (1.0 + capture), 0.05, 0.95);
-    if (randomFloat(path.random_state) < bend_probability) {
-        path.pressure_weight *= capture / bend_probability;
-        return true;
-    }
-    path.pressure_weight /= 1.0 - bend_probability;
-    return false;
-}
-
-// Advance traversal without bending the acoustic path or inserting an IR
-// contribution at a transparent proxy. Retaining the physical vertex preserves
-// length, first-edge projection and visibility across multiple straight passes.
-bool passThroughProxy(inout ListenerPath path, HitPayload hit) {
-    vec3 position = path.origin + path.direction * hit.t;
-    path.origin = position + path.direction * RAY_EPSILON;
-    return canTracePath(path);
-}
-
-// Each accepted hit consumes the shared cost budget before either edge choice.
-// The final scattering vertex still connects to the source; a final straight
-// crossing cannot reach a later surface. Every continuation sees both masks.
+// Traces one segment: detects the source along it, then reflects or deflects
+// at its end. Returns false when the path ends.
 bool tracePathStep(inout ListenerPath path, float normalization) {
     if (!canTracePath(path)) {
         return false;
     }
-
+    float max_length = max(pc.maximum_path_length - path.distance, RAY_EPSILON);
     HitPayload hit;
-    if (!traceNextInteraction(path, hit)) {
+    bool found = traceNextInteraction(path, max_length, hit);
+    detectSource(path, found ? hit.t : max_length, normalization);
+    path.connected = false;
+    if (!found) {
         return false;
     }
 
-    ++path.interactions;
+    vec3 position = path.origin + path.direction * hit.t;
+    path.distance += length(position - path.vertex);
+    path.vertex = position;
 
-    if (hit.hit_type == HIT_DIFFRACTION_EDGE && !sampleDiffractionEvent(path, hit)) {
-        path.crossed_strip = true;
-        return passThroughProxy(path, hit);
-    }
-
-    PathInteraction interaction;
-    if (!prepareInteraction(path, hit, interaction)) {
-        return false;
-    }
-
-    // Lit-side knife-edge loss of the leg just completed. The hit was copied
-    // above, so this strip-only trace may reuse the continuation payload. A
-    // relocated edge leg is a new segment, so it is always checked.
-    if (path.crossed_strip || interaction.type == HIT_DIFFRACTION_EDGE) {
-        uint ignored_edge = interaction.type == HIT_DIFFRACTION_EDGE
-            ? interaction.data_id
-            : NO_EDGE;
-        path.pressure_weight *= segmentEdgeTransmittance(
-            path.vertex,
-            interaction.position,
-            ignored_edge
-        );
-        path.crossed_strip = false;
-    }
-
-    // The previous bend's next vertex is now known, so its knife-edge loss is
-    // evaluated between its neighbours, as in Epstein-Peterson multiple-edge
-    // diffraction. A bend the edge does not shadow carries no field because
-    // the clear straight path already holds it, so the walk ends there.
-    if (path.pending_diffraction) {
-        float factor = diffractionPressureFactor(
-            diffraction_edges.edges[path.pending_edge_id],
-            path.pending_edge_coordinate,
-            path.pending_edge_position,
-            path.pending_incoming_direction,
-            path.pending_incoming_length,
-            interaction.position
-        );
-        if (factor <= 0.0) {
+    if (hit.hit_type == HIT_SURFACE) {
+        if (path.reflections >= pc.max_bounces) {
             return false;
         }
-        path.pressure_weight *= factor;
-        path.pending_diffraction = false;
+        ++path.reflections;
+        vec3 normal = normalizeOrZero(hit.world_normal);
+        vec3 outgoing;
+        bool diffuse;
+        if (!reflectAtSurface(
+            scene_materials.materials[hit.data_id],
+            path.direction,
+            normal,
+            path.random_state,
+            path.energy_low,
+            path.energy_high,
+            outgoing,
+            diffuse
+        )) {
+            return false;
+        }
+        path.diffuse = path.diffuse || diffuse;
+        path.direction = outgoing;
+        path.origin = position + normal * RAY_EPSILON;
+        path.scattered = true;
+        return true;
     }
 
-    connectInteractionToSource(path, interaction, normalization);
-    path.has_scattered = true;
-
-    if (path.interactions >= pc.max_bounces || !continuePath(path, interaction)) {
-        return false;
+    DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
+    EdgeFrame frame;
+    if (hit.hit_type == HIT_DIFFRACTION_EDGE
+        && path.deflections < MAX_DEFLECTIONS
+        && edgeFrame(edge, path.direction, hit.edge_coordinates.x, frame)) {
+        ++path.deflections;
+        path.scattered = true;
+        connectDeflectionToSource(path, edge, frame, normalization);
+        path.direction = sampleDeflection(
+            edge,
+            frame,
+            path.random_state,
+            path.energy_low,
+            path.energy_high
+        );
+        path.connected = true;
     }
-
-    return true;
+    path.origin = position + path.direction * RAY_EPSILON;
+    return finiteVector(path.direction) && dot(path.direction, path.direction) > 0.0;
 }
