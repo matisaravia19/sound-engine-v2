@@ -6,7 +6,7 @@
 // has a detection volume.
 // - Rays leave the listener uniformly, each carrying energy in eight octave
 //   bands. `direction` always points away from the listener along the path.
-// - The direct path is one exact connection.
+// - The direct path is one exact visibility test.
 // - At every surface hit the path is connected to the source with a visibility
 //   ray, weighted by the surface's response for that direction: Lambert for
 //   the scattered part, and for the specular part a Gaussian window over the
@@ -15,38 +15,43 @@
 // - Rays crossing a diffraction strip are deflected by Uncertainty-Based
 //   Diffraction (UBD) about the edge, within a cone of Fresnel width along it,
 //   and are connected to the source in the same way (diffraction.glsl).
-// - Connections cross strips attenuated by the fraction T of UBD that is
-//   too small a deflection to tell from straight; paths hitting the strip
-//   connect with the rest, so the energy is counted once.
+// - Connections crossing a strip are blocked: the paths that cross it and are
+//   deflected carry that energy, so it is counted once.
 // - Deposits go to a band energy histogram; synthesis.rs turns it into a
 //   pressure IR.
 
 #include "bindings.glsl"
 #include "sampling.glsl"
 
-// True when no surface lies on the open segment between two points. Strips
-// are not tested. Any hit terminates traversal and skips closest-hit shaders;
-// miss index 1 selects visibility.rmiss.glsl, the only stage that clears the
-// payload.
-bool surfacesClear(vec3 from_point, vec3 to_point) {
-    vec3 offset = to_point - from_point;
-    float distance = length(offset);
-    if (!finiteFloat(distance) || distance <= 2.0 * RAY_EPSILON) {
+// Returns true when the open segment from `origin` toward the source is clear.
+// The caller is responsible for offsetting origin onto the intended side of the
+// current surface.
+bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
+    if (distance_to_source <= 2.0 * RAY_EPSILON) {
         return true;
     }
+    // The segment counts as blocked unless visibility.rmiss.glsl clears it.
+    // Any hit terminates traversal and skips closest-hit shaders, so visibility
+    // needs no hit record of its own: the SBT offset is irrelevant and stays 0.
+    // Strips are tested by their intersection shader like in continuation
+    // traces, so a crossing blocks the connection. Miss index 1 selects
+    // visibility.rmiss.glsl.
+    // tmin skips the offset origin's immediate neighborhood. Reducing tmax by
+    // the same tolerance prevents geometry at the source endpoint from
+    // incorrectly classifying the connection as blocked.
     visibility_payload.occluded = 1u;
     traceRayEXT(
         tlas,
         gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT
             | gl_RayFlagsSkipClosestHitShaderEXT,
-        SURFACE_GEOMETRY_MASK,
+        CONTINUATION_GEOMETRY_MASK,
         0,
         0,
         1,
-        from_point,
+        origin,
         RAY_EPSILON,
-        offset / distance,
-        distance - RAY_EPSILON,
+        direction,
+        max(distance_to_source - RAY_EPSILON, RAY_EPSILON),
         1
     );
     return visibility_payload.occluded == 0u;

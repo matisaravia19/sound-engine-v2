@@ -16,7 +16,7 @@ const uint OUTPUT_CHANNELS_STEREO = 1;
 const uint OUTPUT_CHANNELS_BINAURAL = 2;
 // Surfaces and virtual diffraction strips use disjoint instance masks. Both
 // continuation and source connections see both: a connection crossing a strip
-// is attenuated by the fraction the strip transmits (diffraction.glsl).
+// is blocked, because the paths deflected by that strip carry its energy.
 const uint SURFACE_GEOMETRY_MASK = 0x01;
 const uint DIFFRACTION_STRIP_MASK = 0x02;
 const uint CONTINUATION_GEOMETRY_MASK = 0x03;
