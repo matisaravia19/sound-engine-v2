@@ -1,6 +1,8 @@
 //! Transmission through closed objects: once per object, on entering it.
 
-use super::synthesis::{BAND_COUNT, ENERGY_COHERENT, energy_index};
+use super::synthesis::{
+    BAND_COUNT, ENERGY_COHERENT, ENERGY_COHERENT_COS, ENERGY_COHERENT_SIN, energy_index,
+};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
@@ -13,6 +15,7 @@ const IR_SAMPLES: u32 = 16_384;
 const WALL_MATERIAL: u32 = 1;
 const FLOOR_MATERIAL: u32 = 2;
 const TRANSMISSION: [f32; 8] = [0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01];
+const TRANSMISSION_PHASE: [f32; 8] = [-0.2, -0.4, -0.6, -0.8, -1.0, -1.2, -1.4, -1.5];
 
 /// Closed box between `min` and `max` whose triangles wind counter-clockwise
 /// seen from outside.
@@ -72,6 +75,7 @@ fn materials() -> Vec<Material> {
             absorption: [1.0; 8],
             scattering: [0.0; 8],
             transmission: TRANSMISSION,
+            transmission_phase: TRANSMISSION_PHASE,
             roughness: 0.0,
         },
         Material {
@@ -79,6 +83,7 @@ fn materials() -> Vec<Material> {
             absorption: [0.0; 8],
             scattering: [0.0; 8],
             transmission: [0.0; 8],
+            transmission_phase: [0.0; 8],
             roughness: 0.0,
         },
     ]
@@ -127,14 +132,15 @@ fn pipeline(gpu: &VkBackend, rays: u32, bounces: u32) -> SoundResult<AcousticPip
     )
 }
 
-/// Coherent energy per band summed over the response.
+/// Coherent energy per band summed over the response, alone and times the
+/// cosine and sine of its phase.
 fn coherent_energy(
     gpu: &VkBackend,
     pipeline: &AcousticPipeline,
     scene: SceneDescription,
     source: Vec3,
     listener: Vec3,
-) -> SoundResult<[f64; BAND_COUNT]> {
+) -> SoundResult<[[f64; BAND_COUNT]; 3]> {
     let mut manager = SceneManager::new();
     manager.load(scene)?;
     let query = AcousticQuery {
@@ -144,21 +150,24 @@ fn coherent_energy(
     }
     .canonicalized()?;
     let energy = pipeline.trace_band_energy(gpu, &mut manager, &query)?;
-    let mut bands = [0.0; BAND_COUNT];
-    for (band, total) in bands.iter_mut().enumerate() {
-        *total = (0..IR_SAMPLES as usize)
-            .map(|sample| f64::from(energy[energy_index(sample, 0, ENERGY_COHERENT, band)]))
-            .sum();
-    }
-    Ok(bands)
+    Ok(
+        [ENERGY_COHERENT, ENERGY_COHERENT_COS, ENERGY_COHERENT_SIN].map(|kind| {
+            std::array::from_fn(|band| {
+                (0..IR_SAMPLES as usize)
+                    .map(|sample| f64::from(energy[energy_index(sample, 0, kind, band)]))
+                    .sum()
+            })
+        }),
+    )
 }
 
 #[test]
 #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
 fn direct_sound_through_walls_is_attenuated_once_per_wall() -> SoundResult<()> {
     // The direct path is one visibility ray, so its energy is exact: each
-    // wall it crosses multiplies 1 / d^2 by its transmission once, however
-    // thick the wall and whichever way its transform is handed.
+    // wall it crosses multiplies 1 / d^2 by its transmission and adds its
+    // phase once, however thick the wall and whichever way its transform is
+    // handed.
     let gpu = VkBackend::new()?;
     let pipeline = pipeline(&gpu, 1, 0)?;
     let source = vec3(3.0, 0.4, 0.2);
@@ -171,12 +180,19 @@ fn direct_sound_through_walls_is_attenuated_once_per_wall() -> SoundResult<()> {
         (walls(0.2, &[0.0], mirrored), 1),
         (walls(0.2, &[-1.0, 1.0], Mat4::IDENTITY), 2),
     ] {
-        let energy = coherent_energy(&gpu, &pipeline, scene, source, listener)?;
+        let [energy, cos, sin] = coherent_energy(&gpu, &pipeline, scene, source, listener)?;
         for band in 0..BAND_COUNT {
             let expected = free_field * f64::from(TRANSMISSION[band]).powi(crossings);
+            let phase = f64::from(TRANSMISSION_PHASE[band]) * f64::from(crossings);
             assert!(
                 (energy[band] / expected - 1.0).abs() < 1e-4,
                 "band {band}, {crossings} crossings: {energy:?}"
+            );
+            assert!(
+                (cos[band] / expected - phase.cos()).abs() < 1e-4
+                    && (sin[band] / expected - phase.sin()).abs() < 1e-4,
+                "band {band}, {crossings} crossings: phase {}",
+                sin[band].atan2(cos[band])
             );
         }
     }
@@ -203,7 +219,7 @@ fn a_reflection_behind_a_wall_is_reached_through_it() -> SoundResult<()> {
         scene
             .objects
             .push(object(2, 2, FLOOR_MATERIAL, Mat4::IDENTITY));
-        let energy = coherent_energy(&gpu, &pipeline, scene, source, listener)?;
+        let [energy, ..] = coherent_energy(&gpu, &pipeline, scene, source, listener)?;
         let direct = 1.0 / f64::from(source.distance_squared(listener));
         let image = vec3(source.x, source.y, -source.z);
         let reflected = 1.0 / f64::from(image.distance_squared(listener));

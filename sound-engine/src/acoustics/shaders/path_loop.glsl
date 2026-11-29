@@ -19,6 +19,9 @@ struct ListenerPath {
     // Band energies 0-3 and 4-7, starting at one; excludes the 4*PI/N measure.
     vec4 energy_low;
     vec4 energy_high;
+    // Pressure phase in radians gained so far, bands 0-3 and 4-7.
+    vec4 phase_low;
+    vec4 phase_high;
     // Acoustic length from the listener to `vertex`.
     float distance;
     // `distance` at the point the path's energy last spread from: the
@@ -49,7 +52,7 @@ bool canTracePath(ListenerPath path) {
 // `origin` is clear, deposits the path's energy times the per-band weights,
 // which hold the vertex response and the spreading of the last leg, and by
 // the transmittance of the transmissive objects the segment crosses, at the
-// given total path length.
+// given total path length and with the phase of the path and the segment.
 void connectToSource(
     ListenerPath path,
     vec3 origin,
@@ -66,9 +69,17 @@ void connectToSource(
     float offset_length = length(offset);
     vec4 transmittance_low;
     vec4 transmittance_high;
+    vec4 phase_low;
+    vec4 phase_high;
     if (!finiteFloat(offset_length) || offset_length <= DIRECTION_EPSILON
         || !traceVisibility(
-            origin, offset / offset_length, offset_length, transmittance_low, transmittance_high
+            origin,
+            offset / offset_length,
+            offset_length,
+            transmittance_low,
+            transmittance_high,
+            phase_low,
+            phase_high
         )) {
         return;
     }
@@ -77,7 +88,9 @@ void connectToSource(
         path.listener_direction,
         kind,
         path.energy_low * weight_low * transmittance_low * normalization,
-        path.energy_high * weight_high * transmittance_high * normalization
+        path.energy_high * weight_high * transmittance_high * normalization,
+        path.phase_low + phase_low,
+        path.phase_high + phase_high
     );
 }
 
@@ -219,6 +232,8 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
         if (transmitted) {
             // Straight through: the unfolded path and the point its energy
             // spreads from are unchanged, as after a mirror reflection.
+            path.phase_low += material.transmission_phase_low;
+            path.phase_high += material.transmission_phase_high;
             path.origin = position - normal * RAY_EPSILON;
             return true;
         }

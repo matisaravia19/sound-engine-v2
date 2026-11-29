@@ -4,9 +4,12 @@
 //! square root of energy, taken once per arrival, then each band is filtered to
 //! its frequency range and the bands are summed:
 //! - Coherent energy (paths with exact delays: direct, mirror and edge paths)
-//!   becomes positive impulses. Within each band, energy closer together than
-//!   an eighth of that band's period forms one arrival, so an arrival spread
+//!   becomes impulses. Within each band, energy closer together than an
+//!   eighth of that band's period forms one arrival, so an arrival spread
 //!   over a few samples is not counted as several (sqrt is not additive).
+//!   Each arrival takes its energy-weighted mean phase phi: a pulse x shifted
+//!   by phi is x cos(phi) - H{x} sin(phi), with H the Hilbert transform, so
+//!   arrivals without a phase stay positive impulses.
 //! - Diffuse energy becomes noise: sqrt of each sample's energy with a random
 //!   sign, so its band energies add up without spurious coherence.
 //! - Bands are split by zero-phase complementary filters whose sum is exactly
@@ -22,21 +25,30 @@ pub(crate) const BAND_CENTER_HZ: [f32; BAND_COUNT] = crate::scene::BAND_CENTERS_
 /// Number of frequency bands carried by every path.
 pub(crate) const BAND_COUNT: usize = crate::scene::BAND_COUNT;
 
-/// Energy kind of paths whose delay is exact; synthesized as positive impulses.
+/// Energy kind of paths whose delay is exact; synthesized as impulses.
 pub(crate) const ENERGY_COHERENT: usize = 0;
 
 /// Energy kind of paths with a diffuse reflection; synthesized as noise.
 pub(crate) const ENERGY_DIFFUSE: usize = 1;
 
+/// Coherent energy times the cosine of its pressure phase.
+pub(crate) const ENERGY_COHERENT_COS: usize = 2;
+
+/// Coherent energy times the sine of its pressure phase.
+pub(crate) const ENERGY_COHERENT_SIN: usize = 3;
+
+/// Kinds stored per sample, channel and band.
+pub(crate) const ENERGY_KINDS: usize = 4;
+
 /// Output channels stored per sample; mono uses only the first.
 pub(crate) const ENERGY_CHANNELS: usize = 2;
 
 /// Floats per sample in the energy histogram: channels x kinds x bands.
-pub(crate) const ENERGY_VALUES_PER_SAMPLE: usize = ENERGY_CHANNELS * 2 * BAND_COUNT;
+pub(crate) const ENERGY_VALUES_PER_SAMPLE: usize = ENERGY_CHANNELS * ENERGY_KINDS * BAND_COUNT;
 
 /// Index of one band energy in the histogram, matching `energyIndex` in the shaders.
 pub(crate) fn energy_index(sample: usize, channel: usize, kind: usize, band: usize) -> usize {
-    ((sample * ENERGY_CHANNELS + channel) * 2 + kind) * BAND_COUNT + band
+    ((sample * ENERGY_CHANNELS + channel) * ENERGY_KINDS + kind) * BAND_COUNT + band
 }
 
 /// Synthesizes `sample_count` stereo pressure samples from a band energy
@@ -76,37 +88,49 @@ fn band_pressure(
     band: usize,
 ) -> Vec<f32> {
     let mut pressure = vec![0.0_f32; sample_count];
+    let mut quadrature = vec![0.0_f32; sample_count];
 
     // Coherent arrivals: group energy within an eighth of this band's period,
     // anchored at the first sample of each group, and place one impulse at
-    // the group's energy centroid.
+    // the group's energy centroid, split into its in-phase and quadrature
+    // parts by the group's mean phase. A group without phase data has phase 0.
     let width = ((sample_rate as f32 / (8.0 * BAND_CENTER_HZ[band])).round() as usize).max(1);
     let mut group_start = 0_usize;
-    let mut group_energy = 0.0_f64;
-    let mut group_moment = 0.0_f64;
-    let flush = |pressure: &mut [f32], group_energy: f64, group_moment: f64| {
-        if group_energy > 0.0 {
-            let centroid = (group_moment / group_energy).round() as usize;
-            pressure[centroid.min(sample_count - 1)] += group_energy.sqrt() as f32;
+    let mut group = Group::default();
+    let flush = |pressure: &mut [f32], quadrature: &mut [f32], group: &Group| {
+        if group.energy > 0.0 {
+            let centroid = ((group.moment / group.energy).round() as usize).min(sample_count - 1);
+            let amplitude = group.energy.sqrt();
+            let norm = group.cos.hypot(group.sin);
+            let (cos, sin) = if norm > 0.0 {
+                (group.cos / norm, group.sin / norm)
+            } else {
+                (1.0, 0.0)
+            };
+            pressure[centroid] += (amplitude * cos) as f32;
+            quadrature[centroid] += (amplitude * sin) as f32;
         }
     };
     for sample in 0..sample_count {
-        let value = f64::from(energy[energy_index(sample, channel, ENERGY_COHERENT, band)]);
+        let at = |kind| f64::from(energy[energy_index(sample, channel, kind, band)]);
+        let value = at(ENERGY_COHERENT);
         if value <= 0.0 {
             continue;
         }
-        if group_energy > 0.0 && sample >= group_start + width {
-            flush(&mut pressure, group_energy, group_moment);
-            group_energy = 0.0;
-            group_moment = 0.0;
+        if group.energy > 0.0 && sample >= group_start + width {
+            flush(&mut pressure, &mut quadrature, &group);
+            group = Group::default();
         }
-        if group_energy == 0.0 {
+        if group.energy == 0.0 {
             group_start = sample;
         }
-        group_energy += value;
-        group_moment += value * sample as f64;
+        group.energy += value;
+        group.moment += value * sample as f64;
+        group.cos += at(ENERGY_COHERENT_COS);
+        group.sin += at(ENERGY_COHERENT_SIN);
     }
-    flush(&mut pressure, group_energy, group_moment);
+    flush(&mut pressure, &mut quadrature, &group);
+    subtract_hilbert(&mut pressure, &quadrature, sample_rate, band);
 
     // Diffuse arrivals: one random sign per sample and channel, shared by all
     // bands and independent of the trace seed, so averaging seeds keeps energy.
@@ -117,6 +141,42 @@ fn band_pressure(
         }
     }
     pressure
+}
+
+/// Coherent arrivals accumulated into one impulse.
+#[derive(Default)]
+struct Group {
+    /// Summed energy.
+    energy: f64,
+    /// Summed energy times sample index, for the centroid.
+    moment: f64,
+    /// Summed energy times the cosine and sine of the phase.
+    cos: f64,
+    sin: f64,
+}
+
+/// Subtracts the Hilbert transform of the sparse `quadrature` impulses from
+/// `pressure`. The kernel 2 / (pi n) for odd n maps cos to sin; it decays
+/// slowly, so it is cut at eight periods of the band centre with a Hann
+/// taper. The band filter applied afterwards hides the cut.
+fn subtract_hilbert(pressure: &mut [f32], quadrature: &[f32], sample_rate: u32, band: usize) {
+    let half_length = (8.0 * sample_rate as f32 / BAND_CENTER_HZ[band]).round() as usize;
+    for (center, &value) in quadrature.iter().enumerate() {
+        if value == 0.0 {
+            continue;
+        }
+        for offset in (1..=half_length).step_by(2) {
+            let taper =
+                0.5 + 0.5 * (std::f64::consts::PI * offset as f64 / half_length as f64).cos();
+            let tap = (taper * 2.0 / (std::f64::consts::PI * offset as f64)) as f32 * value;
+            if let Some(after) = pressure.get_mut(center + offset) {
+                *after -= tap;
+            }
+            if let Some(before) = center.checked_sub(offset).and_then(|i| pressure.get_mut(i)) {
+                *before += tap;
+            }
+        }
+    }
 }
 
 /// Sums band signals through complementary zero-phase filters.

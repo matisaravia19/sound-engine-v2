@@ -53,6 +53,10 @@ pub struct Material {
     /// entering the object, so a transmissive object must be a closed mesh
     /// whose triangles wind counter-clockwise seen from outside.
     pub transmission: BandValues,
+    /// Phase in radians per octave band that the transmitted pressure gains
+    /// relative to the incident pressure, under the `exp(j omega t)`
+    /// convention: a limp panel lags, so its phase is negative.
+    pub transmission_phase: BandValues,
     /// Retained for scene compatibility; the energy transport does not use it,
     /// since reflections are either ideal mirrors or Lambert scattering.
     pub roughness: f32,

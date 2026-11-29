@@ -12,7 +12,7 @@ pub(super) fn validate_mesh(mesh: &MeshAsset) -> SoundResult<()> {
 }
 
 /// Checks finite acoustic coefficients in the authored unit interval, with
-/// transmission bounded by absorption.
+/// transmission bounded by absorption, and finite transmission phases.
 pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
     let bands = |name, values: BandValues| values.map(|value| (name, value));
     for (name, value) in bands("absorption", material.absorption)
@@ -27,6 +27,16 @@ pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
                 material.id
             )));
         }
+    }
+    if material
+        .transmission_phase
+        .iter()
+        .any(|phase| !phase.is_finite())
+    {
+        return Err(SoundError::invalid_argument(format!(
+            "Material {} transmission phase must be finite",
+            material.id
+        )));
     }
     if material
         .transmission

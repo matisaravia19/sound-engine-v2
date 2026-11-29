@@ -23,6 +23,9 @@ struct VisibilityPayload {
     // crossed so far, bands 0-3 and 4-7.
     vec4 transmittance_low;
     vec4 transmittance_high;
+    // Pressure phase in radians those surfaces add, bands 0-3 and 4-7.
+    vec4 phase_low;
+    vec4 phase_high;
     // Cleared only by the visibility miss shader; an opaque surface or a strip
     // ends the ray with it still set.
     uint occluded;

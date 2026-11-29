@@ -100,6 +100,7 @@ pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, absorption: f32) -> SceneDescript
             absorption: [absorption; 8],
             scattering: [0.0; 8],
             transmission: [0.0; 8],
+            transmission_phase: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {

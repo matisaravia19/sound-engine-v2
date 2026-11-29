@@ -26,6 +26,7 @@ fn main() -> SoundResult<()> {
             absorption: [0.2; 8],
             scattering: [0.0; 8],
             transmission: [0.0; 8],
+            transmission_phase: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {
@@ -132,6 +133,7 @@ fn measure_scene_sync(gpu: &VkBackend) -> SoundResult<()> {
         absorption: [0.2; 8],
         scattering: [0.0; 8],
         transmission: [0.0; 8],
+        transmission_phase: [0.0; 8],
         roughness: 0.0,
     };
     let edge = DiffractionEdge {

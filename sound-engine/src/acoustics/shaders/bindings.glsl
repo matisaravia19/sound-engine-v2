@@ -33,12 +33,16 @@ const uint BAND_COUNT = 8;
 const float BAND_CENTER_HZ[8] = float[8](62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0);
 
 // Arrivals without a diffuse reflection, whose delay is exact up to the
-// Fresnel zone, are synthesized as positive impulses; diffuse arrivals as
-// random-sign noise. They are kept apart.
+// Fresnel zone, are synthesized as impulses at their phase; diffuse arrivals
+// as random-sign noise. They are kept apart. Coherent arrivals also store
+// their energy times cos and sin of their phase.
 const uint ENERGY_COHERENT = 0;
 const uint ENERGY_DIFFUSE = 1;
+const uint ENERGY_COHERENT_COS = 2;
+const uint ENERGY_COHERENT_SIN = 3;
+const uint ENERGY_KINDS = 4;
 
-// Band energy histogram at sample resolution, two channels and two kinds per
+// Band energy histogram at sample resolution, two channels and four kinds per
 // sample. Float storage-buffer atomics are a required device feature, so
 // paths deposit without an intermediate contribution list.
 layout(std430, set = 0, binding = 1) buffer EnergyBuffer {
@@ -46,7 +50,7 @@ layout(std430, set = 0, binding = 1) buffer EnergyBuffer {
 } ir_energy;
 
 uint energyIndex(uint sample_index, uint channel, uint kind, uint band) {
-    return ((sample_index * 2u + channel) * 2u + kind) * BAND_COUNT + band;
+    return ((sample_index * 2u + channel) * ENERGY_KINDS + kind) * BAND_COUNT + band;
 }
 
 // Separate payload locations prevent the compact visibility query from

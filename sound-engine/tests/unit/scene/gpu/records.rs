@@ -10,6 +10,7 @@ fn uploaded_material_keeps_clamped_energy_fractions() {
         absorption,
         scattering,
         transmission: scattering,
+        transmission_phase: [0.0; 8],
         roughness: 0.2,
     };
     let gpu = GpuMaterial::from(&material);
@@ -23,12 +24,13 @@ fn uploaded_material_keeps_clamped_energy_fractions() {
 
 #[test]
 fn material_gpu_record_matches_std430_layout() {
-    // Read as six vec4 by SceneMaterial: reflection bands 0-3, 4-7, then
-    // scattering and transmission.
-    assert_eq!(size_of::<GpuMaterial>(), 96);
+    // Read as eight vec4 by SceneMaterial: reflection bands 0-3, 4-7, then
+    // scattering, transmission and transmission phase.
+    assert_eq!(size_of::<GpuMaterial>(), 128);
     assert_eq!(align_of::<GpuMaterial>(), 4);
     assert_eq!(std::mem::offset_of!(GpuMaterial, scattering), 32);
     assert_eq!(std::mem::offset_of!(GpuMaterial, transmission), 64);
+    assert_eq!(std::mem::offset_of!(GpuMaterial, transmission_phase), 96);
 }
 
 #[test]

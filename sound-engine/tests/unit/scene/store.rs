@@ -130,6 +130,7 @@ fn apply_updates_can_add_reassign_and_remove_materials_in_order() {
                     absorption: [0.4; 8],
                     scattering: [0.2; 8],
                     transmission: [0.0; 8],
+                    transmission_phase: [0.0; 8],
                     roughness: 0.2,
                 }),
                 SceneUpdate::SetMaterial {
@@ -177,6 +178,7 @@ fn populated_store() -> SceneStore {
                 absorption: [0.2; 8],
                 scattering: [0.1; 8],
                 transmission: [0.0; 8],
+                transmission_phase: [0.0; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1), object(20, 2)],
@@ -231,6 +233,7 @@ fn load_accepts_valid_diffraction_edges() {
                 absorption: [0.2; 8],
                 scattering: [0.1; 8],
                 transmission: [0.0; 8],
+                transmission_phase: [0.0; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1)],
@@ -255,6 +258,7 @@ fn load_rejects_invalid_diffraction_edges() {
                 absorption: [0.2; 8],
                 scattering: [0.1; 8],
                 transmission: [0.0; 8],
+                transmission_phase: [0.0; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1)],
@@ -280,6 +284,7 @@ fn load_rejects_diffraction_angles_outside_exterior_range() {
                     absorption: [0.2; 8],
                     scattering: [0.1; 8],
                     transmission: [0.0; 8],
+                    transmission_phase: [0.0; 8],
                     roughness: 0.1,
                 }],
                 objects: vec![object(10, 1)],
@@ -335,6 +340,7 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
                 absorption: [0.2; 8],
                 scattering: [0.1; 8],
                 transmission: [0.0; 8],
+                transmission_phase: [0.0; 8],
                 roughness: 0.1,
             };
             match field {

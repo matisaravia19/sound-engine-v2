@@ -20,7 +20,11 @@
 // - Transmissive objects are closed meshes. Entering one, a path may pass
 //   through with its transmitted energy, and connections through it are
 //   attenuated by it; leaving it is free, so each object counts once.
-// - Deposits go to a band energy histogram; synthesis.rs turns it into a
+// - Paths carry a pressure phase per band besides their energy, gained only
+//   where a material defines one (transmission). Interactions are sampled by
+//   energy; the phase is deterministic along a path, so it rides along.
+// - Deposits go to a band energy histogram that also stores the
+//   energy-weighted phase of coherent arrivals; synthesis.rs turns it into a
 //   pressure IR.
 
 #include "bindings.glsl"
@@ -28,17 +32,22 @@
 
 // Returns true when the open segment from `origin` toward the source is clear
 // of opaque surfaces and strips, with the per-band energy fraction that the
-// transmissive surfaces on it let through. The caller is responsible for
-// offsetting origin onto the intended side of the current surface.
+// transmissive surfaces on it let through and the phase they add. The caller
+// is responsible for offsetting origin onto the intended side of the current
+// surface.
 bool traceVisibility(
     vec3 origin,
     vec3 direction,
     float distance_to_source,
     out vec4 transmittance_low,
-    out vec4 transmittance_high
+    out vec4 transmittance_high,
+    out vec4 phase_low,
+    out vec4 phase_high
 ) {
     transmittance_low = vec4(1.0);
     transmittance_high = vec4(1.0);
+    phase_low = vec4(0.0);
+    phase_high = vec4(0.0);
     if (distance_to_source <= 2.0 * RAY_EPSILON) {
         return true;
     }
@@ -54,6 +63,8 @@ bool traceVisibility(
     // incorrectly classifying the connection as blocked.
     visibility_payload.transmittance_low = vec4(1.0);
     visibility_payload.transmittance_high = vec4(1.0);
+    visibility_payload.phase_low = vec4(0.0);
+    visibility_payload.phase_high = vec4(0.0);
     visibility_payload.occluded = 1u;
     traceRayEXT(
         tlas,
@@ -70,6 +81,8 @@ bool traceVisibility(
     );
     transmittance_low = visibility_payload.transmittance_low;
     transmittance_high = visibility_payload.transmittance_high;
+    phase_low = visibility_payload.phase_low;
+    phase_high = visibility_payload.phase_high;
     return visibility_payload.occluded == 0u;
 }
 

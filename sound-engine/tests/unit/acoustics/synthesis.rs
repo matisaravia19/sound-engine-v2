@@ -16,15 +16,27 @@ fn all_bands() -> Vec<usize> {
     (0..BAND_COUNT).collect()
 }
 
-/// Energy of `signal` near `frequency`, from a direct DFT at that frequency.
-fn spectral_magnitude(signal: &[f32], frequency: f32) -> f32 {
+/// Direct DFT of `signal` at `frequency`, as (real, imaginary).
+fn spectrum(signal: &[f32], frequency: f32) -> (f64, f64) {
     let (mut real, mut imaginary) = (0.0_f64, 0.0_f64);
     for (index, value) in signal.iter().enumerate() {
         let phase = std::f64::consts::TAU * f64::from(frequency) * index as f64 / f64::from(RATE);
         real += f64::from(*value) * phase.cos();
         imaginary -= f64::from(*value) * phase.sin();
     }
-    (real.hypot(imaginary)) as f32
+    (real, imaginary)
+}
+
+/// Energy of `signal` near `frequency`, from a direct DFT at that frequency.
+fn spectral_magnitude(signal: &[f32], frequency: f32) -> f32 {
+    let (real, imaginary) = spectrum(signal, frequency);
+    real.hypot(imaginary) as f32
+}
+
+/// Phase in radians of `signal` at `frequency`.
+fn spectral_phase(signal: &[f32], frequency: f32) -> f64 {
+    let (real, imaginary) = spectrum(signal, frequency);
+    imaginary.atan2(real)
 }
 
 #[test]
@@ -109,6 +121,49 @@ fn single_band_energy_stays_in_its_band() {
             "{outside} Hz leaks"
         );
     }
+}
+
+/// One coherent arrival of unit energy in `bands` at `phase` radians.
+fn phased_arrival(samples: usize, sample: usize, bands: &[usize], phase: f32) -> Vec<f32> {
+    let mut energy = histogram(samples);
+    deposit(&mut energy, sample, ENERGY_COHERENT, bands, 1.0);
+    deposit(&mut energy, sample, ENERGY_COHERENT_COS, bands, phase.cos());
+    deposit(&mut energy, sample, ENERGY_COHERENT_SIN, bands, phase.sin());
+    synthesize(&energy, samples, RATE)
+        .iter()
+        .map(|sample| sample.left)
+        .collect()
+}
+
+#[test]
+fn a_half_cycle_phase_inverts_the_arrival() {
+    let ir = phased_arrival(256, 100, &all_bands(), std::f32::consts::PI);
+    for (index, value) in ir.iter().enumerate() {
+        let expected = if index == 100 {
+            -1.0
+        } else {
+            0.0
+        };
+        assert!((value - expected).abs() < 1.0e-5, "sample {index}: {value}");
+    }
+}
+
+#[test]
+fn a_quarter_cycle_phase_keeps_band_energy_in_quadrature() {
+    // A 90-degree lag at 1 kHz: same band magnitude, orthogonal waveform.
+    let band = &[4];
+    let reference = phased_arrival(8_192, 4_000, band, 0.0);
+    let shifted = phased_arrival(8_192, 4_000, band, -std::f32::consts::FRAC_PI_2);
+    let ratio = spectral_magnitude(&shifted, 1_000.0) / spectral_magnitude(&reference, 1_000.0);
+    assert!((ratio - 1.0).abs() < 0.02, "magnitude ratio {ratio}");
+    let dot: f32 = reference.iter().zip(&shifted).map(|(a, b)| a * b).sum();
+    let norm: f32 = reference.iter().map(|a| a * a).sum();
+    assert!(dot.abs() < 0.02 * norm, "correlation {}", dot / norm);
+    // The phase at the band centre moves by the requested -90 degrees.
+    let shift = (spectral_phase(&shifted, 1_000.0) - spectral_phase(&reference, 1_000.0))
+        .rem_euclid(std::f64::consts::TAU);
+    let expected = 1.5 * std::f64::consts::PI;
+    assert!((shift - expected).abs() < 0.03, "phase shift {shift}");
 }
 
 #[test]

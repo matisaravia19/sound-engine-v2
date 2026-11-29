@@ -2,40 +2,72 @@
 // Listener-space spatialization and energy deposition
 // -----------------------------------------------------------------------------
 
-// Atomically adds one ear's band energies to the sample nearest the arrival
-// time. Contributions outside the configured IR are dropped.
-void depositChannel(float sample_position, uint channel, uint kind, vec4 low, vec4 high) {
-    if (!finiteFloat(sample_position)
-        || sample_position < -0.5
-        || sample_position >= float(pc.sample_count) - 0.5) {
-        return;
-    }
-    uint base = energyIndex(uint(floor(sample_position + 0.5)), channel, kind, 0u);
+// Atomically adds one kind of band values to a sample. The phase-weighted
+// kinds may be negative; zeros are skipped.
+void depositValues(uint sample_index, uint channel, uint kind, vec4 low, vec4 high) {
+    uint base = energyIndex(sample_index, channel, kind, 0u);
     for (uint band = 0u; band < 4u; ++band) {
-        if (low[band] > 0.0) {
+        if (low[band] != 0.0) {
             atomicAdd(ir_energy.values[base + band], low[band]);
         }
-        if (high[band] > 0.0) {
+        if (high[band] != 0.0) {
             atomicAdd(ir_energy.values[base + 4u + band], high[band]);
         }
     }
 }
 
-// Deposits one arrival's band energies (bands 0-3 in `low`, 4-7 in `high`).
-// Stereo output is spatialized by the analytic head model; its ear factors act
-// on pressure, so they are squared before scaling energy.
+// Adds one ear's band energies to the sample nearest the arrival time.
+// Coherent arrivals also add their energy times cos and sin of their phase,
+// from which synthesis recovers each arrival's mean phase. Contributions
+// outside the configured IR are dropped.
+void depositChannel(
+    float sample_position,
+    uint channel,
+    uint kind,
+    vec4 low,
+    vec4 high,
+    vec4 phase_low,
+    vec4 phase_high
+) {
+    if (!finiteFloat(sample_position)
+        || sample_position < -0.5
+        || sample_position >= float(pc.sample_count) - 0.5) {
+        return;
+    }
+    uint sample_index = uint(floor(sample_position + 0.5));
+    low = max(low, vec4(0.0));
+    high = max(high, vec4(0.0));
+    depositValues(sample_index, channel, kind, low, high);
+    if (kind == ENERGY_COHERENT) {
+        depositValues(
+            sample_index, channel, ENERGY_COHERENT_COS, low * cos(phase_low), high * cos(phase_high)
+        );
+        depositValues(
+            sample_index, channel, ENERGY_COHERENT_SIN, low * sin(phase_low), high * sin(phase_high)
+        );
+    }
+}
+
+// Deposits one arrival's band energies (bands 0-3 in `low`, 4-7 in `high`)
+// with its pressure phase per band. Stereo output is spatialized by the
+// analytic head model; its ear factors act on pressure, so they are squared
+// before scaling energy.
 void depositEnergy(
     float path_length,
     vec3 listener_arrival_direction,
     uint kind,
     vec4 low,
-    vec4 high
+    vec4 high,
+    vec4 phase_low,
+    vec4 phase_high
 ) {
     if (!finiteFloat(path_length)
         || path_length < 0.0
         || path_length > pc.maximum_path_length
         || any(isnan(low)) || any(isinf(low))
-        || any(isnan(high)) || any(isinf(high))) {
+        || any(isnan(high)) || any(isinf(high))
+        || any(isnan(phase_low)) || any(isinf(phase_low))
+        || any(isnan(phase_high)) || any(isinf(phase_high))) {
         return;
     }
 
@@ -48,7 +80,7 @@ void depositEnergy(
         path_length / max(pc.speed_of_sound, RAY_EPSILON) * float(pc.sample_rate);
 
     if (pc.output_channels == OUTPUT_CHANNELS_MONO) {
-        depositChannel(center_sample_position, 0u, kind, low, high);
+        depositChannel(center_sample_position, 0u, kind, low, high, phase_low, phase_high);
         return;
     }
 
@@ -85,10 +117,22 @@ void depositEnergy(
     float right_gain = right_factor * right_factor;
 
     depositChannel(
-        center_sample_position + half_itd_samples, 0u, kind, low * left_gain, high * left_gain
+        center_sample_position + half_itd_samples,
+        0u,
+        kind,
+        low * left_gain,
+        high * left_gain,
+        phase_low,
+        phase_high
     );
     depositChannel(
-        center_sample_position - half_itd_samples, 1u, kind, low * right_gain, high * right_gain
+        center_sample_position - half_itd_samples,
+        1u,
+        kind,
+        low * right_gain,
+        high * right_gain,
+        phase_low,
+        phase_high
     );
 }
 
@@ -105,12 +149,16 @@ void evaluateDirectPath() {
     vec3 source_direction = to_source / distance_to_source;
     vec4 transmittance_low;
     vec4 transmittance_high;
+    vec4 phase_low;
+    vec4 phase_high;
     if (!traceVisibility(
             pc.listener_position + source_direction * RAY_EPSILON,
             source_direction,
             distance_to_source,
             transmittance_low,
-            transmittance_high
+            transmittance_high,
+            phase_low,
+            phase_high
         )) {
         return;
     }
@@ -122,6 +170,8 @@ void evaluateDirectPath() {
         source_direction,
         ENERGY_COHERENT,
         transmittance_low * energy,
-        transmittance_high * energy
+        transmittance_high * energy,
+        phase_low,
+        phase_high
     );
 }
