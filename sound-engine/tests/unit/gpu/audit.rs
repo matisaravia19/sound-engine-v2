@@ -55,7 +55,7 @@ fn exercise_engine_lifecycle(gpu: &Arc<VkBackend>) {
             air: None,
         },
         cache: Default::default(),
-        binaural: Default::default(),
+        head_model: Default::default(),
         auralization: AuralizationConfig {
             block_size: 64,
         },
@@ -65,7 +65,7 @@ fn exercise_engine_lifecycle(gpu: &Arc<VkBackend>) {
         crate::acoustics::AcousticPipelineConfig {
             sound: config.sound,
             tracing: config.acoustics,
-            binaural: config.binaural,
+            head_model: config.head_model,
         },
         config.cache,
     )

@@ -93,7 +93,7 @@ fn pipeline_with_air(
                 sampling_seed: 17,
                 air,
             },
-            binaural: BinauralConfig::default(),
+            head_model: HeadModelConfig::default(),
         },
     )
 }

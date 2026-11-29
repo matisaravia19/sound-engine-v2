@@ -200,7 +200,7 @@ fn config(listener_ray_count: u32, max_bounces: u32) -> AcousticPipelineConfig {
             sampling_seed: 7,
             air: None,
         },
-        binaural: Default::default(),
+        head_model: Default::default(),
     }
 }
 

@@ -44,8 +44,8 @@ source_amplitude
 * (1 / total_path_length)
 ```
 
-Source and listener directivity are currently omnidirectional. Stereo uses the
-initial listener-ray direction and the existing equal-power left/right pan.
+Source and listener directivity are currently omnidirectional. Stereo applies the
+analytic head model to the initial listener-ray direction.
 The floating-point delay is deposited atomically into its two neighboring IR
 samples. Contributions stay signed; no energy histogram or square-root
 postprocessing is used.

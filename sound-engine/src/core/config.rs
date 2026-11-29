@@ -9,8 +9,8 @@ pub struct EngineConfig {
     pub acoustics: AcousticsConfig,
     /// Configuration for acoustic IR caching and reuse.
     pub cache: IrCacheConfig,
-    /// Configuration for analytic binaural rendering.
-    pub binaural: BinauralConfig,
+    /// Spherical-head model that spatializes stereo output.
+    pub head_model: HeadModelConfig,
     /// Configuration for the auralization engine and output generation.
     pub auralization: AuralizationConfig,
 }
@@ -22,37 +22,42 @@ impl EngineConfig {
         self.auralization.fft_size(self.sound)?;
         self.acoustics.validate()?;
         self.cache.validate()?;
-        self.binaural.validate()
+        self.head_model.validate()
     }
 }
 
-/// Parameters for the angle-derived binaural estimator.
+/// Parameters of the analytic spherical-head model used for stereo output.
+///
+/// Stereo arrivals receive a Woodworth interaural time difference and a
+/// bounded broadband interaural level difference derived from their lateral
+/// angle. There is no measured HRTF, pinna filtering, or frequency-dependent
+/// head shadow.
 #[derive(Debug, Clone, Copy)]
-pub struct BinauralConfig {
+pub struct HeadModelConfig {
     /// Finite, positive radius of the spherical head model in meters.
     pub head_radius_meters: f32,
     /// Finite, nonnegative maximum broadband interaural level difference in decibels.
     pub max_ild_db: f32,
 }
 
-impl BinauralConfig {
+impl HeadModelConfig {
     /// Checks finite, physical parameters for the analytic head model.
     pub(crate) fn validate(self) -> SoundResult<()> {
         if !self.head_radius_meters.is_finite() || self.head_radius_meters <= 0.0 {
             return Err(SoundError::invalid_argument(
-                "binaural head radius must be finite and positive",
+                "head-model radius must be finite and positive",
             ));
         }
         if !self.max_ild_db.is_finite() || self.max_ild_db < 0.0 {
             return Err(SoundError::invalid_argument(
-                "binaural maximum ILD must be finite and non-negative",
+                "head-model maximum ILD must be finite and non-negative",
             ));
         }
         Ok(())
     }
 }
 
-impl Default for BinauralConfig {
+impl Default for HeadModelConfig {
     fn default() -> Self {
         Self {
             head_radius_meters: 0.0875,
@@ -89,10 +94,9 @@ impl SoundConfig {
 pub enum OutputChannels {
     /// Mono output.
     Mono,
-    /// Two-channel stereo output.
+    /// Two-channel output spatialized by the analytic head model
+    /// ([`HeadModelConfig`]).
     Stereo,
-    /// Two-channel binaural output.
-    Binaural,
 }
 
 impl OutputChannels {
@@ -100,7 +104,7 @@ impl OutputChannels {
     pub fn count(self) -> usize {
         match self {
             OutputChannels::Mono => 1,
-            OutputChannels::Stereo | OutputChannels::Binaural => 2,
+            OutputChannels::Stereo => 2,
         }
     }
 }

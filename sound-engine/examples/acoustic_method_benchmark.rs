@@ -378,7 +378,7 @@ fn acoustic_config(
             sampling_seed,
             air: None,
         },
-        binaural: Default::default(),
+        head_model: Default::default(),
     }
 }
 

@@ -41,8 +41,8 @@ struct Measurements {
 fn main() -> SoundResult<()> {
     if let Some(mode) = std::env::args().nth(1) {
         let output_channels = match mode.as_str() {
+            "--mono" => OutputChannels::Mono,
             "--stereo" => OutputChannels::Stereo,
-            "--binaural" => OutputChannels::Binaural,
             _ => {
                 return Err(SoundError::invalid_argument(format!(
                     "unknown benchmark mode {mode}"
@@ -55,29 +55,21 @@ fn main() -> SoundResult<()> {
 
     // Run each mode in a fresh process so device setup and allocator history do
     // not measurably penalize whichever channel layout is constructed second.
+    let mono = run_isolated_mode("--mono")?;
     let stereo = run_isolated_mode("--stereo")?;
-    let binaural = run_isolated_mode("--binaural")?;
     let deadline_ms = BLOCK_SIZE as f64 / SAMPLE_RATE as f64 * 1_000.0;
 
     println!(
-        "mode,engine_setup_ms,initial_play_ms,cache_hit_render_ms,cache_miss_render_ms,\
-source_move_render_ms,warm_p50_ms,warm_p95_ms,warm_p99_ms,audio_deadline_ms"
+        "mode,engine_setup_ms,initial_play_ms,cache_hit_render_ms,cache_miss_render_ms,source_move_render_ms,warm_p50_ms,warm_p95_ms,warm_p99_ms,audio_deadline_ms"
     );
+    print_measurements("mono", &mono, deadline_ms);
     print_measurements("stereo", &stereo, deadline_ms);
-    print_measurements("binaural", &binaural, deadline_ms);
 
     require(
-        binaural.warm_p95_ms <= IR_UPDATE_BUDGET_MS,
+        stereo.warm_p95_ms <= IR_UPDATE_BUDGET_MS,
         format!(
-            "binaural warm p95 {:.3} ms exceeds the {:.3} ms IR-update budget",
-            binaural.warm_p95_ms, IR_UPDATE_BUDGET_MS
-        ),
-    )?;
-    require(
-        binaural.warm_p95_ms <= stereo.warm_p95_ms * 1.10,
-        format!(
-            "binaural warm p95 {:.3} ms exceeds stereo {:.3} ms by more than 10%",
-            binaural.warm_p95_ms, stereo.warm_p95_ms
+            "stereo warm p95 {:.3} ms exceeds the {:.3} ms IR-update budget",
+            stereo.warm_p95_ms, IR_UPDATE_BUDGET_MS
         ),
     )
 }
@@ -253,7 +245,7 @@ fn engine_config(output_channels: OutputChannels) -> EngineConfig {
             air: Some(AirConditions::STANDARD),
         },
         cache: IrCacheConfig::default(),
-        binaural: Default::default(),
+        head_model: Default::default(),
         auralization: AuralizationConfig {
             block_size: BLOCK_SIZE,
         },

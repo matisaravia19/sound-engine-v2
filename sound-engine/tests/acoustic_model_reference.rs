@@ -1,7 +1,7 @@
 //! Independent CPU calculations of acoustic estimator properties.
 //!
 //! These checks cover the UBD deflection density, the Fresnel windows of
-//! mirror reflections and diffraction cones, and binaural formulas. Actual GPU transport is exercised by
+//! mirror reflections and diffraction cones, and head-model formulas. Actual GPU transport is exercised by
 //! `listener_backward_validation` and the hardware tests; the reference
 //! calculations here never execute the shaders.
 
@@ -35,7 +35,7 @@ fn integrate(steps: usize, low: f64, high: f64, f: impl Fn(f64) -> f64) -> f64 {
         * step
 }
 
-fn analytic_binaural_estimate(
+fn analytic_head_model_estimate(
     lateral: f32,
     head_radius_meters: f32,
     max_ild_db: f32,
@@ -252,29 +252,29 @@ fn half_period_two_tap_ir_cancels_a_sine() {
 }
 
 #[test]
-fn centered_binaural_arrivals_have_equal_levels_and_no_itd() {
+fn centered_stereo_arrivals_have_equal_levels_and_no_itd() {
     let right = Vec3::X;
     for direction in [-Vec3::Z, Vec3::Z, Vec3::Y, Vec3::ZERO] {
         let lateral = direction.normalize_or_zero().dot(right);
-        let (offsets, gains) = analytic_binaural_estimate(lateral, 0.0875, 12.0, 48_000);
+        let (offsets, gains) = analytic_head_model_estimate(lateral, 0.0875, 12.0, 48_000);
         assert_eq!(offsets, [0.0, 0.0]);
         assert!((gains[0] - gains[1]).abs() < 1.0e-7);
     }
 }
 
 #[test]
-fn left_and_right_binaural_arrivals_are_mirrored() {
-    let (left_offsets, left_gains) = analytic_binaural_estimate(-0.75, 0.0875, 12.0, 48_000);
-    let (right_offsets, right_gains) = analytic_binaural_estimate(0.75, 0.0875, 12.0, 48_000);
+fn left_and_right_stereo_arrivals_are_mirrored() {
+    let (left_offsets, left_gains) = analytic_head_model_estimate(-0.75, 0.0875, 12.0, 48_000);
+    let (right_offsets, right_gains) = analytic_head_model_estimate(0.75, 0.0875, 12.0, 48_000);
     assert_eq!(left_offsets, [right_offsets[1], right_offsets[0]]);
     assert_eq!(left_gains, [right_gains[1], right_gains[0]]);
 }
 
 #[test]
-fn maximum_binaural_itd_matches_spherical_head_formula() {
+fn maximum_head_model_itd_matches_spherical_head_formula() {
     let radius = 0.0875;
     let sample_rate = 48_000;
-    let (offsets, _) = analytic_binaural_estimate(1.0, radius, 12.0, sample_rate);
+    let (offsets, _) = analytic_head_model_estimate(1.0, radius, 12.0, sample_rate);
     let expected = radius / SPEED_OF_SOUND_METERS_PER_SECOND
         * (std::f32::consts::FRAC_PI_2 + 1.0)
         * sample_rate as f32;
@@ -282,9 +282,9 @@ fn maximum_binaural_itd_matches_spherical_head_formula() {
 }
 
 #[test]
-fn binaural_ild_gains_preserve_unit_energy() {
+fn head_model_ild_gains_preserve_unit_energy() {
     for lateral in [-1.0, -0.5, 0.0, 0.5, 1.0] {
-        let (_, gains) = analytic_binaural_estimate(lateral, 0.0875, 12.0, 48_000);
+        let (_, gains) = analytic_head_model_estimate(lateral, 0.0875, 12.0, 48_000);
         assert!((gains[0] * gains[0] + gains[1] * gains[1] - 1.0).abs() < 1.0e-6);
     }
 }

@@ -222,8 +222,8 @@ impl AcousticPipeline {
             output_channels: output_channels_to_shader(self.config.sound.output_channels),
             sampling_seed: self.config.tracing.sampling_seed,
             minimum_throughput: self.config.tracing.minimum_throughput,
-            head_radius_meters: self.config.binaural.head_radius_meters,
-            max_ild_db: self.config.binaural.max_ild_db,
+            head_radius_meters: self.config.head_model.head_radius_meters,
+            max_ild_db: self.config.head_model.max_ild_db,
             _pad: [0.0; 3],
             air_absorption: self
                 .config
@@ -323,7 +323,6 @@ fn output_channels_to_shader(output_channels: OutputChannels) -> u32 {
     match output_channels {
         OutputChannels::Mono => 0,
         OutputChannels::Stereo => 1,
-        OutputChannels::Binaural => 2,
     }
 }
 

@@ -23,7 +23,7 @@ fn preflight_config() -> EngineConfig {
             air: None,
         },
         cache: IrCacheConfig::default(),
-        binaural: BinauralConfig::default(),
+        head_model: HeadModelConfig::default(),
         auralization: AuralizationConfig {
             block_size: 64,
         },
@@ -362,7 +362,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
             max_entries: 0,
             ..IrCacheConfig::default()
         },
-        binaural: BinauralConfig::default(),
+        head_model: HeadModelConfig::default(),
         auralization: AuralizationConfig {
             block_size: 1024,
         },

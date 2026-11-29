@@ -291,7 +291,7 @@ fn copy_samples(frames: &[[f32; 2]], output: &mut [f32], output_channels: Output
                 *sample = frame[0];
             }
         }
-        OutputChannels::Stereo | OutputChannels::Binaural => {
+        OutputChannels::Stereo => {
             // The real and imaginary components carry the left and right ears.
             output[..frames.len() * 2].copy_from_slice(bytemuck::cast_slice(frames));
         }

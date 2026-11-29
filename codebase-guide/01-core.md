@@ -12,10 +12,10 @@ For our doorway example, core answers questions such as: what does a coordinate 
 
 | Setting | Controls |
 | --- | --- |
-| `SoundConfig` | Sample rate, generated IR length, and mono/stereo/binaural output. |
+| `SoundConfig` | Sample rate, generated IR length, and mono/stereo output. |
 | `AcousticsConfig` | Listener ray count, interaction budget, path-length cutoff, throughput cutoff, and seed. |
 | `IrCacheConfig` | Permitted spatial/orientation reuse and cache entry/byte limits. |
-| `BinauralConfig` | Head radius and maximum broadband interaural level difference. |
+| `HeadModelConfig` | Head radius and maximum broadband interaural level difference used by stereo output. |
 | `AuralizationConfig` | Input frames per convolution block. |
 
 These budgets affect different things. Increasing rays changes indirect-path sampling. Increasing IR length extends the storage window and can increase FFT cost. Increasing block size changes audio granularity and the required FFT length. A long IR does not make paths longer if the tracing cutoff remains short.
@@ -42,11 +42,11 @@ FFT length = next_power_of_two(block_size + ir_num_samples - 1)
 
 The padding makes room for linear convolution. Arithmetic is checked before allocation so overflow cannot turn an enormous requested buffer into a small valid-looking one.
 
-## The output enum encodes two different ideas
+## Output channels
 
-`OutputChannels::Mono` has one output channel. `Stereo` and `Binaural` both have two, but the acoustic shader interprets them differently. Stereo uses equal-power panning; binaural adds an analytic head-related delay and level difference.
+`OutputChannels::Mono` has one output channel. `Stereo` has two, spatialized by the analytic head model in `HeadModelConfig`: a spherical-head interaural delay and a bounded broadband level difference.
 
-By the time samples reach the convolver, both two-channel modes have the same packed layout. The convolver does not know whether their left/right differences came from panning, the binaural model, or a caller-supplied IR.
+By the time samples reach the convolver, stereo IRs use a packed two-channel layout. The convolver does not know whether their left/right differences came from the head model or a caller-supplied IR.
 
 ## Shared geometry checks
 

@@ -21,9 +21,9 @@ void depositChannel(float sample_position, uint channel, uint kind, vec4 low, ve
     }
 }
 
-// Deposits one arrival's band energies (bands 0-3 in `low`, 4-7 in `high`)
-// after the output mode's listener-space spatialization. Panning gains are
-// squared because they act on pressure.
+// Deposits one arrival's band energies (bands 0-3 in `low`, 4-7 in `high`).
+// Stereo output is spatialized by the analytic head model; its ear factors act
+// on pressure, so they are squared before scaling energy.
 void depositEnergy(
     float path_length,
     vec3 listener_arrival_direction,
@@ -59,14 +59,6 @@ void depositEnergy(
         -1.0,
         1.0
     );
-    if (pc.output_channels == OUTPUT_CHANNELS_STEREO) {
-        // Equal-power stereo panning.
-        float left_gain = 0.5 * (1.0 - lateral);
-        float right_gain = 0.5 * (1.0 + lateral);
-        depositChannel(center_sample_position, 0u, kind, low * left_gain, high * left_gain);
-        depositChannel(center_sample_position, 1u, kind, low * right_gain, high * right_gain);
-        return;
-    }
 
     // Woodworth's spherical-head delay expressed by the lateral sine. Using
     // asin(lateral) makes front/back and elevation share the expected cone of
@@ -79,7 +71,7 @@ void depositEnergy(
     float half_itd_samples = 0.5 * itd_seconds * float(pc.sample_rate);
 
     // Scalar ILD cannot reproduce frequency-dependent head shadow, but bounding
-    // the far ear avoids the hard null produced by extreme stereo panning.
+    // the far ear avoids the hard null that pure amplitude panning produces.
     float far_to_near = pow(10.0, -pc.max_ild_db * absolute_lateral / 20.0);
     float near_factor = inversesqrt(1.0 + far_to_near * far_to_near);
     float far_factor = far_to_near * near_factor;

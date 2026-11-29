@@ -103,7 +103,7 @@ fn direct_engine(gpu: &VkBackend, cache: IrCacheConfig) -> AcousticsEngine {
                 sampling_seed: 0,
                 air: None,
             },
-            binaural: Default::default(),
+            head_model: Default::default(),
         },
         cache,
     )

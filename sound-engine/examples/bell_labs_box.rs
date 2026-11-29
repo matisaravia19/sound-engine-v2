@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     sampling_seed: seed,
                     air: None,
                 },
-                binaural: BinauralConfig::default(),
+                head_model: HeadModelConfig::default(),
             };
             let pipeline = AcousticPipeline::new(&gpu, config)?;
 

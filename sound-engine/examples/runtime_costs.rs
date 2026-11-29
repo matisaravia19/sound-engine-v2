@@ -75,7 +75,7 @@ fn measure_gpu() -> SoundResult<()> {
             air: Some(AirConditions::STANDARD),
         },
         cache: Default::default(),
-        binaural: Default::default(),
+        head_model: Default::default(),
         auralization: AuralizationConfig {
             block_size: 1024,
         },
@@ -111,7 +111,7 @@ fn measure_gpu() -> SoundResult<()> {
         sound_engine::acoustics::AcousticPipelineConfig {
             sound: config.sound,
             tracing: config.acoustics,
-            binaural: config.binaural,
+            head_model: config.head_model,
         },
     )?;
     let mut scene = SceneManager::new();

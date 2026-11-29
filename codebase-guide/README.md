@@ -65,7 +65,7 @@ Several voices can share one sound or one prepared filter. They cannot share mut
 
 ## What the model currently does
 
-The acoustic pipeline traces paths backward from the listener and explicitly tests connections to the source. Direct sound is handled once, separately from sampled indirect paths. Surfaces absorb or reflect; authored finite edges provide a scalar diffraction approximation. Stereo and analytic binaural output use the arrival direction at the listener.
+The acoustic pipeline traces paths backward from the listener and explicitly tests connections to the source. Direct sound is handled once, separately from sampled indirect paths. Surfaces absorb or reflect; authored finite edges provide a scalar diffraction approximation. Stereo output applies an analytic head model to the arrival direction at the listener.
 
 The stored IR is signed **pressure**, not a histogram of independent path energies. This matters when arrivals add or cancel. The diagnostic field named `energy` sums squared stored samples; it is not, by itself, a proof of conservation of physical acoustic energy.
 
@@ -73,7 +73,7 @@ Important limits to keep in view while writing:
 
 - Materials and diffraction use broadband scalar responses.
 - The engine does not transmit sound through surfaces.
-- Binaural output uses an analytic delay/level model, without a measured HRTF database.
+- Stereo output uses an analytic delay/level model, without a measured HRTF database.
 - Rays, interaction limits, path-length limits, and the finite IR window restrict the calculation.
 - The implementation uses full-response FFT convolution, rather than partitioning a long IR.
 

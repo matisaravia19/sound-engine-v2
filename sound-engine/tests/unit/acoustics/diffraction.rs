@@ -71,7 +71,7 @@ fn pipeline(gpu: &VkBackend) -> SoundResult<AcousticPipeline> {
                 sampling_seed: 51,
                 air: None,
             },
-            binaural: BinauralConfig::default(),
+            head_model: HeadModelConfig::default(),
         },
     )
 }

@@ -13,7 +13,6 @@ const float DIRECTION_EPSILON = 0.00001;
 const float WINDOW_TAIL_EXPONENT = 40.0;
 const uint OUTPUT_CHANNELS_MONO = 0;
 const uint OUTPUT_CHANNELS_STEREO = 1;
-const uint OUTPUT_CHANNELS_BINAURAL = 2;
 // Surfaces and virtual diffraction strips use disjoint instance masks. Both
 // continuation and source connections see both: a connection crossing a strip
 // is blocked, because the paths deflected by that strip carry its energy.

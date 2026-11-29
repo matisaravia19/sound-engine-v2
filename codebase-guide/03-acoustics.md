@@ -97,11 +97,11 @@ Contributions are atomically added as signed pressure. Different arrival types u
 
 Contributions outside the IR window are clipped. Interpolation affects sampled amplitude and phase, so the stored sum of squares depends on more than geometric path strength. Float atomics can also make accumulation order vary even with a fixed sampling seed.
 
-## Stereo, binaural output, and orientation
+## Stereo output and orientation
 
-The initial listener-side arrival direction determines lateral position relative to the listener's right axis. Stereo uses equal-power left/right weights. Binaural mode adds a spherical-head interaural time delay and a bounded broadband level difference.
+The initial listener-side arrival direction determines lateral position relative to the listener's right axis. Stereo output applies a spherical-head interaural time delay and a bounded broadband level difference from that lateral position.
 
-Both outputs still use two floats per IR sample. Binaural processing here has no measured HRTF, pinna filtering, or frequency-dependent head-shadow filter. Front/back and elevation ambiguities remain in the analytic model.
+Stereo IRs use two floats per sample. The head model has no measured HRTF, pinna filtering, or frequency-dependent head-shadow filter. Front/back and elevation ambiguities remain in the analytic model.
 
 ## What reuse means
 

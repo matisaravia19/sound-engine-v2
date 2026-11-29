@@ -68,7 +68,7 @@ impl EngineCore {
             crate::acoustics::AcousticPipelineConfig {
                 sound: config.sound,
                 tracing: config.acoustics,
-                binaural: config.binaural,
+                head_model: config.head_model,
             },
             config.cache,
         )?;

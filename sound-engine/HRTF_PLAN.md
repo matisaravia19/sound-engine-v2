@@ -76,7 +76,7 @@ HRIR tail explicitly.
 ## Correctness and performance study
 
 Build a feature-gated benchmark only after the analytic estimator is stable.
-Compare Stereo with 24, 96, and 384 directions, using nearest and four-bin
+Compare the analytic head model with 24, 96, and 384 directions, using nearest and four-bin
 deposition at 48 kHz with 16,384 output samples. Measure 65,536 and 1,048,576
 rays across direct, reflection, diffraction, and six-bounce room scenes.
 

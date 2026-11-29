@@ -309,7 +309,7 @@ fn runtime_config() -> EngineConfig {
             air: None,
         },
         cache: Default::default(),
-        binaural: Default::default(),
+        head_model: Default::default(),
         auralization: AuralizationConfig {
             block_size: 64,
         },

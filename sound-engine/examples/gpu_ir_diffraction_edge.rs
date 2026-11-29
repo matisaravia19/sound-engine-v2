@@ -374,7 +374,7 @@ fn acoustic_config_with_bounces(max_bounces: u32) -> AcousticPipelineConfig {
             sampling_seed: 0,
             air: None,
         },
-        binaural: Default::default(),
+        head_model: Default::default(),
     }
 }
 

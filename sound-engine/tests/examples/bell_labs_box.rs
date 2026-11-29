@@ -25,7 +25,7 @@ fn diffraction_requires_visible_ray_traced_geometry() {
             sampling_seed: 7,
             air: None,
         },
-        binaural: BinauralConfig::default(),
+        head_model: HeadModelConfig::default(),
     };
     let pipeline = AcousticPipeline::new(&gpu, config).unwrap();
 
@@ -97,7 +97,7 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
             sampling_seed: 7,
             air: None,
         },
-        binaural: BinauralConfig::default(),
+        head_model: HeadModelConfig::default(),
     };
     for edge_count in [2, 3] {
         let mut reference = Vec::<f32>::new();

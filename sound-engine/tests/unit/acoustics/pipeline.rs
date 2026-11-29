@@ -7,7 +7,7 @@ use glam::{Mat4, Vec3};
 fn test_config() -> AcousticPipelineConfig {
     AcousticPipelineConfig {
         sound: crate::core::config::SoundConfig {
-            output_channels: OutputChannels::Binaural,
+            output_channels: OutputChannels::Stereo,
             sample_rate: 48_000,
             ir_num_samples: 16_384,
         },
@@ -19,7 +19,7 @@ fn test_config() -> AcousticPipelineConfig {
             sampling_seed: 0,
             air: None,
         },
-        binaural: crate::core::config::BinauralConfig::default(),
+        head_model: crate::core::config::HeadModelConfig::default(),
     }
 }
 

@@ -29,7 +29,7 @@ pub fn engine_config() -> EngineConfig {
             air: Some(AirConditions::STANDARD),
         },
         cache: IrCacheConfig::default(),
-        binaural: Default::default(),
+        head_model: Default::default(),
         auralization: AuralizationConfig {
             block_size: BLOCK_SIZE,
         },

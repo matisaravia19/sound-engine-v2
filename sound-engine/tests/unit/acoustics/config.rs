@@ -4,7 +4,7 @@ use crate::core::config::OutputChannels;
 fn test_config() -> AcousticPipelineConfig {
     AcousticPipelineConfig {
         sound: SoundConfig {
-            output_channels: OutputChannels::Binaural,
+            output_channels: OutputChannels::Stereo,
             sample_rate: 48_000,
             ir_num_samples: 16_384,
         },
@@ -16,25 +16,25 @@ fn test_config() -> AcousticPipelineConfig {
             sampling_seed: 0,
             air: None,
         },
-        binaural: BinauralConfig::default(),
+        head_model: HeadModelConfig::default(),
     }
 }
 
 #[test]
-fn rejects_invalid_binaural_configuration() {
+fn rejects_invalid_head_model_configuration() {
     let mut config = test_config();
-    config.binaural.head_radius_meters = 0.0;
+    config.head_model.head_radius_meters = 0.0;
     assert!(config.validate().is_err());
 
     config = test_config();
-    config.binaural.head_radius_meters = f32::NAN;
+    config.head_model.head_radius_meters = f32::NAN;
     assert!(config.validate().is_err());
 
     config = test_config();
-    config.binaural.max_ild_db = -1.0;
+    config.head_model.max_ild_db = -1.0;
     assert!(config.validate().is_err());
 
     config = test_config();
-    config.binaural.max_ild_db = f32::INFINITY;
+    config.head_model.max_ild_db = f32::INFINITY;
     assert!(config.validate().is_err());
 }
