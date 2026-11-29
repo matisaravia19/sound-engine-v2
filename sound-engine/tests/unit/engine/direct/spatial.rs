@@ -31,22 +31,16 @@ fn preflight_config() -> EngineConfig {
 
 #[test]
 #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
-fn fixed_and_tracked_sources_have_independent_lifetimes() {
+fn sources_refresh_their_own_voices_and_outlive_them() {
     let mut core = EngineCore::new(preflight_config()).unwrap();
     let source = PointSource::new(Vec3::X);
     let source_id = core.create_sound_source(source).unwrap();
+    let still_id = core.create_sound_source(source).unwrap();
     let sound = core
         .insert_sound(SoundAsset::from_mono_samples(48_000, vec![0.1; 64]).unwrap())
         .unwrap();
-    let tracked = core.play_sound_from_source(sound, source_id, 1.0).unwrap();
-
-    // A one-shot owns its source directly, even when tracked handles are exhausted.
-    core.next_sound_source_id = u64::MAX;
-    let fixed = core
-        .play_sound(PlaySpatialSoundRequest::new(sound, source.position))
-        .unwrap();
-    assert_eq!(core.sound_sources.len(), 1);
-    assert_eq!(core.next_sound_source_id, u64::MAX);
+    let tracked = core.play_sound(sound, source_id, 1.0).unwrap();
+    let fixed = core.play_sound(sound, still_id, 1.0).unwrap();
     assert!(core.remove_sound_source(source_id).is_err());
 
     core.update_sound_source(source_id, source).unwrap();
@@ -77,7 +71,8 @@ fn fixed_and_tracked_sources_have_independent_lifetimes() {
             .all(|voice| voice.refresh_requested_at.is_none())
     );
     core.stop_voice(fixed);
-    assert_eq!(core.sound_sources.len(), 1);
+    assert_eq!(core.sound_sources.len(), 2);
+    core.remove_sound_source(still_id).unwrap();
 
     for _ in 0..64 {
         core.render_block(&mut output).unwrap();
@@ -119,28 +114,28 @@ fn audit_spatial_preflight_rejects_invalid_sounds_without_gpu_resources() {
         (empty, crate::core::error::ErrorCode::InvalidArgument),
         (wrong_rate, crate::core::error::ErrorCode::InvalidArgument),
     ] {
-        for tracked in [true, false] {
-            let error = if tracked {
-                core.play_sound_from_source(sound, source_id, 1.0)
-            } else {
-                core.play_sound(PlaySpatialSoundRequest::new(sound, source.position))
-            }
-            .unwrap_err();
-            assert_eq!(error.code(), code);
-            assert_eq!(
-                core.next_sound_source_id, next_source,
-                "failed play consumed a source ID"
-            );
-            assert_eq!(core.sound_sources.len(), 1);
-            assert!(core.spatial_voices.is_empty());
-            assert!(!core.has_active_voices());
-            assert_eq!(core.gpu.memory().live_allocation_stats().unwrap(), baseline);
-        }
+        let error = core.play_sound(sound, source_id, 1.0).unwrap_err();
+        assert_eq!(error.code(), code);
+        assert_eq!(
+            core.next_sound_source_id, next_source,
+            "failed play consumed a source ID"
+        );
+        assert_eq!(core.sound_sources.len(), 1);
+        assert!(core.spatial_voices.is_empty());
+        assert!(!core.has_active_voices());
+        assert_eq!(core.gpu.memory().live_allocation_stats().unwrap(), baseline);
     }
     let valid = core
         .insert_sound(SoundAsset::from_mono_samples(48_000, vec![0.1; 64]).unwrap())
         .unwrap();
-    let voice = core.play_sound_from_source(valid, source_id, 1.0).unwrap();
+    assert_eq!(
+        core.play_sound(valid, source_id, f32::NAN)
+            .unwrap_err()
+            .code(),
+        crate::core::error::ErrorCode::InvalidArgument
+    );
+    assert!(core.spatial_voices.is_empty());
+    let voice = core.play_sound(valid, source_id, 1.0).unwrap();
     assert!(core.has_active_voices());
     core.stop_voice(voice);
     core.remove_sound_source(source_id).unwrap();
@@ -155,7 +150,8 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
         .insert_sound(SoundAsset::from_mono_samples(48_000, vec![0.1; 1024]).unwrap())
         .unwrap();
     let voice = core
-        .play_sound(PlaySpatialSoundRequest::new(sound, vec3(-2.0, 0.0, 0.0)))
+        .create_sound_source(PointSource::new(vec3(-2.0, 0.0, 0.0)))
+        .and_then(|source| core.play_sound(sound, source, 1.0))
         .unwrap();
     let mut step = 0;
     for realtime in [false, true] {
@@ -207,7 +203,6 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
         }
     }
     core.stop_voice(voice);
-    assert!(core.sound_sources.is_empty());
 }
 
 #[test]
@@ -218,7 +213,8 @@ fn returning_to_cached_pose_completes_refresh_without_replacing_the_voice_filter
         .insert_sound(SoundAsset::from_mono_samples(48_000, vec![0.1; 1024]).unwrap())
         .unwrap();
     let voice = core
-        .play_sound(PlaySpatialSoundRequest::new(sound, Vec3::X))
+        .create_sound_source(PointSource::new(Vec3::X))
+        .and_then(|source| core.play_sound(sound, source, 1.0))
         .unwrap();
     let original_pose = core.listener;
     let original_buffer = core.spatial_voices[&voice].acoustic_ir_buffer.clone();
@@ -384,7 +380,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
         )
         .unwrap();
     let source_id = core.create_sound_source(source).unwrap();
-    let voice = core.play_sound_from_source(asset, source_id, 1.0).unwrap();
+    let voice = core.play_sound(asset, source_id, 1.0).unwrap();
     let original = core.spatial_voices[&voice].acoustic_ir_buffer.clone();
     let mut output = vec![0.0; 2048];
 
@@ -410,7 +406,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     assert!(core.spatial_voices[&voice].refresh_requested_at.is_none());
     assert_same_pressure(&samples(&core, voice), &reference);
 
-    let other = core.play_sound_from_source(asset, source_id, 1.0).unwrap();
+    let other = core.play_sound(asset, source_id, 1.0).unwrap();
     let previous = [
         core.spatial_voices[&voice].acoustic_ir_buffer.clone(),
         core.spatial_voices[&other].acoustic_ir_buffer.clone(),

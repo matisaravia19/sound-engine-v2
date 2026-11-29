@@ -53,7 +53,7 @@ The workspace has three other crates:
 | Term | Meaning here |
 | --- | --- |
 | Sound / `SoundId` | An immutable mono asset in a sound bank. |
-| Source / `SoundSourceId` | A spatial emitter; a tracked source can move while voices follow it. |
+| Source / `SoundSourceId` | A spatial emitter; it can move while the voices playing from it follow it. |
 | Voice / `VoiceId` | One playback instance, with its own cursor, gain, and convolution history. |
 | `GpuIrSnapshot` | A completed time-domain IR with shared GPU storage and query provenance. |
 | `IrSnapshot` | A downloaded CPU copy, suitable for inspection and export. |

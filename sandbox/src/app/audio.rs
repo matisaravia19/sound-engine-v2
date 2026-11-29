@@ -41,7 +41,7 @@ impl AudioSession {
     pub(super) fn play(&mut self, listener: ListenerPose) -> SoundResult<VoiceId> {
         self.engine.set_listener_pose(listener)?;
         self.engine
-            .play_sound_from_source(self.sound, self.source, self.gain)
+            .play_sound(self.sound, self.source, self.gain)
     }
 
     /// Moves the tracked source so every active voice follows the same position.

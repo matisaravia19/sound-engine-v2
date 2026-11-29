@@ -18,4 +18,4 @@ pub mod playback;
 pub mod scene;
 
 pub use acoustics::{ListenerPose, PointSource};
-pub use engine::{PlaySpatialSoundRequest, SoundEngine, SoundSourceId};
+pub use engine::{SoundEngine, SoundSourceId};

@@ -156,7 +156,7 @@ fn run_mode(output_channels: OutputChannels) -> SoundResult<Measurements> {
     let source_id = engine.create_sound_source(PointSource::new(Vec3::ZERO))?;
 
     let play_start = Instant::now();
-    engine.play_sound_from_source(sound_id, source_id, 1.0)?;
+    engine.play_sound(sound_id, source_id, 1.0)?;
     let initial_play_ms = milliseconds(play_start);
     let mut output = vec![0.0; BLOCK_SIZE * output_channels.count()];
     engine.render_block(&mut output)?;

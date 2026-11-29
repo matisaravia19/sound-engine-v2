@@ -3,7 +3,7 @@ use crate::acoustics::PointSource;
 use crate::auralization::SoundAsset;
 use crate::core::config::*;
 use crate::core::error::ErrorCode;
-use crate::engine::{EngineMode, PlaySpatialSoundRequest, SoundEngine};
+use crate::engine::{EngineMode, SoundEngine};
 use crate::playback::TestPlaybackControl;
 use crate::scene::{Material, SceneDescription, SceneUpdate, SceneUpdates};
 use glam::Vec3;
@@ -58,7 +58,7 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
     // independently publish the same count and hide a stale-command snapshot.
     let status = RuntimeStatus::new(0);
     let (command, response) = EngineCommand::request(move |core| {
-        core.play_sound(PlaySpatialSoundRequest::new(short, Vec3::X))
+        core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(short, source, 1.0))
     });
     assert!(!handle_command(command, &mut core, &status));
     let voice = response.recv().unwrap().unwrap();
@@ -74,7 +74,7 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
     let (runtime, control) = start_headless(core);
     assert_eq!(runtime.active_voice_count(), 0);
     let voice = runtime
-        .request(move |core| core.play_sound(PlaySpatialSoundRequest::new(long, Vec3::X)))
+        .request(move |core| core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(long, source, 1.0)))
         .unwrap();
     assert_eq!(runtime.active_voice_count(), 1);
     wait_until(|| control.queued_samples() == 128);
@@ -107,7 +107,7 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
         .is_err()
     );
     let voice = runtime
-        .request(move |core| core.play_sound(PlaySpatialSoundRequest::new(long, Vec3::X)))
+        .request(move |core| core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(long, source, 1.0)))
         .unwrap();
     wait_until(|| !runtime.is_running());
     let error = runtime
@@ -123,7 +123,7 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
 
     // Restart with an existing voice, then drive real queue callbacks until its
     // dry samples and convolution tail finish. Status reads must not block.
-    core.play_sound(PlaySpatialSoundRequest::new(short, Vec3::X))
+    core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(short, source, 1.0))
         .unwrap();
     let (runtime, control) = start_headless(core);
     assert_eq!(runtime.active_voice_count(), 1);
@@ -138,7 +138,7 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
     let (mut core, result) = runtime.stop().unwrap();
     result.unwrap();
     assert_eq!(core.active_voice_count(), 0);
-    core.play_sound(PlaySpatialSoundRequest::new(long, Vec3::X))
+    core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(long, source, 1.0))
         .unwrap();
     let (runtime, control) = start_headless(core);
     wait_until(|| control.queued_samples() == 128);
@@ -219,7 +219,7 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
     assert_eq!(ir.samples.len(), 1024);
     assert!(ir.energy.is_finite());
 
-    let voice = engine.play_sound_from_source(sound, source, 1.0).unwrap();
+    let voice = engine.play_sound(sound, source, 1.0).unwrap();
     assert!(engine.has_active_voices());
     wait_until(|| control.queued_samples() == 128);
     // Shutdown must wake the full queue before waiting for ownership to return.
@@ -237,7 +237,8 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
     // Dropping the public facade must also join a worker blocked on queued audio.
     let control = start_engine_headless(&mut engine);
     engine
-        .play_sound(PlaySpatialSoundRequest::new(sound, Vec3::X))
+        .create_sound_source(PointSource::new(Vec3::X))
+        .and_then(|source| engine.play_sound(sound, source, 1.0))
         .unwrap();
     wait_until(|| control.queued_samples() == 128);
     drop(engine);

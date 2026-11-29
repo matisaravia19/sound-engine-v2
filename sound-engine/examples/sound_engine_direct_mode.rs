@@ -7,7 +7,7 @@ use demo::{box_room_scene, engine_config, sine_tone};
 use glam::{Vec3, vec3};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use sound_engine::core::error::SoundResult;
-use sound_engine::{ListenerPose, PlaySpatialSoundRequest, PointSource, SoundEngine};
+use sound_engine::{ListenerPose, PointSource, SoundEngine};
 use std::fs;
 use std::path::Path;
 
@@ -23,11 +23,8 @@ fn main() -> SoundResult<()> {
     })?;
 
     let sound_id = engine.insert_sound(sine_tone(440.0, 0.75)?)?;
-    let voice_id = engine.play_sound(PlaySpatialSoundRequest {
-        sound_id,
-        source: PointSource::new(vec3(-3.0, 0.5, 2.0)),
-        volume: 800.0,
-    })?;
+    let source_id = engine.create_sound_source(PointSource::new(vec3(-3.0, 0.5, 2.0)))?;
+    let voice_id = engine.play_sound(sound_id, source_id, 800.0)?;
     println!("started direct-mode voice {voice_id}");
 
     let mut rendered = Vec::new();

@@ -7,7 +7,7 @@ mod demo;
 use glam::{Vec3, vec3};
 use sound_engine::core::error::SoundResult;
 use sound_engine::playback::PlaybackConfig;
-use sound_engine::{ListenerPose, PlaySpatialSoundRequest, SoundEngine};
+use sound_engine::{ListenerPose, PointSource, SoundEngine};
 use std::thread;
 use std::time::Duration;
 
@@ -23,9 +23,8 @@ fn main() -> SoundResult<()> {
         (low_tone, vec3(-3.0, 0.5, 2.0)),
         (high_tone, vec3(-2.5, -0.75, -3.0)),
     ] {
-        let mut request = PlaySpatialSoundRequest::new(sound_id, position);
-        request.volume = 600.0;
-        let voice = engine.play_sound(request)?;
+        let source_id = engine.create_sound_source(PointSource::new(position))?;
+        let voice = engine.play_sound(sound_id, source_id, 600.0)?;
         println!("started voice {voice}");
         thread::sleep(Duration::from_millis(450));
     }

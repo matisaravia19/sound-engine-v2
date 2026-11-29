@@ -9,7 +9,7 @@ mod types;
 #[cfg(feature = "playback")]
 mod worker;
 
-pub use types::{PlaySpatialSoundRequest, SoundSourceId};
+pub use types::SoundSourceId;
 
 use crate::acoustics::{IrSnapshot, ListenerPose, PointSource};
 use crate::auralization::{SoundAsset, SoundId, VoiceId};
@@ -127,19 +127,16 @@ impl SoundEngine {
         self.with_core(move |core| core.remove_sound_source(id))
     }
 
-    /// Plays a sound through an acoustic IR generated from the current scene and listener.
-    pub fn play_sound(&mut self, request: PlaySpatialSoundRequest) -> SoundResult<VoiceId> {
-        self.with_core(move |core| core.play_sound(request))
-    }
-
-    /// Plays a sound through an acoustic IR generated from a tracked source.
-    pub fn play_sound_from_source(
+    /// Plays a sound from a source created with `create_sound_source`. The
+    /// voice's IR follows later moves of the source and the listener; `volume`
+    /// is its linear gain.
+    pub fn play_sound(
         &mut self,
         sound_id: SoundId,
         source_id: SoundSourceId,
         volume: f32,
     ) -> SoundResult<VoiceId> {
-        self.with_core(move |core| core.play_sound_from_source(sound_id, source_id, volume))
+        self.with_core(move |core| core.play_sound(sound_id, source_id, volume))
     }
 
     /// Builds or reuses the raw acoustic impulse response for a source/listener pair.
@@ -289,14 +286,6 @@ impl SoundEngine {
             )),
         )
     }
-}
-
-/// Validates a spatial play request before allocating acoustic or voice resources.
-fn validate_play_request(request: PlaySpatialSoundRequest) -> SoundResult<()> {
-    if !request.volume.is_finite() {
-        return Err(SoundError::invalid_argument("sound volume must be finite"));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

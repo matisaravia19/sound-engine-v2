@@ -8,24 +8,19 @@ The public entry point is [SoundEngine](C:/Users/matis/OneDrive/Documentos/Fing/
 
 ## Follow the first play request
 
-The direct-mode example follows the essential sequence: construct configuration, create the engine, load a scene, set the listener, insert a dry sound, start a voice, and repeatedly render blocks.
+The direct-mode example follows the essential sequence: construct configuration, create the engine, load a scene, set the listener, insert a dry sound, create a source, start a voice, and repeatedly render blocks.
 
-A spatial play request has two forms:
-
-| Request | Source lifetime |
-| --- | --- |
-| `play_sound` | The voice retains a fixed `PointSource` from the request. |
-| `play_sound_from_source` | The voice follows a registered `SoundSourceId`. |
+Every voice plays from a source registered with `create_sound_source`. `play_sound(sound_id, source_id, volume)` starts a voice that follows that source; a source that never moves behaves as a fixed one.
 
 The [spatial implementation](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/engine/direct/spatial.rs) checks the request, resolves the source, and verifies that the dry asset is playable before preparing GPU IR resources. It obtains a cached or newly traced time-domain response, prepares its spectrum through the auralizer, starts the voice, and records the spatial metadata.
 
 The auralizer tracks playback cursors and convolution history. The engine separately tracks where each voice gets its source, which raw acoustic IR it last used, and whether a refresh is pending. These registries describe different aspects of the same voice.
 
-A tracked source cannot be removed while a voice still references it. Stopping or naturally completing a voice releases that reference; it does not implicitly remove the source itself.
+A source cannot be removed while a voice still references it. Stopping or naturally completing a voice releases that reference; it does not implicitly remove the source itself.
 
 ## Movement makes voices dirty
 
-Changing the listener marks all spatial voices for refresh. Changing a tracked source marks the voices bound to it. Successful scene changes also invalidate affected acoustic results and request voice refreshes. Repeating an identical listener/source value avoids unnecessary dirtying.
+Changing the listener marks all spatial voices for refresh. Changing a source marks the voices bound to it. Successful scene changes also invalidate affected acoustic results and request voice refreshes. Repeating an identical listener/source value avoids unnecessary dirtying.
 
 A dirty voice keeps playing with its existing filter until refreshed. Refresh resolves the latest source and listener, asks acoustics for a response, and prepares a replacement only if the raw response buffer differs from the one already assigned.
 

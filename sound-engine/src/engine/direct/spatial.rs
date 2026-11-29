@@ -4,23 +4,14 @@ use super::EngineCore;
 use crate::acoustics::{GpuIrSnapshot, ListenerPose, PointSource, validate_source};
 use crate::auralization::{PlaySoundRequest, SoundId, VoiceId};
 use crate::core::error::{SoundError, SoundResult};
-use crate::engine::{PlaySpatialSoundRequest, SoundSourceId, validate_play_request};
+use crate::engine::SoundSourceId;
 use crate::gpu::memory::BufferHandle;
 use std::sync::Arc;
 
-/// A voice owns its fixed source or follows an application-managed source.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum VoiceSource {
-    /// Fixed source retained only for this voice's lifetime.
-    Fixed(PointSource),
-    /// Movable source that must remain registered while this voice exists.
-    Tracked(SoundSourceId),
-}
-
 /// Acoustic state associated with one active spatial voice.
 pub(super) struct SpatialVoice {
-    /// Source used when refreshing the voice IR.
-    source: VoiceSource,
+    /// Source the voice follows; it must stay registered while the voice exists.
+    source: SoundSourceId,
     /// Time-domain acoustic buffer whose filter was most recently assigned to the voice.
     ///
     /// Shared ownership keeps pointer identity stable even if the acoustic LRU
@@ -84,7 +75,7 @@ impl EngineCore {
         if self
             .spatial_voices
             .values()
-            .any(|voice| voice.source == VoiceSource::Tracked(id))
+            .any(|voice| voice.source == id)
         {
             return Err(SoundError::invalid_state(format!(
                 "Sound source {} is still referenced by an active voice",
@@ -97,22 +88,9 @@ impl EngineCore {
         Ok(())
     }
 
-    /// Builds or reuses an acoustic IR and starts a convolved voice.
+    /// Starts a voice that follows `source_id`, checking the source, asset and
+    /// volume before allocating GPU IRs.
     pub(in crate::engine) fn play_sound(
-        &mut self,
-        request: PlaySpatialSoundRequest,
-    ) -> SoundResult<VoiceId> {
-        validate_play_request(request)?;
-        validate_source(request.source)?;
-        self.start_spatial_voice(
-            request.sound_id,
-            VoiceSource::Fixed(request.source),
-            request.volume,
-        )
-    }
-
-    /// Builds or reuses an acoustic IR from a tracked source and starts a voice.
-    pub(in crate::engine) fn play_sound_from_source(
         &mut self,
         sound_id: SoundId,
         source_id: SoundSourceId,
@@ -121,17 +99,7 @@ impl EngineCore {
         if !volume.is_finite() {
             return Err(SoundError::invalid_argument("sound volume must be finite"));
         }
-        self.start_spatial_voice(sound_id, VoiceSource::Tracked(source_id), volume)
-    }
-
-    /// Starts a voice after checking its source and dry asset, before allocating GPU IRs.
-    fn start_spatial_voice(
-        &mut self,
-        sound_id: SoundId,
-        voice_source: VoiceSource,
-        volume: f32,
-    ) -> SoundResult<VoiceId> {
-        let source = self.resolve_source(voice_source)?;
+        let source = self.resolve_source(source_id)?;
         self.auralization.playable_sound(sound_id)?;
         let snapshot = self.gpu_impulse_response_for(source, self.listener)?;
         let acoustic_ir_buffer = snapshot.buffer().clone();
@@ -146,7 +114,7 @@ impl EngineCore {
         self.spatial_voices.insert(
             voice_id,
             SpatialVoice {
-                source: voice_source,
+                source: source_id,
                 acoustic_ir_buffer,
                 refresh_requested_at: None,
             },
@@ -182,14 +150,12 @@ impl EngineCore {
             .build_impulse_response_gpu(self.gpu.as_ref(), source, listener)
     }
 
-    /// Resolves a voice's fixed source or the latest state of its tracked source.
-    fn resolve_source(&self, source: VoiceSource) -> SoundResult<PointSource> {
-        match source {
-            VoiceSource::Fixed(source) => Ok(source),
-            VoiceSource::Tracked(id) => self.sound_sources.get(&id).copied().ok_or_else(|| {
-                SoundError::not_found(format!("Sound source {} does not exist", id))
-            }),
-        }
+    /// Returns the latest state of a registered source.
+    fn resolve_source(&self, id: SoundSourceId) -> SoundResult<PointSource> {
+        self.sound_sources
+            .get(&id)
+            .copied()
+            .ok_or_else(|| SoundError::not_found(format!("Sound source {} does not exist", id)))
     }
 
     /// Marks every tracked spatial voice for refresh before the next rendered block.
@@ -204,7 +170,7 @@ impl EngineCore {
     fn mark_source_voices_dirty(&mut self, source_id: SoundSourceId) {
         let requested_at = std::time::Instant::now();
         for voice in self.spatial_voices.values_mut() {
-            if voice.source == VoiceSource::Tracked(source_id) {
+            if voice.source == source_id {
                 voice.refresh_requested_at = Some(requested_at);
             }
         }
