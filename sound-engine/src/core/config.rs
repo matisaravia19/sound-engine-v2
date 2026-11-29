@@ -110,9 +110,8 @@ impl OutputChannels {
 pub struct AcousticsConfig {
     /// Nonzero number of Monte Carlo paths launched from the listener for each query.
     pub listener_ray_count: u32,
-    /// Maximum surface hits and diffraction-proxy hits per path.
-    /// A proxy consumes one interaction whether passed straight or diffracted.
-    /// Diffraction has no separate event limit.
+    /// Maximum surface reflections per path. Diffraction strip crossings do
+    /// not consume it; the shaders cap them separately at eight per path.
     pub max_bounces: u32,
     /// Finite, positive limit on completed or continued path length in world meters.
     pub maximum_path_length: f32,
