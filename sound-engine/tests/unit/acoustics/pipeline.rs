@@ -14,7 +14,6 @@ fn test_config() -> AcousticPipelineConfig {
         tracing: crate::core::config::AcousticsConfig {
             listener_ray_count: 1,
             max_bounces: 0,
-            maximum_path_length: 343.0,
             minimum_throughput: 0.0,
             sampling_seed: 0,
             air: None,

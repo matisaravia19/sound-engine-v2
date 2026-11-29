@@ -108,10 +108,9 @@ pub(crate) fn run() -> SoundResult<()> {
     let playback_gain = options.volume;
     let config = options.engine_config(sample_rate);
     println!(
-        "Playground model=ScalarGeometry, sample_rate={sample_rate}, rays={}, IR samples={}, max_path={}, playback_gain={playback_gain}, diffraction_radius={diffraction_radius}, bounces={}",
+        "Playground model=ScalarGeometry, sample_rate={sample_rate}, rays={}, IR samples={}, playback_gain={playback_gain}, diffraction_radius={diffraction_radius}, bounces={}",
         config.acoustics.listener_ray_count,
         config.sound.ir_num_samples,
-        config.acoustics.maximum_path_length,
         config.acoustics.max_bounces
     );
     let mut engine = SoundEngine::new(config)?;

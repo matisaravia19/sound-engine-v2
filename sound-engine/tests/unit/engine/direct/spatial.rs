@@ -17,7 +17,6 @@ fn preflight_config() -> EngineConfig {
         acoustics: AcousticsConfig {
             listener_ray_count: 1,
             max_bounces: 0,
-            maximum_path_length: 15.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: None,
@@ -353,7 +352,6 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
             // Two UBD deflections must both connect to the source.
             listener_ray_count: 1_048_576,
             max_bounces: 2,
-            maximum_path_length: 15.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: None,

@@ -366,7 +366,6 @@ fn acoustic_config_with_bounces(max_bounces: u32) -> AcousticPipelineConfig {
         tracing: AcousticsConfig {
             listener_ray_count: 131_072,
             max_bounces,
-            maximum_path_length: 343.0,
             // Thresholds are absolute energies; this keeps the weak shadowed
             // doorway paths that the multi-bounce checks compare.
             minimum_throughput: 2.5e-13,

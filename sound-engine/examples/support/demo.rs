@@ -23,7 +23,6 @@ pub fn engine_config() -> EngineConfig {
         acoustics: AcousticsConfig {
             listener_ray_count: 262_144,
             max_bounces: 8,
-            maximum_path_length: 343.0,
             minimum_throughput: 1.0e-6,
             sampling_seed: 0,
             air: Some(AirConditions::STANDARD),

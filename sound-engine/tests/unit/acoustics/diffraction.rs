@@ -66,7 +66,6 @@ fn pipeline(gpu: &VkBackend) -> SoundResult<AcousticPipeline> {
             tracing: AcousticsConfig {
                 listener_ray_count: 4_194_304,
                 max_bounces: 1,
-                maximum_path_length: 200.0,
                 minimum_throughput: 0.0,
                 sampling_seed: 51,
                 air: None,

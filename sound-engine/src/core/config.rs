@@ -117,8 +117,6 @@ pub struct AcousticsConfig {
     /// Maximum surface reflections per path. Diffraction strip crossings do
     /// not consume it; the shaders cap them separately at eight per path.
     pub max_bounces: u32,
-    /// Finite, positive limit on completed or continued path length in world meters.
-    pub maximum_path_length: f32,
     /// Finite, nonnegative absolute path-throughput threshold below which tracing stops.
     pub minimum_throughput: f32,
     /// Stable seed used to scramble listener directions and continuation samples.
@@ -129,16 +127,11 @@ pub struct AcousticsConfig {
 }
 
 impl AcousticsConfig {
-    /// Checks ray count and finite path termination settings.
+    /// Checks the ray count, throughput threshold and air conditions.
     pub(crate) fn validate(self) -> SoundResult<()> {
         if self.listener_ray_count == 0 {
             return Err(SoundError::invalid_argument(
                 "listener_ray_count must be non-zero",
-            ));
-        }
-        if !self.maximum_path_length.is_finite() || self.maximum_path_length <= 0.0 {
-            return Err(SoundError::invalid_argument(
-                "maximum_path_length must be finite and positive",
             ));
         }
         if !self.minimum_throughput.is_finite() || self.minimum_throughput < 0.0 {

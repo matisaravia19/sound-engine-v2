@@ -23,7 +23,6 @@ fn engine_config(sample_rate: u32) -> EngineConfig {
         acoustics: AcousticsConfig {
             listener_ray_count: 1_000_000,
             max_bounces: 3,
-            maximum_path_length: 343.0,
             minimum_throughput: 1.0e-6,
             sampling_seed: 0,
             air: Some(AirConditions::STANDARD),

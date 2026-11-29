@@ -13,7 +13,7 @@ For our doorway example, core answers questions such as: what does a coordinate 
 | Setting | Controls |
 | --- | --- |
 | `SoundConfig` | Sample rate, generated IR length, and mono/stereo output. |
-| `AcousticsConfig` | Listener ray count, interaction budget, path-length cutoff, throughput cutoff, and seed. |
+| `AcousticsConfig` | Listener ray count, interaction budget, throughput cutoff, seed, and air conditions. Paths are traced up to the length that fills the IR. |
 | `IrCacheConfig` | Permitted spatial/orientation reuse and cache entry/byte limits. |
 | `HeadModelConfig` | Head radius and maximum broadband interaural level difference used by stereo output. |
 | `AuralizationConfig` | Input frames per convolution block. |

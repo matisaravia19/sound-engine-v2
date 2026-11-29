@@ -74,7 +74,7 @@ Important limits to keep in view while writing:
 - Materials and diffraction use broadband scalar responses.
 - The engine does not transmit sound through surfaces.
 - Stereo output uses an analytic delay/level model, without a measured HRTF database.
-- Rays, interaction limits, path-length limits, and the finite IR window restrict the calculation.
+- Rays, interaction limits, and the finite IR window (which also limits path length) restrict the calculation.
 - The implementation uses full-response FFT convolution, rather than partitioning a long IR.
 
 The chapters explain where each limitation enters the code.

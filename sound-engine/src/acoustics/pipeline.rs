@@ -215,7 +215,11 @@ impl AcousticPipeline {
             listener_position: query.listener.position.to_array(),
             speed_of_sound: SPEED_OF_SOUND_METERS_PER_SECOND,
             listener_right: query.listener.right().to_array(),
-            maximum_path_length: self.config.tracing.maximum_path_length,
+            // Paths longer than the IR would arrive after its last sample, so
+            // the IR duration also bounds how far a path is traced.
+            maximum_path_length: SPEED_OF_SOUND_METERS_PER_SECOND
+                * self.config.sound.ir_num_samples as f32
+                / self.config.sound.sample_rate as f32,
             listener_ray_count: self.config.tracing.listener_ray_count,
             max_bounces: self.config.tracing.max_bounces,
             sample_rate: self.config.sound.sample_rate,

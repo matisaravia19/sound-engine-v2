@@ -106,12 +106,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sound: SoundConfig {
                 output_channels: OutputChannels::Mono,
                 sample_rate: 44_100,
-                ir_num_samples: 11_025,
+                // Only the first 40 ms are compared with the measurements.
+                ir_num_samples: 1_764,
             },
             tracing: AcousticsConfig {
                 listener_ray_count: rays,
                 max_bounces: bounces,
-                maximum_path_length: 343.0 * 0.04,
                 minimum_throughput: 0.0,
                 sampling_seed: seed,
                 air: Some(AirConditions::STANDARD),

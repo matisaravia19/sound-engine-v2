@@ -69,7 +69,6 @@ fn measure_gpu() -> SoundResult<()> {
         acoustics: AcousticsConfig {
             listener_ray_count: 1,
             max_bounces: 0,
-            maximum_path_length: 100.0,
             minimum_throughput: 0.0,
             sampling_seed: 0,
             air: Some(AirConditions::STANDARD),

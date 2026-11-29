@@ -88,7 +88,6 @@ fn pipeline_with_air(
             tracing: AcousticsConfig {
                 listener_ray_count: rays,
                 max_bounces: bounces,
-                maximum_path_length: 300.0,
                 minimum_throughput: 0.0,
                 sampling_seed: 17,
                 air,

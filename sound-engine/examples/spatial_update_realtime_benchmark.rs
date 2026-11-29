@@ -239,7 +239,6 @@ fn engine_config(output_channels: OutputChannels) -> EngineConfig {
         acoustics: AcousticsConfig {
             listener_ray_count: 65_536,
             max_bounces: 0,
-            maximum_path_length: 343.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: Some(AirConditions::STANDARD),

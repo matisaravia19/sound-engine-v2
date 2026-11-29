@@ -30,7 +30,6 @@ fn invalid_configuration_is_rejected_before_initializing_vulkan() {
         acoustics: AcousticsConfig {
             listener_ray_count: 1,
             max_bounces: 0,
-            maximum_path_length: 100.0,
             minimum_throughput: 0.0,
             sampling_seed: 0,
             air: None,
@@ -42,11 +41,10 @@ fn invalid_configuration_is_rejected_before_initializing_vulkan() {
         },
     };
     valid.validate().unwrap();
-    let invalidate: [fn(&mut EngineConfig); 12] = [
+    let invalidate: [fn(&mut EngineConfig); 11] = [
         |config| config.sound.sample_rate = 0,
         |config| config.sound.ir_num_samples = 0,
         |config| config.acoustics.listener_ray_count = 0,
-        |config| config.acoustics.maximum_path_length = f32::NAN,
         |config| config.acoustics.minimum_throughput = -1.0,
         |config| config.cache.reuse_distance_meters = -1.0,
         |config| config.cache.listener_orientation_dot_threshold = 1.1,

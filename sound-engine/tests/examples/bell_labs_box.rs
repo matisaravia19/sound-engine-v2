@@ -20,7 +20,6 @@ fn diffraction_requires_visible_ray_traced_geometry() {
         tracing: AcousticsConfig {
             listener_ray_count: 262_144,
             max_bounces: 1,
-            maximum_path_length: 14.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: None,
@@ -92,7 +91,6 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
         tracing: AcousticsConfig {
             listener_ray_count: 1_048_576,
             max_bounces: 2,
-            maximum_path_length: 50.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: None,

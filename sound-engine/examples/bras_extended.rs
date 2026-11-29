@@ -72,7 +72,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             tracing: AcousticsConfig {
                 listener_ray_count: rays,
                 max_bounces: bounces,
-                maximum_path_length: 343.0 * duration,
                 minimum_throughput: 0.0,
                 sampling_seed: seed,
                 air: Some(AirConditions::STANDARD),

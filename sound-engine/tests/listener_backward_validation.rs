@@ -86,7 +86,6 @@ fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
             });
             let mut settings = config(65_536, 1);
             settings.sound.ir_num_samples = 2_048;
-            settings.tracing.maximum_path_length = 10.0;
             settings.tracing.sampling_seed = seed;
             let query = AcousticQuery {
                 query_id: 3,
@@ -195,7 +194,6 @@ fn config(listener_ray_count: u32, max_bounces: u32) -> AcousticPipelineConfig {
         tracing: AcousticsConfig {
             listener_ray_count,
             max_bounces,
-            maximum_path_length: 343.0,
             minimum_throughput: 1.0e-6,
             sampling_seed: 7,
             air: None,
@@ -368,7 +366,6 @@ mod reflection_tests {
         let gpu = VkBackend::new()?;
         let mut settings = config(64, 0);
         settings.sound.ir_num_samples = 2_048;
-        settings.tracing.maximum_path_length = 10.0;
         let query = AcousticQuery {
             query_id: 0,
             source: PointSource::new(Vec3::ZERO),
@@ -394,7 +391,6 @@ mod reflection_tests {
         let mut scene = reflection_scene();
         let mut settings = config(65_536, 2);
         settings.sound.ir_num_samples = 2_048;
-        settings.tracing.maximum_path_length = 10.0;
         let query = AcousticQuery {
             query_id: 0,
             source: PointSource::new(vec3(1.0, 1.0, 0.0)),

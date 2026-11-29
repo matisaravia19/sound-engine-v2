@@ -369,7 +369,6 @@ fn acoustic_config(
         tracing: AcousticsConfig {
             listener_ray_count,
             max_bounces,
-            maximum_path_length: MAXIMUM_PATH_LENGTH as f32,
             minimum_throughput: 0.0,
             sampling_seed,
             air: None,
