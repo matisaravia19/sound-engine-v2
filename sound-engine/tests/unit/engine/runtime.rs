@@ -207,10 +207,13 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
         .update_sound_source(source, PointSource::new(Vec3::Y))
         .unwrap();
     engine
-        .update_listener_pose(ListenerPose::new(Vec3::Z, Vec3::Z, Vec3::Y))
+        .set_listener_pose(ListenerPose::new(Vec3::Z, Vec3::Z, Vec3::Y))
         .unwrap();
     assert!(listener_mailbox.lock().unwrap().is_some());
-    engine.set_listener_pose(ListenerPose::default()).unwrap();
+    // The next request runs after the worker has applied the pending pose.
+    engine
+        .update_sound_source(source, PointSource::new(Vec3::Y))
+        .unwrap();
     assert!(listener_mailbox.lock().unwrap().is_none());
     let ir = engine
         .build_impulse_response(PointSource::new(Vec3::Y), ListenerPose::default())

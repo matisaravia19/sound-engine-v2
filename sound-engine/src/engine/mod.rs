@@ -75,7 +75,10 @@ impl SoundEngine {
         self.with_core(move |core| core.apply_scene_updates(updates))
     }
 
-    /// Sets the listener pose used by subsequent spatial play requests.
+    /// Sets the listener pose. Direct mode applies it immediately. During
+    /// playback it goes to a capacity-one mailbox without waiting: the worker
+    /// applies the latest pose before its next request or audio block, and
+    /// voices then refresh one at a time, crossfading into their new IR.
     pub fn set_listener_pose(&mut self, listener: ListenerPose) -> SoundResult<()> {
         match self.mode_mut()? {
             EngineMode::Direct(core) => core.set_listener_pose(listener),
@@ -93,19 +96,6 @@ impl SoundEngine {
     /// Inserts an already decoded mono sound asset into the engine sound bank.
     pub fn insert_sound(&mut self, asset: SoundAsset) -> SoundResult<SoundId> {
         self.with_core(move |core| core.insert_sound(asset))
-    }
-
-    /// Submits the latest listener pose without waiting for background rendering.
-    /// During playback, poses are coalesced in a capacity-one mailbox and applied
-    /// before an audio block. Dirty voices refresh one at a time and crossfade
-    /// into their new IR. Direct mode applies immediately. Use
-    /// `set_listener_pose` when subsequent synchronous requests must observe it.
-    pub fn update_listener_pose(&mut self, listener: ListenerPose) -> SoundResult<()> {
-        match self.mode_mut()? {
-            EngineMode::Direct(core) => core.set_listener_pose(listener),
-            #[cfg(feature = "playback")]
-            EngineMode::Runtime(runtime) => runtime.update_listener_pose(listener),
-        }
     }
 
     /// Creates a tracked movable source for future spatial playback.

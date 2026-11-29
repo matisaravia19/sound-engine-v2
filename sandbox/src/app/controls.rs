@@ -236,7 +236,7 @@ pub(super) fn sync_red_sphere_listener(
 
     match audio
         .engine
-        .update_listener_pose(state.red_sphere_listener_pose())
+        .set_listener_pose(state.red_sphere_listener_pose())
     {
         Ok(()) => {
             state.ui.status = format!(
@@ -265,7 +265,7 @@ pub(super) fn sync_camera_listener_if_changed(
         return;
     };
 
-    match audio.engine.update_listener_pose(pose) {
+    match audio.engine.set_listener_pose(pose) {
         Ok(()) => {
             state.listener.camera_synced(pose, Instant::now());
             if announce {

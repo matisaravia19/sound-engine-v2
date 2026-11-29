@@ -160,17 +160,10 @@ impl EngineRuntime {
         })
     }
 
-    /// Clears older coalesced poses and waits for this pose to reach the worker.
-    pub(super) fn set_listener_pose(&self, listener: ListenerPose) -> SoundResult<()> {
-        self.pending_listener
-            .lock()
-            .map_err(|_| SoundError::poisoned_lock("listener mailbox"))?
-            .take();
-        self.request(move |core| core.set_listener_pose(listener))
-    }
-
     /// Replaces an unapplied listener pose without waiting for the audio worker.
-    pub(super) fn update_listener_pose(&self, listener: ListenerPose) -> SoundResult<()> {
+    /// The worker applies it before its next command or block, so later
+    /// requests from this handle still observe it.
+    pub(super) fn set_listener_pose(&self, listener: ListenerPose) -> SoundResult<()> {
         self.check_error()?;
         if self
             .worker
@@ -300,6 +293,7 @@ fn runtime_loop(
                     return player.finish();
                 }
                 Some(command) => {
+                    apply_pending_listener(core, pending_listener)?;
                     if handle_command(command, core, status) {
                         return player.stop();
                     }
@@ -314,6 +308,7 @@ fn runtime_loop(
         loop {
             match receiver.try_recv() {
                 Ok(command) => {
+                    apply_pending_listener(core, pending_listener)?;
                     if handle_command(command, core, status) {
                         return player.stop();
                     }
@@ -326,13 +321,7 @@ fn runtime_loop(
         if core.has_active_voices() {
             player.set_expects_audio(true);
             let started = std::time::Instant::now();
-            let pose = pending_listener
-                .lock()
-                .map_err(|_| SoundError::poisoned_lock("listener mailbox"))?
-                .take();
-            if let Some(pose) = pose {
-                core.set_listener_pose(pose)?;
-            }
+            apply_pending_listener(core, pending_listener)?;
             output_block.fill(0.0);
             let spatial_deferred = !render_debt.is_zero();
             let rendered = core.render_realtime_block(&mut output_block, !spatial_deferred);
@@ -374,6 +363,22 @@ fn receive_while_running<T>(receiver: &Receiver<T>, running: impl Fn() -> bool) 
         }
     }
     None
+}
+
+/// Applies the latest coalesced listener pose, if any. Called before every
+/// command and block so a pose set before a request is visible to it.
+fn apply_pending_listener(
+    core: &mut EngineCore,
+    pending_listener: &Mutex<Option<ListenerPose>>,
+) -> SoundResult<()> {
+    let pose = pending_listener
+        .lock()
+        .map_err(|_| SoundError::poisoned_lock("listener mailbox"))?
+        .take();
+    match pose {
+        Some(pose) => core.set_listener_pose(pose),
+        None => Ok(()),
+    }
 }
 
 /// Applies one runtime command and returns `true` when the worker should stop.

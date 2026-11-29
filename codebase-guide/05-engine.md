@@ -40,10 +40,7 @@ With the `playback` feature, `start_sound_player` moves the core to a background
 
 There is still one core owner. The application and worker do not render the same mutable engine concurrently. Calling the facade's direct `render_block` while runtime mode is active returns an error.
 
-There are two listener update semantics:
-
-- `set_listener_pose` waits for an acknowledged update and clears an older pending coalesced pose.
-- `update_listener_pose` replaces a capacity-one mailbox without waiting for the worker's next block.
+`set_listener_pose` replaces a capacity-one mailbox without waiting. The worker applies the latest pose before its next command or audio block, so a request made after the pose (such as `play_sound`) already uses it.
 
 The mailbox suits frequent camera movement: rendering every obsolete camera pose would waste acoustic work. Submission to that mailbox is not proof that a new IR is already audible.
 
