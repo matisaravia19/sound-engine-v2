@@ -3,18 +3,21 @@
 // -----------------------------------------------------------------------------
 //
 // A surface reflects R = 1 - absorption of the incident energy: a fraction s
-// (the scattering coefficient) diffusely (Lambert) and 1 - s specularly.
+// (the scattering coefficient) diffusely (Lambert) and 1 - s specularly. Both
+// are given per octave band.
 //
 // Paths continue by sampling this response. Their connections to the source
 // evaluate it explicitly: the Lambert part directly, and the specular part
 // through its Fresnel zone (connectSpecularToSource), since an exact mirror
 // direction is never hit by a sampled ray.
 
-// Reflects a path at a surface. Every band keeps the reflected energy fraction;
-// the path then continues diffusely with probability equal to the scattering
-// coefficient and specularly otherwise. Choosing in proportion to the energy
-// fractions leaves the sampled path with no extra weight. `normal` faces the
-// incident path, so both continuations leave on the incident side.
+// Reflects a path at a surface. Every band keeps its reflected energy
+// fraction; the path then continues diffusely or specularly. One direction
+// serves all bands, so the choice is made with the energy-weighted mean
+// scattering p, and each band is reweighted by s / p (diffuse) or
+// (1 - s) / (1 - p) (specular) to keep its expected energy. When s is equal
+// in every band the weights are one. `normal` faces the incident path, so
+// both continuations leave on the incident side.
 bool reflectAtSurface(
     SceneMaterial material,
     vec3 incoming_direction,
@@ -25,13 +28,27 @@ bool reflectAtSurface(
     out vec3 outgoing_direction,
     out bool diffuse
 ) {
-    float reflection = clamp(material.reflection, 0.0, 1.0);
-    if (reflection <= 0.0) {
+    energy_low *= clamp(material.reflection_low, 0.0, 1.0);
+    energy_high *= clamp(material.reflection_high, 0.0, 1.0);
+    float total = dot(energy_low, vec4(1.0)) + dot(energy_high, vec4(1.0));
+    if (!(total > 0.0)) {
         return false;
     }
-    energy_low *= reflection;
-    energy_high *= reflection;
-    diffuse = randomFloat(random_state) < material.scattering;
+    vec4 scattering_low = clamp(material.scattering_low, 0.0, 1.0);
+    vec4 scattering_high = clamp(material.scattering_high, 0.0, 1.0);
+    float diffuse_probability = clamp(
+        (dot(energy_low, scattering_low) + dot(energy_high, scattering_high)) / total,
+        0.0,
+        1.0
+    );
+    diffuse = randomFloat(random_state) < diffuse_probability;
+    if (diffuse) {
+        energy_low *= scattering_low / diffuse_probability;
+        energy_high *= scattering_high / diffuse_probability;
+    } else {
+        energy_low *= (1.0 - scattering_low) / (1.0 - diffuse_probability);
+        energy_high *= (1.0 - scattering_high) / (1.0 - diffuse_probability);
+    }
     outgoing_direction = diffuse
         ? cosineHemisphereDirection(normal, random_state)
         : reflect(incoming_direction, normal);

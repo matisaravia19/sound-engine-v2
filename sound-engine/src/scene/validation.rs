@@ -1,6 +1,6 @@
 //! Validation of authored records before scene storage or incremental replacement.
 
-use super::types::{DiffractionEdge, Material, MeshAsset};
+use super::types::{BandValues, DiffractionEdge, Material, MeshAsset};
 use crate::core::error::{SoundError, SoundResult};
 
 /// Checks complete triangle data and valid indices before storing a mesh.
@@ -13,11 +13,12 @@ pub(super) fn validate_mesh(mesh: &MeshAsset) -> SoundResult<()> {
 
 /// Checks finite acoustic coefficients in the authored unit interval.
 pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
-    for (name, value) in [
-        ("absorption", material.absorption),
-        ("scattering", material.scattering),
-        ("roughness", material.roughness),
-    ] {
+    let bands = |name, values: BandValues| values.map(|value| (name, value));
+    for (name, value) in bands("absorption", material.absorption)
+        .into_iter()
+        .chain(bands("scattering", material.scattering))
+        .chain([("roughness", material.roughness)])
+    {
         if !value.is_finite() || !(0.0..=1.0).contains(&value) {
             return Err(SoundError::invalid_argument(format!(
                 "Material {} {name} must be finite and in [0, 1]",

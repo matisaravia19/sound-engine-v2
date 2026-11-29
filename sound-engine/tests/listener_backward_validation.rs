@@ -80,8 +80,8 @@ fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
             // packed material array stride rather than only its first record.
             scene.materials.push(Material {
                 id: 0,
-                absorption: 1.0,
-                scattering: 0.0,
+                absorption: [1.0; 8],
+                scattering: [0.0; 8],
                 roughness: 0.0,
             });
             let mut settings = config(65_536, 1);
@@ -140,7 +140,12 @@ fn validate_diffraction_convergence_and_radius(gpu: &VkBackend) -> SoundResult<(
     )?;
 
     let low = trace(gpu, diffraction_scene(Some(1.0)), config(65_536, 1), query)?;
-    let high = trace(gpu, diffraction_scene(Some(1.0)), config(1_048_576, 1), query)?;
+    let high = trace(
+        gpu,
+        diffraction_scene(Some(1.0)),
+        config(1_048_576, 1),
+        query,
+    )?;
     require(
         channel_energy(&high) > 0.0,
         "an authored edge must carry sound into the shadow",
@@ -154,7 +159,12 @@ fn validate_diffraction_convergence_and_radius(gpu: &VkBackend) -> SoundResult<(
 
     // Rays passing farther from the edge deflect less, so widening a strip
     // that already spans a few wavelengths changes little.
-    let wide = trace(gpu, diffraction_scene(Some(2.0)), config(1_048_576, 1), query)?;
+    let wide = trace(
+        gpu,
+        diffraction_scene(Some(2.0)),
+        config(1_048_576, 1),
+        query,
+    )?;
     require_relative_close(
         channel_energy(&high),
         channel_energy(&wide),
@@ -266,8 +276,8 @@ fn wall_scene(vertices: Vec<Vec3>, absorption: f32, roughness: f32) -> SceneDesc
         }],
         materials: vec![Material {
             id: 1,
-            absorption,
-            scattering: 0.0,
+            absorption: [absorption; 8],
+            scattering: [0.0; 8],
             roughness,
         }],
         objects: vec![SceneObject {
@@ -286,7 +296,10 @@ fn channel_sum(ir: &IrSnapshot) -> f32 {
 }
 
 fn channel_energy(ir: &IrSnapshot) -> f32 {
-    ir.samples.iter().map(|sample| sample.left * sample.left).sum()
+    ir.samples
+        .iter()
+        .map(|sample| sample.left * sample.left)
+        .sum()
 }
 
 fn signed_channel_sum(ir: &IrSnapshot) -> f32 {
@@ -403,7 +416,10 @@ mod reflection_tests {
             .zip(&with_proxy.samples)
             .map(|(a, b)| (a.left - b.left).abs() + (a.right - b.right).abs())
             .sum();
-        println!("flat proxy difference {difference}, reference {}", channel_sum(&reference));
+        println!(
+            "flat proxy difference {difference}, reference {}",
+            channel_sum(&reference)
+        );
         require(
             difference <= 1.0e-5 * channel_sum(&reference),
             "a flat proxy must leave the IR unchanged",

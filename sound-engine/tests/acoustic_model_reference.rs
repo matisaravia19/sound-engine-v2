@@ -29,7 +29,10 @@ fn sample_ubd_deflection(k: f64, uniform_sample: f64) -> f64 {
 
 fn integrate(steps: usize, low: f64, high: f64, f: impl Fn(f64) -> f64) -> f64 {
     let step = (high - low) / steps as f64;
-    (0..steps).map(|i| f(low + (i as f64 + 0.5) * step)).sum::<f64>() * step
+    (0..steps)
+        .map(|i| f(low + (i as f64 + 0.5) * step))
+        .sum::<f64>()
+        * step
 }
 
 fn analytic_binaural_estimate(
@@ -79,7 +82,10 @@ fn ubd_sampler_inverts_the_density() {
             // The sampler maps u to eps; the density's CDF must map eps back to u.
             let cdf = integrate(100_000, -PI, eps, |x| ubd_density(k, x));
             let sampled = sample_ubd_deflection(k, cdf);
-            assert!((sampled - eps).abs() < 1.0e-3, "k={k}, eps={eps}: {sampled}");
+            assert!(
+                (sampled - eps).abs() < 1.0e-3,
+                "k={k}, eps={eps}: {sampled}"
+            );
         }
     }
 }
@@ -101,10 +107,15 @@ fn band_mixture_weights_keep_every_band_energy() {
 /// Error function as the shaders approximate it; mirrors `erfApprox`.
 fn erf_approx(x: f64) -> f64 {
     let t = 1.0 / (1.0 + 0.3275911 * x.abs());
-    let poly = t * (0.254829592
-        + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    let poly = t
+        * (0.254829592
+            + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
     let value = 1.0 - poly * (-x * x).exp();
-    if x < 0.0 { -value } else { value }
+    if x < 0.0 {
+        -value
+    } else {
+        value
+    }
 }
 
 /// Cone window density in z; mirrors `coneDensity`.
@@ -122,7 +133,10 @@ fn diffraction_cone_window_is_normalized_on_the_valid_axial_range() {
     for center in [-0.95, -0.3, 0.0, 0.6, 0.99] {
         for width in [1.0e-3, 0.05, 0.5, 2.0, 10.0] {
             let total = integrate(400_000, -1.0, 1.0, |z| cone_density(z, center, width));
-            assert!((total - 1.0).abs() < 1.0e-5, "center {center} width {width}: {total}");
+            assert!(
+                (total - 1.0).abs() < 1.0e-5,
+                "center {center} width {width}: {total}"
+            );
         }
     }
 }
@@ -139,7 +153,11 @@ fn specular_weight(origin: [f64; 3], source: [f64; 3], hit: [f64; 3], wavelength
     let unfolded = sub(image, origin);
     let total = norm(unfolded);
     let fraction = origin[2] / (origin[2] + source[2]);
-    let mirror = [origin[0] + unfolded[0] * fraction, origin[1] + unfolded[1] * fraction, 0.0];
+    let mirror = [
+        origin[0] + unfolded[0] * fraction,
+        origin[1] + unfolded[1] * fraction,
+        0.0,
+    ];
     let cos_mirror = (origin[2] + source[2]) / total;
     let offset = sub(hit, mirror);
     let axis_length = unfolded[0].hypot(unfolded[1]);
@@ -148,8 +166,8 @@ fn specular_weight(origin: [f64; 3], source: [f64; 3], hit: [f64; 3], wavelength
     } else {
         0.0
     };
-    let offset_squared =
-        (offset[0] * offset[0] + offset[1] * offset[1] - along * along) + along * along * cos_mirror * cos_mirror;
+    let offset_squared = (offset[0] * offset[0] + offset[1] * offset[1] - along * along)
+        + along * along * cos_mirror * cos_mirror;
     let zone = wavelength * (total * fraction) * (total * (1.0 - fraction)) / total;
     let window = cos_mirror * (-PI * offset_squared / zone).exp() / zone;
     window * spreading * spreading / cos_in / (total * total)
@@ -167,7 +185,8 @@ fn fresnel_window_returns_the_image_energy_over_an_infinite_plane() {
         ([0.0, 0.0, 0.3], [12.0, -2.0, 0.4]),
     ] {
         let image: [f64; 3] = [source[0], source[1], -source[2]];
-        let total = ((image[0] - origin[0]).powi(2) + (image[1] - origin[1]).powi(2)
+        let total = ((image[0] - origin[0]).powi(2)
+            + (image[1] - origin[1]).powi(2)
             + (image[2] - origin[2]).powi(2))
         .sqrt();
         for wavelength in [0.04, 0.343, 5.5] {
@@ -176,7 +195,10 @@ fn fresnel_window_returns_the_image_energy_over_an_infinite_plane() {
             let mut energy = 0.0;
             // Polar grid about the mirror point, finer near it.
             let fraction = origin[2] / (origin[2] + source[2]);
-            let center = [origin[0] + (image[0] - origin[0]) * fraction, origin[1] + (image[1] - origin[1]) * fraction];
+            let center = [
+                origin[0] + (image[0] - origin[0]) * fraction,
+                origin[1] + (image[1] - origin[1]) * fraction,
+            ];
             let radii: Vec<f64> = (0..=steps)
                 .map(|step| 1.0e-4 * (extent / 1.0e-4_f64).powf(step as f64 / steps as f64))
                 .collect();
@@ -185,15 +207,28 @@ fn fresnel_window_returns_the_image_energy_over_an_infinite_plane() {
                 let radius = 0.5 * (ring[0] + ring[1]);
                 for sector in 0..angles {
                     let angle = (sector as f64 + 0.5) / angles as f64 * 2.0 * PI;
-                    let hit = [center[0] + radius * angle.cos(), center[1] + radius * angle.sin(), 0.0];
-                    let distance_squared = (hit[0] - origin[0]).powi(2) + (hit[1] - origin[1]).powi(2) + origin[2].powi(2);
+                    let hit = [
+                        center[0] + radius * angle.cos(),
+                        center[1] + radius * angle.sin(),
+                        0.0,
+                    ];
+                    let distance_squared = (hit[0] - origin[0]).powi(2)
+                        + (hit[1] - origin[1]).powi(2)
+                        + origin[2].powi(2);
                     let solid_angle = origin[2] / distance_squared.sqrt() / distance_squared
-                        * radius * (ring[1] - ring[0]) * 2.0 * PI / angles as f64;
+                        * radius
+                        * (ring[1] - ring[0])
+                        * 2.0
+                        * PI
+                        / angles as f64;
                     energy += solid_angle * specular_weight(origin, source, hit, wavelength);
                 }
             }
             let ratio = energy * total * total;
-            assert!((ratio - 1.0).abs() < 2.0e-3, "{origin:?} {source:?} lambda {wavelength}: {ratio}");
+            assert!(
+                (ratio - 1.0).abs() < 2.0e-3,
+                "{origin:?} {source:?} lambda {wavelength}: {ratio}"
+            );
         }
     }
 }

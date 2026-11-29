@@ -32,8 +32,8 @@ fn half_plane(radius: f32, with_screen: bool) -> SceneDescription {
         }],
         materials: vec![Material {
             id: 1,
-            absorption: 1.0,
-            scattering: 0.0,
+            absorption: [1.0; 8],
+            scattering: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {
@@ -148,7 +148,11 @@ fn screen_shadow_is_continuous_deepens_and_favours_low_frequencies() -> SoundRes
 
     // Far in the lit zone the line of sight misses the strip, so the direct
     // path is exact and deflected rays add little.
-    assert!(levels[0][BAND_1_KHZ].abs() < 0.5, "far lit: {:?}", levels[0]);
+    assert!(
+        levels[0][BAND_1_KHZ].abs() < 0.5,
+        "far lit: {:?}",
+        levels[0]
+    );
     // Crossing the shadow boundary changes the level smoothly.
     let step = levels[1][BAND_1_KHZ] - levels[2][BAND_1_KHZ];
     assert!(step.abs() < 3.0, "boundary step {step} dB");
@@ -161,6 +165,3 @@ fn screen_shadow_is_continuous_deepens_and_favours_low_frequencies() -> SoundRes
     assert!(deep[BAND_125_HZ] > deep[BAND_1_KHZ] && deep[BAND_1_KHZ] > deep[BAND_4_KHZ]);
     Ok(())
 }
-
-
-

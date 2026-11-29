@@ -16,7 +16,23 @@ fn scene_reader_preserves_large_identifiers_and_groups_triangles() {
     assert_eq!(scene.meshes[1].id, 16_777_217);
     assert_eq!(scene.meshes[1].vertices.len(), 6);
     assert_eq!(scene.objects[1].material_id, 16_777_217);
-    assert_eq!(scene.materials[0].absorption, 0.25);
+    assert_eq!(scene.materials[0].absorption, [0.25; 8]);
+}
+
+#[test]
+fn scene_reader_accepts_per_band_materials() {
+    let scene = parse_scene(&format!(
+        "material 1 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0 0 0 0 0.1 0.2 0.3 0.4\ntri 1 {TRIANGLE}\n"
+    ))
+    .unwrap();
+    assert_eq!(
+        scene.materials[0].absorption,
+        [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+    );
+    assert_eq!(
+        scene.materials[0].scattering,
+        [0.0, 0.0, 0.0, 0.0, 0.1, 0.2, 0.3, 0.4]
+    );
 }
 
 #[test]

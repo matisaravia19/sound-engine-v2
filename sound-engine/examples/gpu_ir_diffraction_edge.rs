@@ -394,8 +394,8 @@ fn diffraction_scene_with_edges(
         }],
         materials: vec![Material {
             id: 1,
-            absorption,
-            scattering: 0.0,
+            absorption: [absorption; 8],
+            scattering: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {
@@ -463,8 +463,8 @@ fn doorway_scene() -> SceneDescription {
         }],
         materials: vec![Material {
             id: 1,
-            absorption: 0.18,
-            scattering: 0.12,
+            absorption: [0.18; 8],
+            scattering: [0.12; 8],
             roughness: 0.15,
         }],
         objects: vec![SceneObject {

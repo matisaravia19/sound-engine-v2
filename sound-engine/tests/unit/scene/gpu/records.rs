@@ -3,24 +3,28 @@ use std::mem::{align_of, size_of};
 
 #[test]
 fn uploaded_material_keeps_clamped_energy_fractions() {
-    for (absorption, scattering) in [(0.0_f32, 0.0_f32), (0.2, 0.4), (1.0, 1.0), (-0.5, 1.5)] {
-        let material = Material {
-            id: 1,
-            absorption,
-            scattering,
-            roughness: 0.2,
-        };
-        let gpu = GpuMaterial::from(&material);
-        assert!((gpu.reflection - (1.0 - absorption.clamp(0.0, 1.0))).abs() < 1e-6);
-        assert!((gpu.scattering - scattering.clamp(0.0, 1.0)).abs() < 1e-6);
+    let absorption = [0.0, 0.2, 1.0, -0.5, 0.05, 0.1, 0.3, 0.6];
+    let scattering = [0.0, 0.4, 1.0, 1.5, -0.1, 0.2, 0.5, 0.9];
+    let material = Material {
+        id: 1,
+        absorption,
+        scattering,
+        roughness: 0.2,
+    };
+    let gpu = GpuMaterial::from(&material);
+    for band in 0..BAND_COUNT {
+        let reflection = 1.0 - absorption[band].clamp(0.0, 1.0);
+        assert!((gpu.reflection[band] - reflection).abs() < 1e-6);
+        assert!((gpu.scattering[band] - scattering[band].clamp(0.0, 1.0)).abs() < 1e-6);
     }
 }
 
 #[test]
 fn material_gpu_record_matches_std430_layout() {
-    assert_eq!(size_of::<GpuMaterial>(), 8);
+    // Read as four vec4 by SceneMaterial: reflection bands 0-3, 4-7, then scattering.
+    assert_eq!(size_of::<GpuMaterial>(), 64);
     assert_eq!(align_of::<GpuMaterial>(), 4);
-    assert_eq!(std::mem::offset_of!(GpuMaterial, scattering), 4);
+    assert_eq!(std::mem::offset_of!(GpuMaterial, scattering), 32);
 }
 
 #[test]

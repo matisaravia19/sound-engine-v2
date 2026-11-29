@@ -98,8 +98,8 @@ pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, absorption: f32) -> SceneDescript
         }],
         materials: vec![Material {
             id: 1,
-            absorption,
-            scattering: 0.0,
+            absorption: [absorption; 8],
+            scattering: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {

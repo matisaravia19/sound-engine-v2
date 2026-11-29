@@ -40,7 +40,13 @@ fn scalar_diffraction_tracks_shadow_scale_and_reversal() -> SoundResult<()> {
                 ir_dir: None,
             };
             let result = trace_case(&gpu, &options, &case)?;
-            assert!(result.ir.samples.iter().all(|sample| sample.left.is_finite()));
+            assert!(
+                result
+                    .ir
+                    .samples
+                    .iter()
+                    .all(|sample| sample.left.is_finite())
+            );
             for (index, frequency) in frequencies.into_iter().enumerate() {
                 let measured = transfer_from_samples(&result.ir.samples, frequency).magnitude();
                 let expected = exact_transfer(&case.exact_paths, frequency).magnitude();
@@ -49,10 +55,21 @@ fn scalar_diffraction_tracks_shadow_scale_and_reversal() -> SoundResult<()> {
                 magnitudes[index] += measured / seeds.len() as f64;
             }
         }
-        println!("{} error vs BTM at 500/1000/2000 Hz: {errors:.2?} dB", case.name);
-        let bound = if case.name == "diffraction_shallow_shadow" { 4.0 } else { 15.0 };
+        println!(
+            "{} error vs BTM at 500/1000/2000 Hz: {errors:.2?} dB",
+            case.name
+        );
+        let bound = if case.name == "diffraction_shallow_shadow" {
+            4.0
+        } else {
+            15.0
+        };
         for error in errors {
-            assert!(error.abs() < bound, "{} differs from BTM by {error} dB", case.name);
+            assert!(
+                error.abs() < bound,
+                "{} differs from BTM by {error} dB",
+                case.name
+            );
         }
         levels.insert(case.name, magnitudes);
     }

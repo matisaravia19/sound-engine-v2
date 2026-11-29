@@ -28,16 +28,28 @@ pub struct MeshAsset {
     pub opaque: bool,
 }
 
+/// Number of octave bands in [`BandValues`].
+pub const BAND_COUNT: usize = 8;
+
+/// Octave band centres in hertz of [`BandValues`]: the bands the acoustic
+/// pipeline traces and synthesizes.
+pub const BAND_CENTERS_HZ: [f32; BAND_COUNT] =
+    [62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0];
+
+/// One coefficient per octave band of [`BAND_CENTERS_HZ`].
+pub type BandValues = [f32; BAND_COUNT];
+
 /// Acoustic material parameters referenced by scene objects.
 #[derive(Debug, Clone)]
 pub struct Material {
     /// Application-provided material identifier.
     pub id: MaterialId,
-    /// Broadband absorbed energy fraction in `[0, 1]`; the remainder is reflected.
-    pub absorption: f32,
-    /// Fraction in `[0, 1]` of the reflected energy scattered diffusely
-    /// (Lambert); the remainder reflects specularly.
-    pub scattering: f32,
+    /// Absorbed energy fraction in `[0, 1]` per octave band; the remainder is
+    /// reflected.
+    pub absorption: BandValues,
+    /// Fraction in `[0, 1]` per octave band of the reflected energy scattered
+    /// diffusely (Lambert); the remainder reflects specularly.
+    pub scattering: BandValues,
     /// Retained for scene compatibility; the energy transport does not use it,
     /// since reflections are either ideal mirrors or Lambert scattering.
     pub roughness: f32,

@@ -33,8 +33,16 @@ fn equal_band_energies_become_a_single_impulse() {
     deposit(&mut energy, 100, ENERGY_COHERENT, &all_bands(), 0.25);
     let ir = synthesize(&energy, 256, RATE);
     for (index, sample) in ir.iter().enumerate() {
-        let expected = if index == 100 { 0.5 } else { 0.0 };
-        assert!((sample.left - expected).abs() < 1.0e-5, "sample {index}: {}", sample.left);
+        let expected = if index == 100 {
+            0.5
+        } else {
+            0.0
+        };
+        assert!(
+            (sample.left - expected).abs() < 1.0e-5,
+            "sample {index}: {}",
+            sample.left
+        );
         assert_eq!(sample.right, 0.0);
     }
 }
@@ -77,7 +85,10 @@ fn diffuse_energy_keeps_its_total_energy() {
     let total: f32 = ir.iter().map(|sample| sample.left * sample.left).sum();
     assert!((total - 2.048).abs() < 1.0e-3, "total energy {total}");
     let positive = ir.iter().filter(|sample| sample.left > 0.0).count();
-    assert!((900..1_150).contains(&positive), "{positive} positive samples");
+    assert!(
+        (900..1_150).contains(&positive),
+        "{positive} positive samples"
+    );
 }
 
 #[test]
@@ -103,5 +114,8 @@ fn single_band_energy_stays_in_its_band() {
 #[test]
 fn empty_histogram_is_silent() {
     let ir = synthesize(&histogram(64), 64, RATE);
-    assert!(ir.iter().all(|sample| sample.left == 0.0 && sample.right == 0.0));
+    assert!(
+        ir.iter()
+            .all(|sample| sample.left == 0.0 && sample.right == 0.0)
+    );
 }

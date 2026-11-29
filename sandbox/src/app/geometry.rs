@@ -200,8 +200,8 @@ pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
         }],
         materials: vec![Material {
             id: 1,
-            absorption: 0.18,
-            scattering: 0.12,
+            absorption: [0.18; 8],
+            scattering: [0.12; 8],
             roughness: 0.15,
         }],
         objects: vec![SceneObject {

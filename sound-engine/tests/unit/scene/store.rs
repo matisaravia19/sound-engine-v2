@@ -127,8 +127,8 @@ fn apply_updates_can_add_reassign_and_remove_materials_in_order() {
             updates: vec![
                 SceneUpdate::AddMaterial(Material {
                     id: 2,
-                    absorption: 0.4,
-                    scattering: 0.2,
+                    absorption: [0.4; 8],
+                    scattering: [0.2; 8],
                     roughness: 0.2,
                 }),
                 SceneUpdate::SetMaterial {
@@ -173,8 +173,8 @@ fn populated_store() -> SceneStore {
             meshes: vec![mesh(1), mesh(2)],
             materials: vec![Material {
                 id: 1,
-                absorption: 0.2,
-                scattering: 0.1,
+                absorption: [0.2; 8],
+                scattering: [0.1; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1), object(20, 2)],
@@ -227,8 +227,8 @@ fn load_accepts_valid_diffraction_edges() {
             meshes: vec![mesh(1)],
             materials: vec![Material {
                 id: 1,
-                absorption: 0.2,
-                scattering: 0.1,
+                absorption: [0.2; 8],
+                scattering: [0.1; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1)],
@@ -250,8 +250,8 @@ fn load_rejects_invalid_diffraction_edges() {
             meshes: vec![mesh(1)],
             materials: vec![Material {
                 id: 1,
-                absorption: 0.2,
-                scattering: 0.1,
+                absorption: [0.2; 8],
+                scattering: [0.1; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1)],
@@ -274,8 +274,8 @@ fn load_rejects_diffraction_angles_outside_exterior_range() {
                 meshes: vec![mesh(1)],
                 materials: vec![Material {
                     id: 1,
-                    absorption: 0.2,
-                    scattering: 0.1,
+                    absorption: [0.2; 8],
+                    scattering: [0.1; 8],
                     roughness: 0.1,
                 }],
                 objects: vec![object(10, 1)],
@@ -328,13 +328,14 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
         for field in 0..3 {
             let mut material = Material {
                 id: 1,
-                absorption: 0.2,
-                scattering: 0.1,
+                absorption: [0.2; 8],
+                scattering: [0.1; 8],
                 roughness: 0.1,
             };
             match field {
-                0 => material.absorption = value,
-                1 => material.scattering = value,
+                // One invalid band is enough to reject the material.
+                0 => material.absorption[3] = value,
+                1 => material.scattering[6] = value,
                 _ => material.roughness = value,
             }
             let mut store = populated_store();

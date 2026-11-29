@@ -1,8 +1,9 @@
 """Prepare BRAS v3 measured positions and declared scalar-model scene fixtures.
 
 Geometry uses source drawings or the original SketchUp mesh, never measured IRs.
-Materials use the arithmetic mean of the published 125--1600 Hz coefficients,
-matching the scalar runtime's single broadband coefficient without band tracing.
+Materials give one absorption and one scattering coefficient per traced octave
+band (62.5 Hz to 8 kHz): the arithmetic mean of the published third-octave
+coefficients inside each octave.
 """
 
 import csv
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "output/bras-extended-20260909"
 DATA = OUT / "data"
 FIX = OUT / "fixtures"
+# Octave centres traced by the engine (BAND_CENTERS_HZ in the scene module).
+OCTAVES = [62.5, 125, 250, 500, 1000, 2000, 4000, 8000]
 
 
 class Fixture:
@@ -27,15 +30,26 @@ class Fixture:
     def material(self, name):
         if name not in self.materials:
             data = np.loadtxt(OUT / "materials" / f"{name}.csv", delimiter=",")
-            mask = (data[0] >= 125) & (data[0] <= 1600)
-            alpha, scatter = np.clip(data[1:3, mask].mean(axis=1), 0, 1)
+            # The three nominal third-octave centres inside each octave.
+            bands = np.array(
+                [
+                    np.clip(
+                        data[1:3, (data[0] >= f / 2**0.5) & (data[0] < f * 2**0.5)].mean(axis=1),
+                        0,
+                        1,
+                    )
+                    for f in OCTAVES
+                ]
+            )
+            alpha, scatter = bands[:, 0], bands[:, 1]
             mid = len(self.materials) + 1
             self.materials[name] = {
                 "id": mid,
-                "absorption": float(alpha),
-                "scattering": float(scatter),
+                "absorption": alpha.tolist(),
+                "scattering": scatter.tolist(),
             }
-            self.lines.append(f"material {mid} {alpha:.9g} {scatter:.9g}")
+            values = " ".join(f"{v:.9g}" for v in [*alpha, *scatter])
+            self.lines.append(f"material {mid} {values}")
         return self.materials[name]["id"]
 
     def tri(self, points, material):
@@ -94,7 +108,7 @@ def geometry(scene, variant):
                 "mat_RockFonSonarG_45deg",
             )
             notes.append(
-                "SOFA heights retained; geometry translated -20 mm to the absorber top reference. Absorber 4.206 x 4.208 m footprint; single 45-degree material curve averaged across bands for every position."
+                "SOFA heights retained; geometry translated -20 mm to the absorber top reference. Absorber 4.206 x 4.208 m footprint; single 45-degree material curve for every position."
             )
         else:
             f.floor(-0.24)

@@ -24,8 +24,8 @@ fn main() -> SoundResult<()> {
         }],
         materials: vec![Material {
             id: 1,
-            absorption: 0.2,
-            scattering: 0.0,
+            absorption: [0.2; 8],
+            scattering: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {
@@ -129,8 +129,8 @@ fn measure_gpu() -> SoundResult<()> {
 fn measure_scene_sync(gpu: &VkBackend) -> SoundResult<()> {
     let material = Material {
         id: 1,
-        absorption: 0.2,
-        scattering: 0.0,
+        absorption: [0.2; 8],
+        scattering: [0.0; 8],
         roughness: 0.0,
     };
     let edge = DiffractionEdge {
@@ -171,11 +171,11 @@ fn measure_scene_sync(gpu: &VkBackend) -> SoundResult<()> {
     scene.sync_gpu_if_needed(gpu)?;
     measure("scene_material_update_64_objects_16_edges", 16, || {
         let mut replacement = material.clone();
-        replacement.absorption = if scene.version().is_multiple_of(2) {
+        replacement.absorption = [if scene.version().is_multiple_of(2) {
             0.1
         } else {
             0.8
-        };
+        }; 8];
         scene.apply_updates(SceneUpdates {
             updates: vec![SceneUpdate::ReplaceMaterial(replacement)],
         })?;

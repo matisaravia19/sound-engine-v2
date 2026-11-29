@@ -1,7 +1,7 @@
 //! Hardware regressions for specular reflections connected through their
 //! Fresnel zones.
 
-use super::synthesis::{BAND_COUNT, ENERGY_COHERENT, energy_index};
+use super::synthesis::{BAND_COUNT, ENERGY_COHERENT, ENERGY_DIFFUSE, energy_index};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
@@ -14,21 +14,38 @@ const IR_SAMPLES: u32 = 16_384;
 
 /// One rigid, smooth square in the plane z = 0, `half_size` meters to each side.
 fn plate(half_size: f32) -> SceneDescription {
-    let a = vec3(-half_size, -half_size, 0.0);
-    let b = vec3(half_size, -half_size, 0.0);
-    let c = vec3(half_size, half_size, 0.0);
-    let d = vec3(-half_size, half_size, 0.0);
+    plates(half_size, &[0.0], [0.0; 8], [0.0; 8])
+}
+
+/// Squares `half_size` meters to each side in the planes z = `heights`, all
+/// of one material.
+fn plates(
+    half_size: f32,
+    heights: &[f32],
+    absorption: [f32; 8],
+    scattering: [f32; 8],
+) -> SceneDescription {
+    let vertices = heights
+        .iter()
+        .flat_map(|&z| {
+            let a = vec3(-half_size, -half_size, z);
+            let b = vec3(half_size, -half_size, z);
+            let c = vec3(half_size, half_size, z);
+            let d = vec3(-half_size, half_size, z);
+            [a, b, c, a, c, d]
+        })
+        .collect();
     SceneDescription {
         meshes: vec![MeshAsset {
             id: 1,
-            vertices: vec![a, b, c, a, c, d],
+            vertices,
             indices: Vec::new(),
             opaque: true,
         }],
         materials: vec![Material {
             id: 1,
-            absorption: 0.0,
-            scattering: 0.0,
+            absorption,
+            scattering,
             roughness: 0.0,
         }],
         objects: vec![SceneObject {
@@ -43,6 +60,14 @@ fn plate(half_size: f32) -> SceneDescription {
 }
 
 fn pipeline(gpu: &VkBackend, rays: u32) -> SoundResult<AcousticPipeline> {
+    pipeline_with_bounces(gpu, rays, 1)
+}
+
+fn pipeline_with_bounces(
+    gpu: &VkBackend,
+    rays: u32,
+    bounces: u32,
+) -> SoundResult<AcousticPipeline> {
     AcousticPipeline::new(
         gpu,
         AcousticPipelineConfig {
@@ -53,7 +78,7 @@ fn pipeline(gpu: &VkBackend, rays: u32) -> SoundResult<AcousticPipeline> {
             },
             tracing: AcousticsConfig {
                 listener_ray_count: rays,
-                max_bounces: 1,
+                max_bounces: bounces,
                 maximum_path_length: 300.0,
                 minimum_throughput: 0.0,
                 sampling_seed: 17,
@@ -109,9 +134,83 @@ fn a_large_mirror_reflects_the_image_source_energy_in_every_band() -> SoundResul
         let swapped = reflected_ratio(&gpu, &pipeline, plate(150.0), listener, source)?;
         println!("forward={forward:?}\nswapped={swapped:?}");
         for band in 0..BAND_COUNT {
-            assert!((forward[band] - 1.0).abs() < 0.03, "band {band}: {forward:?}");
-            assert!((swapped[band] - 1.0).abs() < 0.03, "band {band}: {swapped:?}");
+            assert!(
+                (forward[band] - 1.0).abs() < 0.03,
+                "band {band}: {forward:?}"
+            );
+            assert!(
+                (swapped[band] - 1.0).abs() < 0.03,
+                "band {band}: {swapped:?}"
+            );
         }
+    }
+    Ok(())
+}
+
+/// Total traced energy per band, coherent and diffuse, minus the direct path.
+fn indirect_energy(
+    gpu: &VkBackend,
+    pipeline: &AcousticPipeline,
+    scene: SceneDescription,
+    source: Vec3,
+    listener: Vec3,
+) -> SoundResult<[f64; BAND_COUNT]> {
+    let mut manager = SceneManager::new();
+    manager.load(scene)?;
+    let query = AcousticQuery {
+        query_id: 0,
+        source: PointSource::new(source),
+        listener: ListenerPose::new(listener, Vec3::X, Vec3::Z),
+    }
+    .canonicalized()?;
+    let energy = pipeline.trace_band_energy(gpu, &mut manager, &query)?;
+    let direct = 1.0 / f64::from(source.distance_squared(listener));
+    let mut bands = [0.0; BAND_COUNT];
+    for (band, total) in bands.iter_mut().enumerate() {
+        *total = (0..IR_SAMPLES as usize)
+            .flat_map(|sample| [ENERGY_COHERENT, ENERGY_DIFFUSE].map(|kind| (sample, kind)))
+            .map(|(sample, kind)| f64::from(energy[energy_index(sample, 0, kind, band)]))
+            .sum::<f64>()
+            - direct;
+    }
+    Ok(bands)
+}
+
+#[test]
+#[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
+fn per_band_materials_match_uniform_materials_band_by_band() -> SoundResult<()> {
+    // Paths choose one continuation for all bands and reweight each band, so
+    // a band of a mixed material must carry what a uniform material with that
+    // band's coefficients carries, over several bounces between two plates.
+    let gpu = VkBackend::new()?;
+    let pipeline = pipeline_with_bounces(&gpu, 1_048_576, 4)?;
+    let (source, listener) = (vec3(-1.0, 0.5, 1.5), vec3(2.0, -0.5, 2.2));
+    let heights = [0.0, 4.0];
+    let absorption = [0.0, 0.1, 0.3, 0.1, 0.0, 0.3, 0.1, 0.0];
+    let scattering = [0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1.0, 1.0];
+    let mixed = indirect_energy(
+        &gpu,
+        &pipeline,
+        plates(150.0, &heights, absorption, scattering),
+        source,
+        listener,
+    )?;
+    for band in 0..BAND_COUNT {
+        let uniform = indirect_energy(
+            &gpu,
+            &pipeline,
+            plates(
+                150.0,
+                &heights,
+                [absorption[band]; 8],
+                [scattering[band]; 8],
+            ),
+            source,
+            listener,
+        )?;
+        let ratio = mixed[band] / uniform[band];
+        println!("band {band}: mixed / uniform = {ratio:.4}");
+        assert!((ratio - 1.0).abs() < 0.03, "band {band}: {ratio}");
     }
     Ok(())
 }

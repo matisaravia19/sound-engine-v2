@@ -208,13 +208,20 @@ time_relative_l1,time_relative_l2,measured_pressure_sum,exact_pressure_sum,measu
             let paths: String = case
                 .exact_paths
                 .iter()
-                .map(|path| format!("{},{}
-", path.length_meters, path.pressure_reflection))
+                .map(|path| {
+                    format!(
+                        "{},{}
+",
+                        path.length_meters, path.pressure_reflection
+                    )
+                })
                 .collect();
             std::fs::write(
                 dir.join(format!("{}-paths.csv", case.name)),
-                format!("length_meters,pressure_reflection
-{paths}"),
+                format!(
+                    "length_meters,pressure_reflection
+{paths}"
+                ),
             )?;
         }
         for seed_offset in 0..options.seed_repeats {
@@ -230,7 +237,10 @@ time_relative_l1,time_relative_l2,measured_pressure_sum,exact_pressure_sum,measu
                     .flat_map(|sample| sample.left.to_le_bytes())
                     .collect();
                 std::fs::write(
-                    dir.join(format!("{}-seed{}-measured.f32", case.name, run_options.seed)),
+                    dir.join(format!(
+                        "{}-seed{}-measured.f32",
+                        case.name, run_options.seed
+                    )),
                     bytes,
                 )?;
             }

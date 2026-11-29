@@ -15,8 +15,8 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     };
     let material = Material {
         id: 1,
-        absorption: 0.2,
-        scattering: 0.0,
+        absorption: [0.2; 8],
+        scattering: [0.0; 8],
         roughness: 0.0,
     };
     let object = SceneObject {
@@ -50,7 +50,7 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(gpu.rt().resource_counts(), (2, 1));
 
     let mut absorbing = material.clone();
-    absorbing.absorption = 0.75;
+    absorbing.absorption = [0.75; 8];
     let resources = update(
         &gpu,
         &mut scene,
@@ -62,7 +62,7 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(resources.diffraction_edge_buffer().buffer, edge_buffer);
     assert_eq!(
         read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].reflection,
-        0.25
+        [0.25; 8]
     );
 
     // Inserting/removing a lower material ID shifts sorted GPU indices even

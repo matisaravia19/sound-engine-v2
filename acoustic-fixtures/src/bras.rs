@@ -139,8 +139,8 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool) -> SceneDescription {
     // Rigid boundary is explicit pending use of the supplied MDF material data.
     scene.materials.push(Material {
         id: 2,
-        absorption: 0.0,
-        scattering: 0.0,
+        absorption: [0.0; 8],
+        scattering: [0.0; 8],
         roughness: 0.0,
     });
     scene.objects.push(SceneObject {

@@ -106,8 +106,8 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
         }],
         materials: vec![Material {
             id: 1,
-            absorption: 1.0,
-            scattering: 0.0,
+            absorption: [1.0; 8],
+            scattering: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {
@@ -166,8 +166,8 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
         .apply_updates(SceneUpdates {
             updates: vec![SceneUpdate::ReplaceMaterial(Material {
                 id: 1,
-                absorption: 0.0,
-                scattering: 0.0,
+                absorption: [0.0; 8],
+                scattering: [0.0; 8],
                 roughness: 0.0,
             })],
         })

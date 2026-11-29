@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use sound_engine::scene::{
-    DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager, SceneObject,
+    BAND_COUNT, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager, SceneObject,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -83,8 +83,23 @@ fn parse_scene_row(
     vertices: &mut BTreeMap<u32, Vec<Vec3>>,
 ) -> Result<(), String> {
     match fields {
+        // Broadband rows give one absorption and one scattering value; per-band
+        // rows give eight of each, from 62.5 Hz to 8 kHz.
         ["material", id, absorption, scattering] => {
             let [absorption, scattering] = numbers(&[absorption, scattering])?;
+            scene.materials.push(Material {
+                id: material_id(id)?,
+                absorption: [absorption; BAND_COUNT],
+                scattering: [scattering; BAND_COUNT],
+                roughness: 0.0,
+            });
+        }
+        ["material", id, values @ ..] if values.len() == 2 * BAND_COUNT => {
+            let values = numbers::<{ 2 * BAND_COUNT }>(values)?;
+            let mut absorption = [0.0; BAND_COUNT];
+            let mut scattering = [0.0; BAND_COUNT];
+            absorption.copy_from_slice(&values[..BAND_COUNT]);
+            scattering.copy_from_slice(&values[BAND_COUNT..]);
             scene.materials.push(Material {
                 id: material_id(id)?,
                 absorption,

@@ -15,12 +15,12 @@
 
 use super::IrSample;
 
-/// Octave band centres in hertz carried by every path. Must match
-/// `BAND_CENTER_HZ` in the acoustic shaders.
-pub(crate) const BAND_CENTER_HZ: [f32; 8] = [62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0];
+/// Octave band centres in hertz carried by every path, shared with per-band
+/// materials. Must match `BAND_CENTER_HZ` in the acoustic shaders.
+pub(crate) const BAND_CENTER_HZ: [f32; BAND_COUNT] = crate::scene::BAND_CENTERS_HZ;
 
 /// Number of frequency bands carried by every path.
-pub(crate) const BAND_COUNT: usize = BAND_CENTER_HZ.len();
+pub(crate) const BAND_COUNT: usize = crate::scene::BAND_COUNT;
 
 /// Energy kind of paths whose delay is exact; synthesized as positive impulses.
 pub(crate) const ENERGY_COHERENT: usize = 0;
@@ -183,7 +183,11 @@ fn noise_sign(sample: usize, channel: usize) -> f32 {
     value ^= value >> 15;
     value = value.wrapping_mul(0x846c_a68b);
     value ^= value >> 16;
-    if value & 1 == 0 { 1.0 } else { -1.0 }
+    if value & 1 == 0 {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 #[cfg(test)]

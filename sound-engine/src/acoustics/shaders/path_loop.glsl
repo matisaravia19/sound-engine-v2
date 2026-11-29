@@ -85,17 +85,23 @@ void connectSurfaceToSource(
     vec3 normal,
     float normalization
 ) {
-    float reflection = clamp(material.reflection, 0.0, 1.0);
-    float scattering = clamp(material.scattering, 0.0, 1.0);
+    vec4 reflection_low = clamp(material.reflection_low, 0.0, 1.0);
+    vec4 reflection_high = clamp(material.reflection_high, 0.0, 1.0);
+    vec4 scattering_low = clamp(material.scattering_low, 0.0, 1.0);
+    vec4 scattering_high = clamp(material.scattering_high, 0.0, 1.0);
+    // Per-band reflected energy of each part.
+    vec4 specular_low = reflection_low * (1.0 - scattering_low);
+    vec4 specular_high = reflection_high * (1.0 - scattering_high);
+    vec4 diffuse_low = reflection_low * scattering_low;
+    vec4 diffuse_high = reflection_high * scattering_high;
     vec3 to_source = pc.source_position - path.vertex;
     float source_distance = length(to_source);
-    if (reflection <= 0.0 || source_distance <= RAY_EPSILON
-        || dot(to_source, normal) <= 0.0) {
+    if (source_distance <= RAY_EPSILON || dot(to_source, normal) <= 0.0) {
         return;
     }
     vec3 origin = path.vertex + normal * RAY_EPSILON;
 
-    if (scattering < 1.0) {
+    if (any(greaterThan(max(specular_low, specular_high), vec4(0.0)))) {
         vec4 weight_low;
         vec4 weight_high;
         float mirror_length;
@@ -108,29 +114,27 @@ void connectSurfaceToSource(
             weight_high,
             mirror_length
         );
-        float specular = reflection * (1.0 - scattering);
         connectToSource(
             path,
             origin,
             normalization,
             path.spreading_start + mirror_length,
             path.diffuse ? ENERGY_DIFFUSE : ENERGY_COHERENT,
-            weight_low * specular,
-            weight_high * specular
+            weight_low * specular_low,
+            weight_high * specular_high
         );
     }
-    if (scattering > 0.0) {
+    if (any(greaterThan(max(diffuse_low, diffuse_high), vec4(0.0)))) {
         float cos_out = dot(to_source, normal) / source_distance;
-        float lambert = reflection * scattering * cos_out / PI
-            / (source_distance * source_distance);
+        float lambert = cos_out / PI / (source_distance * source_distance);
         connectToSource(
             path,
             origin,
             normalization,
             path.distance + source_distance,
             ENERGY_DIFFUSE,
-            vec4(lambert),
-            vec4(lambert)
+            diffuse_low * lambert,
+            diffuse_high * lambert
         );
     }
 }

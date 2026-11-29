@@ -49,12 +49,15 @@ uint energyIndex(uint sample_index, uint channel, uint kind, uint band) {
     return ((sample_index * 2u + channel) * 2u + kind) * BAND_COUNT + band;
 }
 
-// Broadband energy coefficients; see GpuMaterial for their construction.
+// Per-band energy coefficients, bands 0-3 then 4-7; see GpuMaterial for
+// their construction.
 struct SceneMaterial {
     // Reflected energy fraction, 1 - absorption.
-    float reflection;
+    vec4 reflection_low;
+    vec4 reflection_high;
     // Fraction of the reflected energy scattered diffusely (Lambert).
-    float scattering;
+    vec4 scattering_low;
+    vec4 scattering_high;
 };
 
 layout(std430, set = 0, binding = 3) readonly buffer SceneMaterialBuffer {

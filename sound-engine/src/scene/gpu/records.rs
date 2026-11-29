@@ -1,25 +1,26 @@
 //! Host records for the scene shader interface, with CPU-only material and edge conversion.
 
 use crate::gpu::rt::RtAabbSpec;
-use crate::scene::{DiffractionEdge, Material};
+use crate::scene::{BAND_COUNT, DiffractionEdge, Material};
 use glam::{Mat4, Vec3};
 
-/// Broadband energy coefficients matching `SceneMaterial` in the acoustic shaders.
+/// Per-band energy coefficients matching `SceneMaterial` in the acoustic
+/// shaders, where each array is read as two vec4 (bands 0-3 and 4-7).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub(super) struct GpuMaterial {
-    /// Reflected energy fraction, `1 - absorption`.
-    pub(super) reflection: f32,
-    /// Fraction of reflected energy scattered diffusely.
-    pub(super) scattering: f32,
+    /// Reflected energy fraction per band, `1 - absorption`.
+    pub(super) reflection: [f32; BAND_COUNT],
+    /// Fraction of reflected energy scattered diffusely, per band.
+    pub(super) scattering: [f32; BAND_COUNT],
 }
 
 impl From<&Material> for GpuMaterial {
     /// Clamps the authored energy fractions to `[0, 1]`.
     fn from(material: &Material) -> Self {
         Self {
-            reflection: 1.0 - material.absorption.clamp(0.0, 1.0),
-            scattering: material.scattering.clamp(0.0, 1.0),
+            reflection: material.absorption.map(|value| 1.0 - value.clamp(0.0, 1.0)),
+            scattering: material.scattering.map(|value| value.clamp(0.0, 1.0)),
         }
     }
 }
