@@ -113,7 +113,7 @@ impl SoundEngine {
         self.with_core(move |core| core.create_sound_source(source))
     }
 
-    /// Updates the position and amplitude of an existing tracked source.
+    /// Moves an existing tracked source.
     pub fn update_sound_source(
         &mut self,
         id: SoundSourceId,

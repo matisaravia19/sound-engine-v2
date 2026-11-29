@@ -8,7 +8,7 @@ The guide follows the implementation at commit `1959058f5`, reviewed on 7 Octobe
 
 Imagine a short dry recording playing beside a doorway. The listener stands in the neighboring room and then moves toward the opening.
 
-The scene describes the walls and doorway. A point source gives the sound's position and reference pressure amplitude. A listener pose gives the receiver's position and orientation. The acoustic calculation produces an **impulse response**, or IR: a sampled description of arrivals, delays, and signed amplitudes for that configuration.
+The scene describes the walls and doorway. A point source gives the sound's position; its loudness is the voice's volume. A listener pose gives the receiver's position and orientation. The acoustic calculation produces an **impulse response**, or IR: a sampled description of arrivals, delays, and signed amplitudes for that configuration.
 
 A **voice** combines the dry recording with a prepared version of that IR. Convolution turns the dry signal into the signal heard through the scene. The output becomes interleaved audio blocks, which can be written to a file or queued for an audio device.
 

@@ -9,7 +9,7 @@ const float RAY_EPSILON = 0.001;
 const float DIRECTION_EPSILON = 0.00001;
 // Gaussian Fresnel windows are cut beyond exp(-40) of their peak. The dropped
 // tail is negligible, and contributions never reach float underflow, where
-// scaling the source would change which ones round to zero.
+// rounding rather than geometry would decide which ones vanish.
 const float WINDOW_TAIL_EXPONENT = 40.0;
 const uint OUTPUT_CHANNELS_MONO = 0;
 const uint OUTPUT_CHANNELS_STEREO = 1;
@@ -73,7 +73,6 @@ layout(location = 1) rayPayloadEXT VisibilityPayload visibility_payload;
 // occupy twelve bytes here, so relying on implicit layout would be error-prone.
 layout(push_constant) uniform PushConstants {
     layout(offset = 0) vec3 source_position;
-    layout(offset = 12) float source_amplitude;
     layout(offset = 16) vec3 listener_position;
     layout(offset = 28) float speed_of_sound;
     layout(offset = 32) vec3 listener_right;

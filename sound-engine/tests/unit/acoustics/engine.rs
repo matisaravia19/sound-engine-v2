@@ -62,27 +62,6 @@ fn cached_queries_preserve_the_traced_basis_and_distinguish_silence() {
             .unwrap();
         assert!(std::sync::Arc::ptr_eq(first.buffer(), reused.buffer()));
     }
-
-    let listener = ListenerPose::default();
-    let mut source = source;
-    source.amplitude = f32::EPSILON * 0.5;
-    let quiet = engine
-        .build_impulse_response_gpu(&gpu, source, listener)
-        .unwrap();
-    assert!(quiet.download(&gpu).unwrap().energy > 0.0);
-    source.amplitude = 0.0;
-    let silent = engine
-        .build_impulse_response_gpu(&gpu, source, listener)
-        .unwrap();
-    assert!(!std::sync::Arc::ptr_eq(quiet.buffer(), silent.buffer()));
-    assert!(
-        silent
-            .download(&gpu)
-            .unwrap()
-            .samples
-            .iter()
-            .all(|sample| sample.left == 0.0 && sample.right == 0.0)
-    );
 }
 
 fn direct_engine(gpu: &VkBackend, cache: IrCacheConfig) -> AcousticsEngine {

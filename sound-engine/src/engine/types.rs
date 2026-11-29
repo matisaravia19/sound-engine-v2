@@ -29,7 +29,7 @@ pub struct PlaySpatialSoundRequest {
 }
 
 impl PlaySpatialSoundRequest {
-    /// Creates a play request with unit source amplitude and unit volume.
+    /// Creates a play request with unit volume.
     pub fn new(sound_id: SoundId, source_position: Vec3) -> Self {
         Self {
             sound_id,

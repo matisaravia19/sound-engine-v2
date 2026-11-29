@@ -105,7 +105,7 @@ Stereo IRs use two floats per sample. The head model has no measured HRTF, pinna
 
 ## What reuse means
 
-[IrCache](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/cache.rs) is a small linear-search LRU. A hit requires the same scene version, query ID, and source amplitude; source/listener displacement and both orientation axes must fall within configured tolerances.
+[IrCache](C:/Users/matis/OneDrive/Documentos/Fing/Tesis/codigo-v2/sound-engine/src/acoustics/cache.rs) is a small linear-search LRU. A hit requires the same scene version and query ID; source/listener displacement and both orientation axes must fall within configured tolerances.
 
 A hit returns the previously traced snapshot with its original provenance. It does not retrace at the requested position or interpolate between several responses. Entry and GPU-byte limits bound cache ownership; eviction does not destroy a buffer still retained by a voice.
 

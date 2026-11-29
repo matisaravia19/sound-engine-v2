@@ -101,9 +101,7 @@ impl IrCache {
     }
 
     fn reuse_score(&self, cached: AcousticQuery, requested: AcousticQuery) -> Option<f32> {
-        if cached.query_id != requested.query_id
-            || cached.source.amplitude != requested.source.amplitude
-        {
+        if cached.query_id != requested.query_id {
             return None;
         }
         let source_distance = cached

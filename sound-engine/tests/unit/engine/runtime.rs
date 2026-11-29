@@ -194,10 +194,7 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
     let source = engine
         .create_sound_source(PointSource::new(Vec3::X))
         .unwrap();
-    let invalid = PointSource {
-        position: Vec3::Y,
-        amplitude: f32::NAN,
-    };
+    let invalid = PointSource::new(Vec3::new(0.0, f32::NAN, 0.0));
     assert_eq!(
         engine
             .update_sound_source(source, invalid)

@@ -68,10 +68,7 @@ impl PlaygroundState {
     }
 
     fn point_source(&self) -> PointSource {
-        PointSource {
-            position: to_glam(self.scene.source_position()),
-            amplitude: 1.0,
-        }
+        PointSource::new(to_glam(self.scene.source_position()))
     }
 }
 

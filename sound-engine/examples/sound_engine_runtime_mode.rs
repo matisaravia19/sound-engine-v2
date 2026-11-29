@@ -24,8 +24,7 @@ fn main() -> SoundResult<()> {
         (high_tone, vec3(-2.5, -0.75, -3.0)),
     ] {
         let mut request = PlaySpatialSoundRequest::new(sound_id, position);
-        request.source.amplitude = 1_000.0;
-        request.volume = 0.6;
+        request.volume = 600.0;
         let voice = engine.play_sound(request)?;
         println!("started voice {voice}");
         thread::sleep(Duration::from_millis(450));

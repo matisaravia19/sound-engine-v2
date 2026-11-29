@@ -38,7 +38,8 @@ pub struct AcousticPipeline {
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 struct ListenerTracePushConstants {
     source_position: [f32; 3],
-    source_amplitude: f32,
+    /// Keeps `listener_position` at the shader's 16-byte offset.
+    _pad_source: f32,
     listener_position: [f32; 3],
     speed_of_sound: f32,
     listener_right: [f32; 3],
@@ -192,7 +193,7 @@ impl AcousticPipeline {
         validated_query: &ValidatedAcousticQuery,
     ) -> SoundResult<Vec<f32>> {
         let query = validated_query.as_query();
-        let ray_count = if self.config.tracing.max_bounces == 0 || query.source.amplitude == 0.0 {
+        let ray_count = if self.config.tracing.max_bounces == 0 {
             1
         } else {
             self.config.tracing.listener_ray_count
@@ -210,7 +211,7 @@ impl AcousticPipeline {
 
         let constants = ListenerTracePushConstants {
             source_position: query.source.position.to_array(),
-            source_amplitude: query.source.amplitude,
+            _pad_source: 0.0,
             listener_position: query.listener.position.to_array(),
             speed_of_sound: SPEED_OF_SOUND_METERS_PER_SECOND,
             listener_right: query.listener.right().to_array(),

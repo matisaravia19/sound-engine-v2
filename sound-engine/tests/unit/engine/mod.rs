@@ -4,12 +4,11 @@ use crate::core::error::ErrorCode;
 use glam::Vec3;
 
 #[test]
-fn play_request_defaults_to_unit_amplitude_and_volume() {
+fn play_request_defaults_to_unit_volume() {
     let request = PlaySpatialSoundRequest::new(SoundId(7), Vec3::new(1.0, 2.0, 3.0));
 
     assert_eq!(request.sound_id, SoundId(7));
     assert_eq!(request.source.position, Vec3::new(1.0, 2.0, 3.0));
-    assert_eq!(request.source.amplitude, 1.0);
     assert_eq!(request.volume, 1.0);
 }
 

@@ -346,10 +346,7 @@ fn trace_scene_with_bounces(
         &mut scene,
         AcousticQuery {
             query_id,
-            source: PointSource {
-                position: source_position,
-                amplitude: 2_000.0,
-            },
+            source: PointSource::new(source_position),
             listener: ListenerPose::new(listener_position, -Vec3::Z, Vec3::Y),
         },
     )
@@ -370,7 +367,9 @@ fn acoustic_config_with_bounces(max_bounces: u32) -> AcousticPipelineConfig {
             listener_ray_count: 131_072,
             max_bounces,
             maximum_path_length: 343.0,
-            minimum_throughput: 1.0e-6,
+            // Thresholds are absolute energies; this keeps the weak shadowed
+            // doorway paths that the multi-bounce checks compare.
+            minimum_throughput: 2.5e-13,
             sampling_seed: 0,
             air: None,
         },

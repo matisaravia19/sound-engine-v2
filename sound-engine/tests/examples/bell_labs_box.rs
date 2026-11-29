@@ -100,17 +100,14 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
         head_model: HeadModelConfig::default(),
     };
     for edge_count in [2, 3] {
-        let mut reference = Vec::<f32>::new();
         // Deflections do not use the reflection budget, so a missing edge, not
         // a smaller budget, shows that every edge event is required.
         let variants = [
-            (0, 1.0, edge_count),     // Reference needs every edge event.
-            (1, 0.5, edge_count),     // Source scaling must survive all events.
-            (2, 1.0, edge_count - 1), // A missing edge cannot reach the source.
-            (3, 0.0, edge_count),     // Silent sources must not inject pressure.
+            (0, edge_count),     // Reference needs every edge event.
+            (1, edge_count - 1), // A missing edge cannot reach the source.
         ];
 
-        for (index, amplitude, edges) in variants {
+        for (index, edges) in variants {
             // Alternating absorbing half-screens require every edge in order.
             // The three-screen case detects an independent two-edge cutoff.
             let walls = (0..edge_count)
@@ -168,7 +165,6 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
                                 0.0,
                                 4.0 * edge_count as f32 + 2.0,
                             ),
-                            amplitude: amplitude,
                         },
                         listener: ListenerPose::new(vec3(0.5, 0.0, 0.0), Vec3::Z, Vec3::Y),
                     },
@@ -177,7 +173,7 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
             let samples = ir.samples.iter().map(|s| s.left).collect::<Vec<_>>();
             assert!(samples.iter().all(|s| s.is_finite()));
             eprintln!(
-                "screens={edge_count} edges={edges} amplitude={amplitude} energy={}",
+                "screens={edge_count} edges={edges} energy={}",
                 ir.energy
             );
             if index == 0 {
@@ -185,23 +181,10 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
                     ir.energy > 0.0,
                     "test must discover a {edge_count}-edge path"
                 );
-                reference = samples;
-            } else if index >= 2 {
+            } else {
                 assert!(
                     samples.iter().all(|&s| s == 0.0),
-                    "insufficient events or a silent source must contribute nothing"
-                );
-            } else {
-                let expected_gain = 0.5;
-                let residual: f64 = samples
-                    .iter()
-                    .zip(&reference)
-                    .map(|(&s, &r)| (s as f64 - expected_gain * r as f64).powi(2))
-                    .sum();
-                let norm: f64 = reference.iter().map(|&s| (s as f64).powi(2)).sum();
-                assert!(
-                    (residual / norm).sqrt() < 1e-4,
-                    "source scaling failed in variant {index}"
+                    "insufficient edge events must contribute nothing"
                 );
             }
         }

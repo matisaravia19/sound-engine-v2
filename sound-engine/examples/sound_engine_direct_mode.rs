@@ -25,11 +25,8 @@ fn main() -> SoundResult<()> {
     let sound_id = engine.insert_sound(sine_tone(440.0, 0.75)?)?;
     let voice_id = engine.play_sound(PlaySpatialSoundRequest {
         sound_id,
-        source: PointSource {
-            position: vec3(-3.0, 0.5, 2.0),
-            amplitude: 1_000.0,
-        },
-        volume: 0.8,
+        source: PointSource::new(vec3(-3.0, 0.5, 2.0)),
+        volume: 800.0,
     })?;
     println!("started direct-mode voice {voice_id}");
 

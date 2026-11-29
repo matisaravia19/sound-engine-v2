@@ -112,8 +112,7 @@ void evaluateDirectPath() {
     }
     // Invocation zero evaluates this once; it is not a listener-sphere Monte
     // Carlo sample, so it does not receive the 4*PI/N term.
-    float energy = pc.source_amplitude * pc.source_amplitude
-        / (distance_to_source * distance_to_source);
+    float energy = 1.0 / (distance_to_source * distance_to_source);
     depositEnergy(
         distance_to_source,
         source_direction,

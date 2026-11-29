@@ -30,28 +30,15 @@ fn unchanged_orientations_match_at_the_strictest_threshold() {
 }
 
 #[test]
-fn distinct_source_amplitudes_never_share_a_response() {
-    let cache = IrCache::new(IrCacheConfig::default()).unwrap();
-    let mut quiet = query();
-    quiet.source.amplitude = f32::EPSILON * 0.5;
-    let mut silent = quiet;
-    silent.source.amplitude = 0.0;
-    assert!(cache.reuse_score(quiet, silent).is_none());
-    assert!(cache.reuse_score(silent, quiet).is_none());
-    assert_eq!(cache.reuse_score(silent, silent), Some(0.0));
-}
-
-#[test]
-fn reuse_requires_matching_orientation_locations_amplitude_and_query_id() {
+fn reuse_requires_matching_orientation_locations_and_query_id() {
     let cache = IrCache::new(IrCacheConfig::default()).unwrap();
     let original = query();
-    let mut variants = [original; 6];
+    let mut variants = [original; 5];
     variants[0].listener.forward = Vec3::Z;
     variants[1].listener.up = Vec3::Z;
     variants[2].listener.position = Vec3::splat(10.0);
     variants[3].source.position = Vec3::splat(10.0);
-    variants[4].source.amplitude = 2.0;
-    variants[5].query_id = 1;
+    variants[4].query_id = 1;
     assert_eq!(cache.reuse_score(original, original), Some(0.0));
     for changed in variants {
         assert!(cache.reuse_score(original, changed).is_none());

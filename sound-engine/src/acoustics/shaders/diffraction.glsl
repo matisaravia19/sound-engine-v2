@@ -107,7 +107,7 @@ float coneMass(float center, float width) {
 float coneDensity(float z, float center, float width) {
     float exponent = PI * ((z - center) / width) * ((z - center) / width);
     // Tails below e^-40 are dropped rather than left to underflow, so a
-    // contribution is either negligible-but-exact or zero at every amplitude.
+    // contribution is either negligible-but-exact or exactly zero.
     if (exponent > WINDOW_TAIL_EXPONENT) {
         return 0.0;
     }

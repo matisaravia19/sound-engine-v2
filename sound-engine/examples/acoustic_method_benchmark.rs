@@ -36,7 +36,6 @@ const SAMPLE_RATE: u32 = 48_000;
 const SAMPLE_COUNT: u32 = 16_384;
 const SPEED_OF_SOUND: f64 = 343.0;
 const MAXIMUM_PATH_LENGTH: f64 = SPEED_OF_SOUND * SAMPLE_COUNT as f64 / SAMPLE_RATE as f64;
-const SOURCE_AMPLITUDE: f32 = 1.0;
 const ROOM_REFLECTION_PRESSURE: f64 = 0.8;
 const ROOM_ABSORPTION_ENERGY: f32 =
     1.0 - (ROOM_REFLECTION_PRESSURE * ROOM_REFLECTION_PRESSURE) as f32;
@@ -320,10 +319,7 @@ fn trace_case(
 
     let query = AcousticQuery {
         query_id: 1,
-        source: PointSource {
-            position: case.source,
-            amplitude: SOURCE_AMPLITUDE,
-        },
+        source: PointSource::new(case.source),
         listener: ListenerPose::new(case.listener, -Vec3::Z, Vec3::Y),
     };
 

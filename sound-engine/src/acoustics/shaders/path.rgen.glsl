@@ -18,7 +18,7 @@ void main() {
         evaluateDirectPath();
     }
 
-    if (pc.max_bounces == 0u || pc.source_amplitude == 0.0) {
+    if (pc.max_bounces == 0u) {
         return;
     }
 

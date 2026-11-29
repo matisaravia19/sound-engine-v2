@@ -406,7 +406,6 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
 
     let mut moved_source = source;
     moved_source.position.z = 0.3;
-    moved_source.amplitude = 0.7;
     core.update_sound_source(source_id, moved_source).unwrap();
     let reference = core.build_impulse_response(moved_source, second).unwrap();
     core.render_realtime_block(&mut output, true).unwrap();

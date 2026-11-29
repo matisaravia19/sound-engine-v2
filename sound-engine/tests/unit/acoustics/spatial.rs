@@ -6,12 +6,6 @@ fn rejects_non_finite_acoustic_query_values() {
     let listener = ListenerPose::default();
     assert!(validate_source(PointSource::new(Vec3::new(f32::INFINITY, 0.0, 0.0))).is_err());
 
-    let mut source = PointSource::new(Vec3::ZERO);
-    source.amplitude = f32::NAN;
-    assert!(validate_source(source).is_err());
-    source.amplitude = -0.1;
-    assert!(validate_source(source).is_err());
-
     assert!(
         canonicalize_listener(ListenerPose {
             position: Vec3::new(0.0, f32::NAN, 0.0),

@@ -86,27 +86,18 @@ impl ListenerPose {
 pub struct PointSource {
     /// Source position in world meters.
     pub position: Vec3,
-    /// Reference pressure amplitude used when generating an impulse response.
-    pub amplitude: f32,
 }
 
 impl PointSource {
-    /// Creates a point source with unit reference pressure amplitude.
+    /// Creates a point source at `position`. Responses are computed for a unit
+    /// source; loudness is the playing voice's volume.
     pub fn new(position: Vec3) -> Self {
-        Self {
-            position,
-            amplitude: 1.0,
-        }
+        Self { position }
     }
 }
 
 /// Validates finite source parameters before they reach acoustic queries.
 pub(crate) fn validate_source(source: PointSource) -> SoundResult<()> {
-    if !source.amplitude.is_finite() || source.amplitude < 0.0 {
-        return Err(SoundError::invalid_argument(
-            "source amplitude must be finite and non-negative",
-        ));
-    }
     if !source.position.is_finite() {
         return Err(SoundError::invalid_argument(
             "source position must be finite",

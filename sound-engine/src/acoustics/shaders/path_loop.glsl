@@ -67,13 +67,12 @@ void connectToSource(
         || !traceVisibility(origin, offset / offset_length, offset_length)) {
         return;
     }
-    float scale = normalization * pc.source_amplitude * pc.source_amplitude;
     depositEnergy(
         arrival_length,
         path.listener_direction,
         kind,
-        path.energy_low * weight_low * scale,
-        path.energy_high * weight_high * scale
+        path.energy_low * weight_low * normalization,
+        path.energy_high * weight_high * normalization
     );
 }
 
