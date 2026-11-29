@@ -1,7 +1,10 @@
 //! BRAS RS5/RS6 geometry, matching the measured-reference benchmark.
 use super::geometry;
 use glam::{Mat4, Vec3, vec3};
-use sound_engine::scene::{DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject};
+use sound_engine::scene::{
+    BAND_CENTERS_HZ, BandValues, DiffractionEdge, Material, MeshAsset, SceneDescription,
+    SceneObject,
+};
 /// Measured geometry used by the RS5 and RS6 comparisons.
 #[derive(Clone, Copy)]
 pub enum Setup {
@@ -11,17 +14,29 @@ pub enum Setup {
     Block,
 }
 
-/// Builds a measured rigid screen or block with optional authored diffraction edges.
-pub fn scene(setup: Setup, radius: f32, diffraction: bool) -> SceneDescription {
+/// Surface density of the 25 mm MDF partition (`mat_MDF25mmB`) in kg/m^2.
+const PARTITION_SURFACE_DENSITY: f32 = 18.56;
+/// Surface density of the 12 mm MDF block walls (`mat_MDF12mm`) in kg/m^2.
+const BLOCK_WALL_SURFACE_DENSITY: f32 = 8.91;
+/// Bottom of the closed solids, below the floor so that paths inside them
+/// reflect off the floor instead of leaving through their base.
+const BELOW_FLOOR: f32 = -0.01;
+
+/// Builds the measured screen or block as a closed solid, with optional
+/// authored diffraction edges and optional mass-law transmission.
+pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -> SceneDescription {
     // BRAS uses Z up. Positions.csv explicitly maps (X,Y,Z) to engine (X,Z,Y).
     let mut scene =
         geometry::scene_from_walls(vec![geometry::quad_y(0.0, -20.0, 20.0, -20.0, 20.0)], 0.0);
     let (walls, edges) = if matches!(setup, Setup::Partition) {
-        // Thin-screen approximation of the 25 mm partition, at its mid-plane.
+        // The 25 mm partition; edges stay on its mid-plane (thin-screen wedges).
         // Height and span come from RS5_RIR.png; no RIR was used to adjust them.
         let (x, height, z0, z1) = (5.4995, 2.066, 2.985 - 4.75 / 2.0, 2.985 + 4.75 / 2.0);
         (
-            vec![geometry::quad_x(x, 0.0, height, z0, z1)],
+            cuboid(
+                vec3(x - 0.0125, BELOW_FLOOR, z0),
+                vec3(x + 0.0125, height, z1),
+            ),
             vec![
                 edge(
                     1,
@@ -55,13 +70,7 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool) -> SceneDescription {
         let angle = 1.5 * std::f32::consts::PI;
         // The hollow-block assembly is represented by its measured outer envelope.
         (
-            vec![
-                geometry::quad_x(x0, 0.0, height, z0, z1),
-                geometry::quad_x(x1, 0.0, height, z0, z1),
-                geometry::quad_y(height, x0, x1, z0, z1),
-                geometry::quad_z(z0, x0, x1, 0.0, height),
-                geometry::quad_z(z1, x0, x1, 0.0, height),
-            ],
+            cuboid(vec3(x0, BELOW_FLOOR, z0), vec3(x1, height, z1)),
             vec![
                 edge(
                     1,
@@ -132,16 +141,25 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool) -> SceneDescription {
     };
     scene.meshes.push(MeshAsset {
         id: 2,
-        vertices: walls.into_iter().flatten().collect(),
+        vertices: walls,
         indices: Vec::new(),
     });
-    // Rigid boundary is explicit pending use of the supplied MDF material data.
+    // Rigid apart from the transmitted energy, which leaves the reflection.
+    let (transmission, transmission_phase) = if !transmission {
+        ([0.0; 8], [0.0; 8])
+    } else if matches!(setup, Setup::Partition) {
+        mass_law(PARTITION_SURFACE_DENSITY)
+    } else {
+        // Crossing the hollow block passes two walls; their cavity is ignored.
+        let (energy, phase) = mass_law(BLOCK_WALL_SURFACE_DENSITY);
+        (energy.map(|tau| tau * tau), phase.map(|phi| 2.0 * phi))
+    };
     scene.materials.push(Material {
         id: 2,
-        absorption: [0.0; 8],
+        absorption: transmission,
         scattering: [0.0; 8],
-        transmission: [0.0; 8],
-        transmission_phase: [0.0; 8],
+        transmission,
+        transmission_phase,
         roughness: 0.0,
     });
     scene.objects.push(SceneObject {
@@ -155,6 +173,32 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool) -> SceneDescription {
         scene.diffraction_edges = edges;
     }
     scene
+}
+
+/// Normal-incidence mass-law transmission of a limp panel per octave band:
+/// the energy fraction and the phase of t = 1 / (1 + j omega m / 2 rho c).
+/// BRAS gives only surface densities; stiffness and coincidence are ignored.
+fn mass_law(surface_density: f32) -> (BandValues, BandValues) {
+    const AIR_IMPEDANCE: f32 = 1.21 * 343.0;
+    let ratio = BAND_CENTERS_HZ
+        .map(|frequency| std::f32::consts::PI * frequency * surface_density / AIR_IMPEDANCE);
+    (ratio.map(|x| 1.0 / (1.0 + x * x)), ratio.map(|x| -x.atan()))
+}
+
+/// Closed axis-aligned box whose triangles wind counter-clockwise seen from
+/// outside, as transmission requires.
+fn cuboid(min: Vec3, max: Vec3) -> Vec<Vec3> {
+    let flip = |face: Vec<Vec3>| geometry::quad(face[0], face[5], face[2], face[1]);
+    // quad_x and quad_z face +X and +Z; quad_y faces -Y.
+    [
+        geometry::quad_x(max.x, min.y, max.y, min.z, max.z),
+        flip(geometry::quad_x(min.x, min.y, max.y, min.z, max.z)),
+        geometry::quad_y(min.y, min.x, max.x, min.z, max.z),
+        flip(geometry::quad_y(max.y, min.x, max.x, min.z, max.z)),
+        geometry::quad_z(max.z, min.x, max.x, min.y, max.y),
+        flip(geometry::quad_z(min.z, min.x, max.x, min.y, max.y)),
+    ]
+    .concat()
 }
 
 fn edge(

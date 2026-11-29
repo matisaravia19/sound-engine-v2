@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut bounces = 3_u32;
     let mut radius = 0.2_f32;
     let mut diffraction = true;
+    let mut transmission = false;
     let mut reverse = false;
     let mut repeats = 1_usize;
     let mut warmups = 3_usize;
@@ -39,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(arg) = args.next() {
         if arg == "--help" {
             println!(
-                "bras_diffraction [--scene RS5|RS6] [--rays 262144] [--seeds 3] [--bounces 3] [--radius 0.2] [--diffraction true|false] [--reverse true|false] [--repeats 1] [--warmups 3] [--case RS5_LS1_MP1] [--motion-height 0] [--input output/measured-reference-research] [--output output/bras-ray-baseline]"
+                "bras_diffraction [--scene RS5|RS6] [--rays 262144] [--seeds 3] [--bounces 3] [--radius 0.2] [--diffraction true|false] [--transmission true|false] [--reverse true|false] [--repeats 1] [--warmups 3] [--case RS5_LS1_MP1] [--motion-height 0] [--input output/measured-reference-research] [--output output/bras-ray-baseline]"
             );
             return Ok(());
         }
@@ -52,6 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--radius" => radius = value.parse()?,
             "--reverse" => reverse = value.parse()?,
             "--diffraction" => diffraction = value.parse()?,
+            "--transmission" => transmission = value.parse()?,
             "--repeats" => repeats = value.parse()?,
             "--warmups" => warmups = value.parse()?,
             "--case" => selected_case = Some(value),
@@ -100,7 +102,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let revision = provenance::revision();
     for seed in 7..end_seed {
         let mut scene = SceneManager::new();
-        let description = bras::scene(setup, radius, diffraction);
+        let description = bras::scene(setup, radius, diffraction, transmission);
         scene.load(description)?;
         let config = AcousticPipelineConfig {
             sound: SoundConfig {

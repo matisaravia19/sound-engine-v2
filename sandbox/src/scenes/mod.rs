@@ -202,6 +202,7 @@ impl Entry {
                         },
                         0.2,
                         true,
+                        false,
                     ),
                     read_positions(self.positions.as_ref().ok_or("Missing positions path")?)
                         .map_err(|error| error.to_string())?,
