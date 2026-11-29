@@ -95,18 +95,15 @@ impl RtContext {
             ));
         }
 
-        let mut geometry = vk::AccelerationStructureGeometryKHR::default()
+        // Triangles are never opaque, so rays that do not force opacity run
+        // their any-hit shader. Any-hit shaders may accumulate per-hit state,
+        // which a repeated invocation for the same triangle would count twice.
+        let geometry = vk::AccelerationStructureGeometryKHR::default()
             .geometry_type(vk::GeometryTypeKHR::TRIANGLES)
             .geometry(vk::AccelerationStructureGeometryDataKHR {
                 triangles,
-            });
-        geometry = geometry.flags(if spec.mesh.opaque {
-            vk::GeometryFlagsKHR::OPAQUE
-        } else {
-            // Any-hit shaders may accumulate per-hit state, which a repeated
-            // invocation for the same triangle would count twice.
-            vk::GeometryFlagsKHR::NO_DUPLICATE_ANY_HIT_INVOCATION
-        });
+            })
+            .flags(vk::GeometryFlagsKHR::NO_DUPLICATE_ANY_HIT_INVOCATION);
 
         self.build_bottom_level(&geometry, primitive_count, spec.flags)
     }
@@ -140,14 +137,14 @@ impl RtContext {
             })
             .stride(AABB_STRIDE);
 
-        let mut geometry = vk::AccelerationStructureGeometryKHR::default()
+        // Procedural primitives are opaque: their intersection shader alone
+        // decides a hit.
+        let geometry = vk::AccelerationStructureGeometryKHR::default()
             .geometry_type(vk::GeometryTypeKHR::AABBS)
             .geometry(vk::AccelerationStructureGeometryDataKHR {
                 aabbs,
-            });
-        if spec.aabbs.opaque {
-            geometry = geometry.flags(vk::GeometryFlagsKHR::OPAQUE);
-        }
+            })
+            .flags(vk::GeometryFlagsKHR::OPAQUE);
 
         self.build_bottom_level(&geometry, spec.aabbs.primitive_count, spec.flags)
     }

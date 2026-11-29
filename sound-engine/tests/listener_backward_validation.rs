@@ -272,7 +272,6 @@ fn wall_scene(vertices: Vec<Vec3>, absorption: f32, roughness: f32) -> SceneDesc
             id: 1,
             vertices,
             indices: Vec::new(),
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,

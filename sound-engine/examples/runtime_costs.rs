@@ -20,7 +20,6 @@ fn main() -> SoundResult<()> {
             id: 1,
             vertices: [Vec3::ZERO, Vec3::X, Vec3::Y].repeat(300_000),
             indices: Vec::new(),
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,
@@ -149,7 +148,6 @@ fn measure_scene_sync(gpu: &VkBackend) -> SoundResult<()> {
             id: 1,
             vertices: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
             indices: vec![],
-            opaque: true,
         }],
         materials: vec![material.clone()],
         objects: (1..=64)

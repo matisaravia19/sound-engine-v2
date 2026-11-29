@@ -12,7 +12,6 @@ fn audit_tlas_retains_blas_after_registry_owner_is_released() {
         .upload_mesh(RtMeshSpec {
             vertices: &[Vec3::ZERO, Vec3::X, Vec3::Y],
             indices: None,
-            opaque: true,
         })
         .unwrap();
     // This validated, immutable upload stays alive throughout the build.
@@ -78,7 +77,6 @@ fn audit_scene_rebuilds_release_old_acceleration_structures() {
         id: 1,
         vertices: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
         indices: vec![],
-        opaque: true,
     };
     scene
         .load(SceneDescription {

@@ -134,7 +134,6 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool) -> SceneDescription {
         id: 2,
         vertices: walls.into_iter().flatten().collect(),
         indices: Vec::new(),
-        opaque: true,
     });
     // Rigid boundary is explicit pending use of the supplied MDF material data.
     scene.materials.push(Material {

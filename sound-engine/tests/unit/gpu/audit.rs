@@ -77,7 +77,6 @@ fn exercise_engine_lifecycle(gpu: &Arc<VkBackend>) {
             Vec3::new(0.0, 5.0, 1.0),
         ],
         indices: vec![],
-        opaque: true,
     };
     acoustic
         .load_scene(SceneDescription {

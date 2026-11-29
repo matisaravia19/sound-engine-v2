@@ -28,7 +28,6 @@ fn half_plane(radius: f32, with_screen: bool) -> SceneDescription {
             id: 1,
             vertices: vec![a, b, c, a, c, d],
             indices: Vec::new(),
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,

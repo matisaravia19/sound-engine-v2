@@ -196,7 +196,6 @@ pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
                 .map(to_glam)
                 .collect(),
             indices,
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,

@@ -50,7 +50,6 @@ fn mesh(id: u32, vertices: Vec<Vec3>) -> MeshAsset {
         id,
         vertices,
         indices: Vec::new(),
-        opaque: true,
     }
 }
 

@@ -102,7 +102,6 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
                 Vec3::new(0.0, 10.0, 0.5),
             ],
             indices: vec![],
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,

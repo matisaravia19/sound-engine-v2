@@ -94,7 +94,6 @@ pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, absorption: f32) -> SceneDescript
             id: 1,
             vertices,
             indices: Vec::new(),
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,

@@ -89,7 +89,6 @@ fn diffraction_bounds_include_the_rotated_strip_and_plane_thickness() {
     let thickness = 0.001 * std::f32::consts::FRAC_1_SQRT_2;
     assert!((bounds.min - Vec3::new(1.0 - thickness, 2.0 - thickness, 2.5)).length() < 1e-6);
     assert!((bounds.max - Vec3::new(3.0 + thickness, 4.0 + thickness, 3.5)).length() < 1e-6);
-    assert!(bounds.opaque);
 }
 
 fn test_edge() -> DiffractionEdge {

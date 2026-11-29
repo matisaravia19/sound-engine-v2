@@ -389,7 +389,6 @@ fn diffraction_scene_with_edges(
             id: 1,
             vertices: baffle_vertices(),
             indices: Vec::new(),
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,
@@ -459,7 +458,6 @@ fn doorway_scene() -> SceneDescription {
             id: 1,
             vertices,
             indices: Vec::new(),
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,

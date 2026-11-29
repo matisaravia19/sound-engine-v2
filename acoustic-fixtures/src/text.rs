@@ -60,7 +60,6 @@ fn parse_scene(text: &str) -> Result<SceneDescription, String> {
             id,
             vertices,
             indices: Vec::new(),
-            opaque: true,
         });
         scene.objects.push(SceneObject {
             id,

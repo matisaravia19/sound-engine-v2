@@ -195,7 +195,6 @@ fn mesh(id: MeshId) -> MeshAsset {
             vec3(0.0, 1.0, 0.0),
         ],
         indices: Vec::new(),
-        opaque: true,
     }
 }
 

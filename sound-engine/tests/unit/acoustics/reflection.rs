@@ -40,7 +40,6 @@ fn plates(
             id: 1,
             vertices,
             indices: Vec::new(),
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,

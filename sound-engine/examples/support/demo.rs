@@ -42,7 +42,6 @@ pub fn box_room_scene() -> SceneDescription {
             id: 1,
             vertices: box_room_vertices(vec3(10.0, 3.0, 14.0)),
             indices: Vec::new(),
-            opaque: true,
         }],
         materials: vec![Material {
             id: 1,

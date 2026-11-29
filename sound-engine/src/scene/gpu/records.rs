@@ -141,7 +141,6 @@ impl GpuDiffractionEdge {
         RtAabbSpec {
             min,
             max,
-            opaque: true,
         }
     }
 }

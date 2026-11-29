@@ -24,9 +24,6 @@ pub struct MeshAsset {
     pub vertices: Vec<Vec3>,
     /// Optional triangle indices; empty means vertices are consumed as triples.
     pub indices: Vec<u32>,
-    /// Unused by the acoustic pipeline, which builds every surface as
-    /// non-opaque so visibility rays can pass through transmissive materials.
-    pub opaque: bool,
 }
 
 /// Number of octave bands in [`BandValues`].

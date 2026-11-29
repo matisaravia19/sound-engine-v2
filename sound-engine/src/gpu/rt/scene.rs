@@ -10,8 +10,6 @@ pub struct RtMeshSpec<'a> {
     pub vertices: &'a [Vec3],
     /// Optional triangle indices. If omitted, vertices are consumed as triples.
     pub indices: Option<&'a [u32]>,
-    /// Whether triangles can be treated as opaque by RT shaders.
-    pub opaque: bool,
 }
 
 /// GPU buffers containing uploaded mesh data for a BLAS build.
@@ -24,8 +22,6 @@ pub struct RtMeshBuffers {
     pub vertex_count: u32,
     /// Number of indices uploaded, or zero for non-indexed meshes.
     pub index_count: u32,
-    /// Opaque flag copied from `RtMeshSpec`.
-    pub opaque: bool,
 }
 
 /// CPU-side procedural AABB data to upload for BLAS construction.
@@ -34,8 +30,6 @@ pub struct RtAabbSpec {
     pub min: Vec3,
     /// Maximum corner in BLAS-local space.
     pub max: Vec3,
-    /// Whether the primitive can skip any-hit shaders during traversal.
-    pub opaque: bool,
 }
 
 /// GPU buffer containing uploaded procedural AABB data for a BLAS build.
@@ -44,8 +38,6 @@ pub struct RtAabbBuffers {
     pub aabb_buffer: BufferHandle,
     /// Number of AABB primitives uploaded.
     pub primitive_count: u32,
-    /// Opaque flag copied from `RtAabbSpec`.
-    pub opaque: bool,
 }
 
 /// One TLAS instance referencing a previously built BLAS.
@@ -109,7 +101,6 @@ impl RtContext {
             index_buffer,
             vertex_count: spec.vertices.len() as u32,
             index_count: spec.indices.map_or(0, |indices| indices.len() as u32),
-            opaque: spec.opaque,
         })
     }
 
@@ -128,14 +119,8 @@ impl RtContext {
             ));
         }
 
-        let opaque = specs[0].opaque;
         let mut aabbs = Vec::with_capacity(specs.len());
         for spec in specs {
-            if spec.opaque != opaque {
-                return Err(SoundError::invalid_argument(
-                    "RT AABB upload requires a single opaque flag for all primitives",
-                ));
-            }
             if !spec.min.is_finite() || !spec.max.is_finite() || spec.min.cmpge(spec.max).any() {
                 return Err(SoundError::invalid_argument(
                     "RT AABB min/max corners must be finite and ordered",
@@ -161,7 +146,6 @@ impl RtContext {
         Ok(RtAabbBuffers {
             aabb_buffer,
             primitive_count: aabbs.len() as u32,
-            opaque,
         })
     }
 }

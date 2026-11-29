@@ -11,7 +11,6 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
         id: 1,
         vertices: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
         indices: vec![],
-        opaque: true,
     };
     let material = Material {
         id: 1,

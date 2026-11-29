@@ -72,10 +72,6 @@ impl SurfaceGpuResources {
             let buffers = gpu.rt().upload_mesh(RtMeshSpec {
                 vertices: &mesh.vertices,
                 indices: (!mesh.indices.is_empty()).then_some(mesh.indices.as_slice()),
-                // Visibility rays run the surface any-hit shader to pass
-                // through transmissive materials; continuation rays force
-                // opacity themselves.
-                opaque: false,
             })?;
 
             // Fresh, validated upload remains owned and unchanged through the build.
