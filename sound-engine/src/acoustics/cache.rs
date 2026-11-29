@@ -16,7 +16,6 @@ pub(super) struct IrCache {
     config: IrCacheConfig,
     // Oldest to most recently used; lookup and eviction share one ordering.
     entries: VecDeque<GpuIrSnapshot>,
-    gpu_bytes: u64,
 }
 
 impl IrCache {
@@ -26,7 +25,6 @@ impl IrCache {
         Ok(Self {
             config,
             entries: VecDeque::new(),
-            gpu_bytes: 0,
         })
     }
 
@@ -58,46 +56,28 @@ impl IrCache {
         Some(snapshot)
     }
 
-    /// Retains a response using its immutable scene/query provenance as the key.
-    /// Responses larger than the entire budget leave the existing cache unchanged.
+    /// Retains a response using its immutable scene/query provenance as the key,
+    /// evicting the least recently used entries beyond `max_entries`.
     pub(super) fn insert_ir(&mut self, snapshot: GpuIrSnapshot) {
-        let bytes = snapshot.byte_size();
-        let budget = self.config.max_gpu_cache_bytes as u64;
-        if !self.is_enabled() || bytes > budget {
+        if !self.is_enabled() {
             return;
         }
-
         self.entries.retain(|entry| {
-            if entry.scene_version() == snapshot.scene_version()
-                && entry.query() == snapshot.query()
-            {
-                self.gpu_bytes -= entry.byte_size();
-                false
-            } else {
-                true
-            }
+            entry.scene_version() != snapshot.scene_version() || entry.query() != snapshot.query()
         });
-        // Evict before insertion so accounting stays within the budget even
-        // when adding the next allocation would overflow the byte counter.
-        while self.entries.len() >= self.config.max_entries || self.gpu_bytes > budget - bytes {
-            let oldest = self
-                .entries
-                .pop_front()
-                .expect("Only nonempty caches can exceed their limits");
-            self.gpu_bytes -= oldest.byte_size();
+        while self.entries.len() >= self.config.max_entries {
+            self.entries.pop_front();
         }
-        self.gpu_bytes += bytes;
         self.entries.push_back(snapshot);
     }
 
     /// Drops all cached snapshots.
     pub(super) fn clear(&mut self) {
         self.entries.clear();
-        self.gpu_bytes = 0;
     }
 
     fn is_enabled(&self) -> bool {
-        self.config.max_entries > 0 && self.config.max_gpu_cache_bytes > 0
+        self.config.max_entries > 0
     }
 
     fn reuse_score(&self, cached: AcousticQuery, requested: AcousticQuery) -> Option<f32> {

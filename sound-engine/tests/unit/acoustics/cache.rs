@@ -63,21 +63,14 @@ fn reuse_accepts_nearby_endpoints_and_prefers_the_closest_match() {
 }
 
 #[test]
-fn zero_capacity_or_budget_disables_reuse() {
-    for config in [
-        IrCacheConfig {
-            max_entries: 0,
-            ..IrCacheConfig::default()
-        },
-        IrCacheConfig {
-            max_gpu_cache_bytes: 0,
-            ..IrCacheConfig::default()
-        },
-    ] {
-        let mut cache = IrCache::new(config).unwrap();
-        assert!(!cache.is_enabled());
-        assert!(cache.get_ir(1, query().canonicalized().unwrap()).is_none());
-    }
+fn zero_capacity_disables_reuse() {
+    let mut cache = IrCache::new(IrCacheConfig {
+        max_entries: 0,
+        ..IrCacheConfig::default()
+    })
+    .unwrap();
+    assert!(!cache.is_enabled());
+    assert!(cache.get_ir(1, query().canonicalized().unwrap()).is_none());
 }
 
 #[test]

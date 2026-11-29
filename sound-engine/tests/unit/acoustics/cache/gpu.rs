@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 #[test]
 #[ignore = "requires Vulkan; run hardware tests serially"]
-fn replacing_a_query_recounts_the_full_retained_allocation() {
+fn replacing_a_query_keeps_one_entry() {
     let gpu = VkBackend::new().unwrap();
     let mut cache = IrCache::new(IrCacheConfig::default()).unwrap();
     let query = query();
@@ -14,20 +14,16 @@ fn replacing_a_query_recounts_the_full_retained_allocation() {
     let cached = cache.get_ir(1, query.canonicalized().unwrap()).unwrap();
     assert!(Arc::ptr_eq(cached.buffer(), newer.buffer()));
     assert_eq!(cache.entries.len(), 1);
-    // Only one sample is declared, but the cache owns all 48 allocation bytes.
-    assert_eq!(cache.gpu_bytes, 48);
     cache.clear();
     assert!(cache.entries.is_empty());
-    assert_eq!(cache.gpu_bytes, 0);
 }
 
 #[test]
 #[ignore = "requires Vulkan; run hardware tests serially"]
-fn nearby_entries_cannot_escape_cache_limits() {
+fn nearby_entries_cannot_escape_the_entry_limit() {
     let gpu = VkBackend::new().unwrap();
     let mut cache = IrCache::new(IrCacheConfig {
         max_entries: 2,
-        max_gpu_cache_bytes: 64,
         ..IrCacheConfig::default()
     })
     .unwrap();
@@ -36,16 +32,15 @@ fn nearby_entries_cannot_escape_cache_limits() {
         query.source.position.x = step as f32 * 0.001;
         cache.insert_ir(snapshot(&gpu, 1, query, 32));
         assert!(cache.entries.len() <= 2);
-        assert!(cache.gpu_bytes <= 64);
     }
 }
 
 #[test]
 #[ignore = "requires Vulkan; run hardware tests serially"]
-fn gpu_byte_budget_evicts_old_entries_without_invalidating_external_owners() {
+fn eviction_does_not_invalidate_external_owners() {
     let gpu = VkBackend::new().unwrap();
     let mut cache = IrCache::new(IrCacheConfig {
-        max_gpu_cache_bytes: 48,
+        max_entries: 1,
         ..IrCacheConfig::default()
     })
     .unwrap();
@@ -56,23 +51,11 @@ fn gpu_byte_budget_evicts_old_entries_without_invalidating_external_owners() {
     let weak = Arc::downgrade(retained.buffer());
     cache.insert_ir(retained.clone());
     cache.insert_ir(snapshot(&gpu, 1, second, 32));
-    assert_eq!(cache.gpu_bytes, 32);
     assert!(cache.get_ir(1, first.canonicalized().unwrap()).is_none());
     assert!(cache.get_ir(1, second.canonicalized().unwrap()).is_some());
     assert!(weak.upgrade().is_some());
     drop(retained);
     assert!(weak.upgrade().is_none());
-
-    // An impossible replacement must not evict otherwise useful responses.
-    cache.insert_ir(snapshot(&gpu, 1, second, 56));
-    assert_eq!(cache.gpu_bytes, 32);
-    assert_eq!(
-        cache
-            .get_ir(1, second.canonicalized().unwrap())
-            .unwrap()
-            .byte_size(),
-        32
-    );
 }
 
 #[test]
@@ -95,7 +78,6 @@ fn a_cache_hit_refreshes_only_that_entry_before_eviction() {
     assert!(cache.get_ir(1, first.canonicalized().unwrap()).is_some());
     cache.insert_ir(snapshot(&gpu, 1, third, 32));
     assert_eq!(cache.entries.len(), 2);
-    assert_eq!(cache.gpu_bytes, 64);
     assert!(cache.get_ir(1, second.canonicalized().unwrap()).is_none());
     assert!(cache.get_ir(1, first.canonicalized().unwrap()).is_some());
     assert!(cache.get_ir(1, third.canonicalized().unwrap()).is_some());

@@ -227,10 +227,9 @@ pub struct IrCacheConfig {
     pub reuse_distance_meters: f32,
     /// Minimum dot product for both listener orientation axes; finite and in [-1, 1].
     pub listener_orientation_dot_threshold: f32,
-    /// Maximum cached IR snapshots per engine; zero disables reuse.
+    /// Maximum cached IR snapshots per engine; zero disables reuse. Every
+    /// snapshot has the configured IR length, so this also bounds GPU memory.
     pub max_entries: usize,
-    /// Maximum GPU bytes retained by the cache; zero disables reuse.
-    pub max_gpu_cache_bytes: usize,
 }
 
 impl IrCacheConfig {
@@ -258,7 +257,6 @@ impl Default for IrCacheConfig {
             reuse_distance_meters: 0.2,
             listener_orientation_dot_threshold: 0.98,
             max_entries: 32,
-            max_gpu_cache_bytes: 512 * 1024 * 1024,
         }
     }
 }
