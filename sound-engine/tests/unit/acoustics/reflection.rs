@@ -46,6 +46,7 @@ fn plates(
             id: 1,
             absorption,
             scattering,
+            transmission: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {

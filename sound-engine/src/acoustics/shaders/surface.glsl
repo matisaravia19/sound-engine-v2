@@ -3,22 +3,24 @@
 // -----------------------------------------------------------------------------
 //
 // A surface reflects R = 1 - absorption of the incident energy: a fraction s
-// (the scattering coefficient) diffusely (Lambert) and 1 - s specularly. Both
-// are given per octave band.
+// (the scattering coefficient) diffusely (Lambert) and 1 - s specularly. A
+// transmissive object also lets a part T of its absorption through, on
+// entering it. All are given per octave band.
 //
 // Paths continue by sampling this response. Their connections to the source
 // evaluate it explicitly: the Lambert part directly, and the specular part
 // through its Fresnel zone (connectSpecularToSource), since an exact mirror
 // direction is never hit by a sampled ray.
 
-// Reflects a path at a surface. Every band keeps its reflected energy
-// fraction; the path then continues diffusely or specularly. One direction
-// serves all bands, so the choice is made with the energy-weighted mean
-// scattering p, and each band is reweighted by s / p (diffuse) or
-// (1 - s) / (1 - p) (specular) to keep its expected energy. When s is equal
-// in every band the weights are one. `normal` faces the incident path, so
-// both continuations leave on the incident side.
-bool reflectAtSurface(
+// Continues a path at a surface it enters. Every band keeps its transmitted
+// and reflected energy; the path then passes straight through, or reflects
+// diffusely or specularly. One direction serves all bands, so each choice is
+// made with its energy-weighted share p, and each band is reweighted by its
+// own fraction over p to keep its expected energy: T / p_t when transmitted,
+// then s / p or (1 - s) / (1 - p) for the diffuse or specular reflection.
+// When a fraction is equal in every band its weight is one. `normal` faces
+// the incident path, so reflections leave on the incident side.
+bool interactAtSurface(
     SceneMaterial material,
     vec3 incoming_direction,
     vec3 normal,
@@ -26,14 +28,31 @@ bool reflectAtSurface(
     inout vec4 energy_low,
     inout vec4 energy_high,
     out vec3 outgoing_direction,
-    out bool diffuse
+    out bool diffuse,
+    out bool transmitted
 ) {
+    diffuse = false;
+    transmitted = false;
+    outgoing_direction = incoming_direction;
+    vec4 transmitted_low = energy_low * clamp(material.transmission_low, 0.0, 1.0);
+    vec4 transmitted_high = energy_high * clamp(material.transmission_high, 0.0, 1.0);
     energy_low *= clamp(material.reflection_low, 0.0, 1.0);
     energy_high *= clamp(material.reflection_high, 0.0, 1.0);
     float total = dot(energy_low, vec4(1.0)) + dot(energy_high, vec4(1.0));
-    if (!(total > 0.0)) {
+    float transmitted_total = dot(transmitted_low, vec4(1.0)) + dot(transmitted_high, vec4(1.0));
+    if (!(total + transmitted_total > 0.0)) {
         return false;
     }
+    float transmission_probability = transmitted_total / (total + transmitted_total);
+    transmitted = randomFloat(random_state) < transmission_probability;
+    if (transmitted) {
+        energy_low = transmitted_low / transmission_probability;
+        energy_high = transmitted_high / transmission_probability;
+        return true;
+    }
+    energy_low /= 1.0 - transmission_probability;
+    energy_high /= 1.0 - transmission_probability;
+    total /= 1.0 - transmission_probability;
     vec4 scattering_low = clamp(material.scattering_low, 0.0, 1.0);
     vec4 scattering_high = clamp(material.scattering_high, 0.0, 1.0);
     float diffuse_probability = clamp(

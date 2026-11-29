@@ -141,6 +141,7 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool) -> SceneDescription {
         id: 2,
         absorption: [0.0; 8],
         scattering: [0.0; 8],
+        transmission: [0.0; 8],
         roughness: 0.0,
     });
     scene.objects.push(SceneObject {

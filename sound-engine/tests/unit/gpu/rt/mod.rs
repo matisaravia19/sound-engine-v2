@@ -87,6 +87,7 @@ fn audit_scene_rebuilds_release_old_acceleration_structures() {
                 id: 1,
                 absorption: [0.2; 8],
                 scattering: [0.0; 8],
+                transmission: [0.0; 8],
                 roughness: 0.0,
             }],
             objects: vec![SceneObject {

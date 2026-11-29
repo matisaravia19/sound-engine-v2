@@ -18,6 +18,7 @@ fn trace_regions_match_group_order_and_omit_missing_kinds() {
         },
         RtShaderGroupSpec::TrianglesHit {
             closest_hit_shader: 5,
+            any_hit_shader: None,
         },
     ];
     // Pipeline group order is preserved even when the ray-generation

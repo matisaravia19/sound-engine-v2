@@ -11,12 +11,14 @@ pub(super) fn validate_mesh(mesh: &MeshAsset) -> SoundResult<()> {
     )
 }
 
-/// Checks finite acoustic coefficients in the authored unit interval.
+/// Checks finite acoustic coefficients in the authored unit interval, with
+/// transmission bounded by absorption.
 pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
     let bands = |name, values: BandValues| values.map(|value| (name, value));
     for (name, value) in bands("absorption", material.absorption)
         .into_iter()
         .chain(bands("scattering", material.scattering))
+        .chain(bands("transmission", material.transmission))
         .chain([("roughness", material.roughness)])
     {
         if !value.is_finite() || !(0.0..=1.0).contains(&value) {
@@ -25,6 +27,17 @@ pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
                 material.id
             )));
         }
+    }
+    if material
+        .transmission
+        .iter()
+        .zip(material.absorption)
+        .any(|(transmission, absorption)| *transmission > absorption)
+    {
+        return Err(SoundError::invalid_argument(format!(
+            "Material {} transmission must not exceed absorption",
+            material.id
+        )));
     }
     Ok(())
 }

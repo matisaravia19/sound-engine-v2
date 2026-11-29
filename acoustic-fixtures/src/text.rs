@@ -91,6 +91,7 @@ fn parse_scene_row(
                 id: material_id(id)?,
                 absorption: [absorption; BAND_COUNT],
                 scattering: [scattering; BAND_COUNT],
+                transmission: [0.0; 8],
                 roughness: 0.0,
             });
         }
@@ -104,6 +105,7 @@ fn parse_scene_row(
                 id: material_id(id)?,
                 absorption,
                 scattering,
+                transmission: [0.0; 8],
                 roughness: 0.0,
             });
         }

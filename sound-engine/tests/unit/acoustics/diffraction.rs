@@ -34,6 +34,7 @@ fn half_plane(radius: f32, with_screen: bool) -> SceneDescription {
             id: 1,
             absorption: [1.0; 8],
             scattering: [0.0; 8],
+            transmission: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {

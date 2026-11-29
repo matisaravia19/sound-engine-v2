@@ -23,3 +23,7 @@ mod diffraction_tests;
 #[cfg(test)]
 #[path = "../../tests/unit/acoustics/reflection.rs"]
 mod reflection_tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/acoustics/transmission.rs"]
+mod transmission_tests;

@@ -43,6 +43,8 @@ pub enum ShaderStage {
     RayClosestHit,
     /// Ray intersection shader stage.
     RayIntersection,
+    /// Ray any-hit shader stage.
+    RayAnyHit,
 }
 
 struct ShaderRecord {
@@ -62,6 +64,7 @@ impl ShaderStage {
             ShaderStage::RayMiss => "rmiss",
             ShaderStage::RayClosestHit => "rchit",
             ShaderStage::RayIntersection => "rint",
+            ShaderStage::RayAnyHit => "rahit",
         }
     }
 }

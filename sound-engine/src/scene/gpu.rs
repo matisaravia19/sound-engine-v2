@@ -16,11 +16,11 @@ use glam::Mat4;
 use records::{GpuDiffractionEdge, GpuMaterial, GpuObject};
 use std::collections::HashMap;
 
-// Visibility rays see only physical surfaces. Continuation rays also see
-// diffraction strips, whose SBT offset selects the procedural hit group.
+// Continuation and visibility rays see both surfaces and diffraction strips,
+// whose SBT offset selects the procedural hit group.
 // Surfaces use hit record 0 and strips record 1, matching the hit-group order
-// in acoustics/pipeline.rs. Visibility rays skip closest-hit shaders, so they
-// need no hit record of their own.
+// in acoustics/pipeline.rs. Visibility rays skip closest-hit shaders but run
+// the surface record's any-hit shader, so they need no record of their own.
 const SURFACE_GEOMETRY_MASK: u8 = 0x01;
 const DIFFRACTION_GEOMETRY_MASK: u8 = 0x02;
 const DIFFRACTION_INSTANCE_CUSTOM_INDEX: u32 = 0x00ff_fffe;
@@ -72,7 +72,10 @@ impl SurfaceGpuResources {
             let buffers = gpu.rt().upload_mesh(RtMeshSpec {
                 vertices: &mesh.vertices,
                 indices: (!mesh.indices.is_empty()).then_some(mesh.indices.as_slice()),
-                opaque: mesh.opaque,
+                // Visibility rays run the surface any-hit shader to pass
+                // through transmissive materials; continuation rays force
+                // opacity themselves.
+                opaque: false,
             })?;
 
             // Fresh, validated upload remains owned and unchanged through the build.

@@ -24,7 +24,8 @@ pub struct MeshAsset {
     pub vertices: Vec<Vec3>,
     /// Optional triangle indices; empty means vertices are consumed as triples.
     pub indices: Vec<u32>,
-    /// Whether RT traversal may treat the mesh as opaque.
+    /// Unused by the acoustic pipeline, which builds every surface as
+    /// non-opaque so visibility rays can pass through transmissive materials.
     pub opaque: bool,
 }
 
@@ -50,6 +51,11 @@ pub struct Material {
     /// Fraction in `[0, 1]` per octave band of the reflected energy scattered
     /// diffusely (Lambert); the remainder reflects specularly.
     pub scattering: BandValues,
+    /// Energy fraction per octave band that passes through the object, part of
+    /// `absorption`: at most `absorption` in every band. It is applied once on
+    /// entering the object, so a transmissive object must be a closed mesh
+    /// whose triangles wind counter-clockwise seen from outside.
+    pub transmission: BandValues,
     /// Retained for scene compatibility; the energy transport does not use it,
     /// since reflections are either ideal mirrors or Lambert scattering.
     pub roughness: f32,

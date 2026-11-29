@@ -103,10 +103,14 @@ void evaluateDirectPath() {
         return;
     }
     vec3 source_direction = to_source / distance_to_source;
+    vec4 transmittance_low;
+    vec4 transmittance_high;
     if (!traceVisibility(
             pc.listener_position + source_direction * RAY_EPSILON,
             source_direction,
-            distance_to_source
+            distance_to_source,
+            transmittance_low,
+            transmittance_high
         )) {
         return;
     }
@@ -117,7 +121,7 @@ void evaluateDirectPath() {
         distance_to_source,
         source_direction,
         ENERGY_COHERENT,
-        vec4(energy),
-        vec4(energy)
+        transmittance_low * energy,
+        transmittance_high * energy
     );
 }

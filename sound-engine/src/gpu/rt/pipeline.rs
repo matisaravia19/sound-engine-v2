@@ -34,10 +34,13 @@ pub enum RtShaderGroupSpec {
         /// Miss stage index in the pipeline shader list.
         shader: u32,
     },
-    /// Triangle hit group referencing a closest-hit shader stage index.
+    /// Triangle hit group referencing a closest-hit and an optional any-hit
+    /// shader stage index.
     TrianglesHit {
         /// Closest-hit stage index in the pipeline shader list.
         closest_hit_shader: u32,
+        /// Any-hit stage index, run only by rays that do not force opacity.
+        any_hit_shader: Option<u32>,
     },
     /// Procedural hit group referencing closest-hit and intersection shader stage indices.
     ProceduralHit {
@@ -274,11 +277,12 @@ fn build_shader_group(spec: &RtShaderGroupSpec) -> vk::RayTracingShaderGroupCrea
             .intersection_shader(vk::SHADER_UNUSED_KHR),
         RtShaderGroupSpec::TrianglesHit {
             closest_hit_shader,
+            any_hit_shader,
         } => vk::RayTracingShaderGroupCreateInfoKHR::default()
             .ty(vk::RayTracingShaderGroupTypeKHR::TRIANGLES_HIT_GROUP)
             .general_shader(vk::SHADER_UNUSED_KHR)
             .closest_hit_shader(closest_hit_shader)
-            .any_hit_shader(vk::SHADER_UNUSED_KHR)
+            .any_hit_shader(any_hit_shader.unwrap_or(vk::SHADER_UNUSED_KHR))
             .intersection_shader(vk::SHADER_UNUSED_KHR),
         RtShaderGroupSpec::ProceduralHit {
             closest_hit_shader,
@@ -366,11 +370,21 @@ fn validate_groups(
             } => validate_group_stage(stages, shader, vk::ShaderStageFlags::MISS_KHR)?,
             RtShaderGroupSpec::TrianglesHit {
                 closest_hit_shader,
-            } => validate_group_stage(
-                stages,
-                closest_hit_shader,
-                vk::ShaderStageFlags::CLOSEST_HIT_KHR,
-            )?,
+                any_hit_shader,
+            } => {
+                validate_group_stage(
+                    stages,
+                    closest_hit_shader,
+                    vk::ShaderStageFlags::CLOSEST_HIT_KHR,
+                )?;
+                if let Some(any_hit_shader) = any_hit_shader {
+                    validate_group_stage(
+                        stages,
+                        any_hit_shader,
+                        vk::ShaderStageFlags::ANY_HIT_KHR,
+                    )?;
+                }
+            }
             RtShaderGroupSpec::ProceduralHit {
                 closest_hit_shader,
                 intersection_shader,
@@ -416,6 +430,7 @@ fn shader_stage_to_vk(stage: ShaderStage) -> SoundResult<vk::ShaderStageFlags> {
         ShaderStage::RayMiss => Ok(vk::ShaderStageFlags::MISS_KHR),
         ShaderStage::RayClosestHit => Ok(vk::ShaderStageFlags::CLOSEST_HIT_KHR),
         ShaderStage::RayIntersection => Ok(vk::ShaderStageFlags::INTERSECTION_KHR),
+        ShaderStage::RayAnyHit => Ok(vk::ShaderStageFlags::ANY_HIT_KHR),
         ShaderStage::Compute => Err(SoundError::invalid_argument(
             "Compute shader cannot be used in an RT pipeline",
         )),
@@ -427,4 +442,5 @@ fn default_rt_stage_flags() -> vk::ShaderStageFlags {
         | vk::ShaderStageFlags::MISS_KHR
         | vk::ShaderStageFlags::CLOSEST_HIT_KHR
         | vk::ShaderStageFlags::INTERSECTION_KHR
+        | vk::ShaderStageFlags::ANY_HIT_KHR
 }

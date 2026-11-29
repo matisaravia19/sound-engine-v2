@@ -100,9 +100,13 @@ impl RtContext {
             .geometry(vk::AccelerationStructureGeometryDataKHR {
                 triangles,
             });
-        if spec.mesh.opaque {
-            geometry = geometry.flags(vk::GeometryFlagsKHR::OPAQUE);
-        }
+        geometry = geometry.flags(if spec.mesh.opaque {
+            vk::GeometryFlagsKHR::OPAQUE
+        } else {
+            // Any-hit shaders may accumulate per-hit state, which a repeated
+            // invocation for the same triangle would count twice.
+            vk::GeometryFlagsKHR::NO_DUPLICATE_ANY_HIT_INVOCATION
+        });
 
         self.build_bottom_level(&geometry, primitive_count, spec.flags)
     }

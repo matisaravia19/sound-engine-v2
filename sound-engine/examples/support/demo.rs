@@ -48,6 +48,7 @@ pub fn box_room_scene() -> SceneDescription {
             id: 1,
             absorption: [0.08; 8],
             scattering: [0.15; 8],
+            transmission: [0.0; 8],
             roughness: 0.15,
         }],
         objects: vec![SceneObject {

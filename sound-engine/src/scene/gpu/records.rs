@@ -13,6 +13,8 @@ pub(super) struct GpuMaterial {
     pub(super) reflection: [f32; BAND_COUNT],
     /// Fraction of reflected energy scattered diffusely, per band.
     pub(super) scattering: [f32; BAND_COUNT],
+    /// Energy fraction transmitted on entering the object, per band.
+    pub(super) transmission: [f32; BAND_COUNT],
 }
 
 impl From<&Material> for GpuMaterial {
@@ -21,6 +23,7 @@ impl From<&Material> for GpuMaterial {
         Self {
             reflection: material.absorption.map(|value| 1.0 - value.clamp(0.0, 1.0)),
             scattering: material.scattering.map(|value| value.clamp(0.0, 1.0)),
+            transmission: material.transmission.map(|value| value.clamp(0.0, 1.0)),
         }
     }
 }

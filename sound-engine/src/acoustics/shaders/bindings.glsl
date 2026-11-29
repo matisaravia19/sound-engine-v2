@@ -1,5 +1,6 @@
 #include "payloads.glsl"
 #include "edge_records.glsl"
+#include "materials.glsl"
 
 const float PI = 3.14159265358979323846;
 const float TWO_PI = 6.28318530717958647692;
@@ -47,21 +48,6 @@ layout(std430, set = 0, binding = 1) buffer EnergyBuffer {
 uint energyIndex(uint sample_index, uint channel, uint kind, uint band) {
     return ((sample_index * 2u + channel) * 2u + kind) * BAND_COUNT + band;
 }
-
-// Per-band energy coefficients, bands 0-3 then 4-7; see GpuMaterial for
-// their construction.
-struct SceneMaterial {
-    // Reflected energy fraction, 1 - absorption.
-    vec4 reflection_low;
-    vec4 reflection_high;
-    // Fraction of the reflected energy scattered diffusely (Lambert).
-    vec4 scattering_low;
-    vec4 scattering_high;
-};
-
-layout(std430, set = 0, binding = 3) readonly buffer SceneMaterialBuffer {
-    SceneMaterial materials[];
-} scene_materials;
 
 // Separate payload locations prevent the compact visibility query from
 // clobbering the continuation result between sequential traceRayEXT calls

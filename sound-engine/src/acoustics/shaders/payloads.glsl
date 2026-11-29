@@ -12,13 +12,18 @@ struct HitPayload {
     float t;
     // Edge hits: perpendicular distance to the edge and meters along it.
     vec2 edge_coordinates;
-    // Surface hits: world-space normal facing against the incident ray.
+    // Surface hits: world-space outward normal of the triangle's winding.
     vec3 world_normal;
     // Material index for a surface or edge index for a diffraction proxy.
     uint data_id;
 };
 
 struct VisibilityPayload {
-    // Visibility returns no geometry and terminates at the first surface.
+    // Per-band energy fraction let through by the transmissive surfaces
+    // crossed so far, bands 0-3 and 4-7.
+    vec4 transmittance_low;
+    vec4 transmittance_high;
+    // Cleared only by the visibility miss shader; an opaque surface or a strip
+    // ends the ray with it still set.
     uint occluded;
 };

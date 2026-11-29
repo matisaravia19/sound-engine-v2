@@ -47,7 +47,8 @@ bool canTracePath(ListenerPath path) {
 
 // Connects the path's vertex to the source: if the straight segment from
 // `origin` is clear, deposits the path's energy times the per-band weights,
-// which hold the vertex response and the spreading of the last leg, at the
+// which hold the vertex response and the spreading of the last leg, and by
+// the transmittance of the transmissive objects the segment crosses, at the
 // given total path length.
 void connectToSource(
     ListenerPath path,
@@ -63,16 +64,20 @@ void connectToSource(
     }
     vec3 offset = pc.source_position - origin;
     float offset_length = length(offset);
+    vec4 transmittance_low;
+    vec4 transmittance_high;
     if (!finiteFloat(offset_length) || offset_length <= DIRECTION_EPSILON
-        || !traceVisibility(origin, offset / offset_length, offset_length)) {
+        || !traceVisibility(
+            origin, offset / offset_length, offset_length, transmittance_low, transmittance_high
+        )) {
         return;
     }
     depositEnergy(
         arrival_length,
         path.listener_direction,
         kind,
-        path.energy_low * weight_low * normalization,
-        path.energy_high * weight_high * normalization
+        path.energy_low * weight_low * transmittance_low * normalization,
+        path.energy_high * weight_high * transmittance_high * normalization
     );
 }
 
@@ -177,16 +182,28 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     path.vertex = position;
 
     if (hit.hit_type == HIT_SURFACE) {
+        vec3 normal = normalizeOrZero(hit.world_normal);
+        SceneMaterial material = scene_materials.materials[hit.data_id];
+        bool entering = dot(normal, path.direction) < 0.0;
+        // A path inside a transmissive object was transmitted on entering it;
+        // it leaves without another interaction, so the object counts once.
+        if (!entering && isTransmissive(material)) {
+            path.origin = position + normal * RAY_EPSILON;
+            return true;
+        }
         if (path.reflections >= pc.max_bounces) {
             return false;
         }
         ++path.reflections;
-        vec3 normal = normalizeOrZero(hit.world_normal);
-        SceneMaterial material = scene_materials.materials[hit.data_id];
+        // The local response works on the incident side.
+        if (!entering) {
+            normal = -normal;
+        }
         connectSurfaceToSource(path, material, normal, normalization);
         vec3 outgoing;
         bool diffuse;
-        if (!reflectAtSurface(
+        bool transmitted;
+        if (!interactAtSurface(
             material,
             path.direction,
             normal,
@@ -194,9 +211,16 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
             path.energy_low,
             path.energy_high,
             outgoing,
-            diffuse
+            diffuse,
+            transmitted
         )) {
             return false;
+        }
+        if (transmitted) {
+            // Straight through: the unfolded path and the point its energy
+            // spreads from are unchanged, as after a mirror reflection.
+            path.origin = position - normal * RAY_EPSILON;
+            return true;
         }
         if (diffuse) {
             path.diffuse = true;

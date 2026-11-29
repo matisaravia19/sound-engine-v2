@@ -183,6 +183,7 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
                 id: 1,
                 absorption: [0.2; 8],
                 scattering: [0.0; 8],
+                transmission: [0.0; 8],
                 roughness: 0.0,
             })],
         })

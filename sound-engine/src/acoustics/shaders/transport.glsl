@@ -17,33 +17,47 @@
 //   and are connected to the source in the same way (diffraction.glsl).
 // - Connections crossing a strip are blocked: the paths that cross it and are
 //   deflected carry that energy, so it is counted once.
+// - Transmissive objects are closed meshes. Entering one, a path may pass
+//   through with its transmitted energy, and connections through it are
+//   attenuated by it; leaving it is free, so each object counts once.
 // - Deposits go to a band energy histogram; synthesis.rs turns it into a
 //   pressure IR.
 
 #include "bindings.glsl"
 #include "sampling.glsl"
 
-// Returns true when the open segment from `origin` toward the source is clear.
-// The caller is responsible for offsetting origin onto the intended side of the
-// current surface.
-bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
+// Returns true when the open segment from `origin` toward the source is clear
+// of opaque surfaces and strips, with the per-band energy fraction that the
+// transmissive surfaces on it let through. The caller is responsible for
+// offsetting origin onto the intended side of the current surface.
+bool traceVisibility(
+    vec3 origin,
+    vec3 direction,
+    float distance_to_source,
+    out vec4 transmittance_low,
+    out vec4 transmittance_high
+) {
+    transmittance_low = vec4(1.0);
+    transmittance_high = vec4(1.0);
     if (distance_to_source <= 2.0 * RAY_EPSILON) {
         return true;
     }
     // The segment counts as blocked unless visibility.rmiss.glsl clears it.
-    // Any hit terminates traversal and skips closest-hit shaders, so visibility
-    // needs no hit record of its own: the SBT offset is irrelevant and stays 0.
-    // Strips are tested by their intersection shader like in continuation
-    // traces, so a crossing blocks the connection. Miss index 1 selects
-    // visibility.rmiss.glsl.
+    // Without the opaque flag, surfaces run visibility.rahit.glsl: transmissive
+    // ones multiply the transmittance and are ignored, any other hit stands
+    // and terminates traversal. Strips are tested by their intersection shader
+    // like in continuation traces, so a crossing blocks the connection.
+    // Closest-hit shaders are skipped, so the hit records only matter for
+    // their any-hit stage. Miss index 1 selects visibility.rmiss.glsl.
     // tmin skips the offset origin's immediate neighborhood. Reducing tmax by
     // the same tolerance prevents geometry at the source endpoint from
     // incorrectly classifying the connection as blocked.
+    visibility_payload.transmittance_low = vec4(1.0);
+    visibility_payload.transmittance_high = vec4(1.0);
     visibility_payload.occluded = 1u;
     traceRayEXT(
         tlas,
-        gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT
-            | gl_RayFlagsSkipClosestHitShaderEXT,
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
         CONTINUATION_GEOMETRY_MASK,
         0,
         0,
@@ -54,6 +68,8 @@ bool traceVisibility(vec3 origin, vec3 direction, float distance_to_source) {
         max(distance_to_source - RAY_EPSILON, RAY_EPSILON),
         1
     );
+    transmittance_low = visibility_payload.transmittance_low;
+    transmittance_high = visibility_payload.transmittance_high;
     return visibility_payload.occluded == 0u;
 }
 
