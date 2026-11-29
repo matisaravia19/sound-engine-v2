@@ -57,6 +57,9 @@ pub struct Material {
     /// relative to the incident pressure, under the `exp(j omega t)`
     /// convention: a limp panel lags, so its phase is negative.
     pub transmission_phase: BandValues,
+    /// Phase in radians per octave band that specularly reflected pressure
+    /// gains relative to the incident pressure, under the same convention.
+    pub reflection_phase: BandValues,
     /// Retained for scene compatibility; the energy transport does not use it,
     /// since reflections are either ideal mirrors or Lambert scattering.
     pub roughness: f32,

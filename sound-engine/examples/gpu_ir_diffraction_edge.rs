@@ -396,6 +396,7 @@ fn diffraction_scene_with_edges(
             scattering: [0.0; 8],
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
+            reflection_phase: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {
@@ -466,6 +467,7 @@ fn doorway_scene() -> SceneDescription {
             scattering: [0.12; 8],
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
+            reflection_phase: [0.0; 8],
             roughness: 0.15,
         }],
         objects: vec![SceneObject {

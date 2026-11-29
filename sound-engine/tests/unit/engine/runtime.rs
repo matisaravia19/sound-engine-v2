@@ -185,6 +185,7 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
                 scattering: [0.0; 8],
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.0,
             })],
         })

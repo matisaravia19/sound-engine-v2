@@ -131,6 +131,7 @@ fn apply_updates_can_add_reassign_and_remove_materials_in_order() {
                     scattering: [0.2; 8],
                     transmission: [0.0; 8],
                     transmission_phase: [0.0; 8],
+                    reflection_phase: [0.0; 8],
                     roughness: 0.2,
                 }),
                 SceneUpdate::SetMaterial {
@@ -179,6 +180,7 @@ fn populated_store() -> SceneStore {
                 scattering: [0.1; 8],
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1), object(20, 2)],
@@ -234,6 +236,7 @@ fn load_accepts_valid_diffraction_edges() {
                 scattering: [0.1; 8],
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1)],
@@ -259,6 +262,7 @@ fn load_rejects_invalid_diffraction_edges() {
                 scattering: [0.1; 8],
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.1,
             }],
             objects: vec![object(10, 1)],
@@ -285,6 +289,7 @@ fn load_rejects_diffraction_angles_outside_exterior_range() {
                     scattering: [0.1; 8],
                     transmission: [0.0; 8],
                     transmission_phase: [0.0; 8],
+                    reflection_phase: [0.0; 8],
                     roughness: 0.1,
                 }],
                 objects: vec![object(10, 1)],
@@ -341,6 +346,7 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
                 scattering: [0.1; 8],
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.1,
             };
             match field {

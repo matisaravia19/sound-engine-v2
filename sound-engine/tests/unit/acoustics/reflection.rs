@@ -1,10 +1,14 @@
 //! Hardware regressions for specular reflections connected through their
 //! Fresnel zones.
 
-use super::synthesis::{BAND_COUNT, ENERGY_COHERENT, ENERGY_DIFFUSE, energy_index};
+use super::synthesis::{
+    BAND_COUNT, ENERGY_COHERENT, ENERGY_COHERENT_COS, ENERGY_COHERENT_SIN, ENERGY_DIFFUSE,
+    energy_index,
+};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
+use crate::core::units::SPEED_OF_SOUND_METERS_PER_SECOND;
 use crate::gpu::backend::VkBackend;
 use crate::scene::{Material, MeshAsset, SceneDescription, SceneManager, SceneObject};
 use crate::{ListenerPose, PointSource};
@@ -47,6 +51,7 @@ fn plates(
             scattering,
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
+            reflection_phase: [0.0; 8],
             roughness: 0.0,
         }],
         objects: vec![SceneObject {
@@ -151,6 +156,51 @@ fn a_large_mirror_reflects_the_image_source_energy_in_every_band() -> SoundResul
             assert!(
                 (swapped[band] - 1.0).abs() < 0.03,
                 "band {band}: {swapped:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
+fn specular_reflections_add_the_material_phase_once_per_bounce() -> SoundResult<()> {
+    // Between a floor and a ceiling, the first-order images arrive with one
+    // reflection phase and the second-order ones with two. Each image source
+    // arrives at its exact delay, so its phase is read from the samples there.
+    const PHASE: [f32; 8] = [0.1, 0.3, 0.5, 0.7, 0.9, 1.1, 1.3, 1.5];
+    let gpu = VkBackend::new()?;
+    let pipeline = pipeline_with_bounces(&gpu, 1_048_576, 2)?;
+    let mut scene = plates(150.0, &[0.0, 3.0], [0.0; 8], [0.0; 8]);
+    scene.materials[0].reflection_phase = PHASE;
+    let mut manager = SceneManager::new();
+    manager.load(scene)?;
+    let (source, listener) = (vec3(0.0, 0.0, 1.0), vec3(2.0, 0.5, 1.4));
+    let query = AcousticQuery {
+        query_id: 0,
+        source: PointSource::new(source),
+        listener: ListenerPose::new(listener, Vec3::X, Vec3::Z),
+    }
+    .canonicalized()?;
+    let energy = pipeline.trace_band_energy(&gpu, &mut manager, &query)?;
+    for (image_z, reflections) in [(-1.0, 1), (5.0, 1), (7.0, 2), (-5.0, 2)] {
+        let image = vec3(source.x, source.y, image_z);
+        let sample = (image.distance(listener) / SPEED_OF_SOUND_METERS_PER_SECOND * 48_000.0)
+            .round() as usize;
+        for band in 0..BAND_COUNT {
+            let [cos, sin] = [ENERGY_COHERENT_COS, ENERGY_COHERENT_SIN].map(|kind| {
+                (sample - 2..=sample + 2)
+                    .map(|at| f64::from(energy[energy_index(at, 0, kind, band)]))
+                    .sum::<f64>()
+            });
+            let expected = f64::from(PHASE[band]) * f64::from(reflections);
+            let error = (sin.atan2(cos) - expected + std::f64::consts::PI)
+                .rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI;
+            assert!(
+                cos.hypot(sin) > 0.0 && error.abs() < 1.0e-3,
+                "image z={image_z}, band {band}: phase {} expected {expected}",
+                sin.atan2(cos)
             );
         }
     }

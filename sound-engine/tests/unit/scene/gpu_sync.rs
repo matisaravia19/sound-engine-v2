@@ -18,6 +18,7 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
         scattering: [0.0; 8],
         transmission: [0.0; 8],
         transmission_phase: [0.0; 8],
+        reflection_phase: [0.0; 8],
         roughness: 0.0,
     };
     let object = SceneObject {

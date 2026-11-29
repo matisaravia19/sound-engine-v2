@@ -87,6 +87,7 @@ fn exercise_engine_lifecycle(gpu: &Arc<VkBackend>) {
                 scattering: [0.0; 8],
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.0,
             }],
             objects: vec![SceneObject {

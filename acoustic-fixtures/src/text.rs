@@ -92,6 +92,7 @@ fn parse_scene_row(
                 scattering: [scattering; BAND_COUNT],
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.0,
             });
         }
@@ -107,6 +108,7 @@ fn parse_scene_row(
                 scattering,
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.0,
             });
         }

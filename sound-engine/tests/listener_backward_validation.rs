@@ -84,6 +84,7 @@ fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
                 scattering: [0.0; 8],
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
                 roughness: 0.0,
             });
             let mut settings = config(65_536, 1);
@@ -280,6 +281,7 @@ fn wall_scene(vertices: Vec<Vec3>, absorption: f32, roughness: f32) -> SceneDesc
             scattering: [0.0; 8],
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
+            reflection_phase: [0.0; 8],
             roughness,
         }],
         objects: vec![SceneObject {

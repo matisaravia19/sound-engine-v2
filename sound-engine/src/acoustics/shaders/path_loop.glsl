@@ -52,7 +52,8 @@ bool canTracePath(ListenerPath path) {
 // `origin` is clear, deposits the path's energy times the per-band weights,
 // which hold the vertex response and the spreading of the last leg, and by
 // the transmittance of the transmissive objects the segment crosses, at the
-// given total path length and with the phase of the path and the segment.
+// given total path length. Its phase sums the path's, the vertex response's
+// and the segment's.
 void connectToSource(
     ListenerPath path,
     vec3 origin,
@@ -60,7 +61,9 @@ void connectToSource(
     float arrival_length,
     uint kind,
     vec4 weight_low,
-    vec4 weight_high
+    vec4 weight_high,
+    vec4 vertex_phase_low,
+    vec4 vertex_phase_high
 ) {
     if (all(equal(weight_low, vec4(0.0))) && all(equal(weight_high, vec4(0.0)))) {
         return;
@@ -89,8 +92,8 @@ void connectToSource(
         kind,
         path.energy_low * weight_low * transmittance_low * normalization,
         path.energy_high * weight_high * transmittance_high * normalization,
-        path.phase_low + phase_low,
-        path.phase_high + phase_high
+        path.phase_low + vertex_phase_low + phase_low,
+        path.phase_high + vertex_phase_high + phase_high
     );
 }
 
@@ -138,7 +141,9 @@ void connectSurfaceToSource(
             path.spreading_start + mirror_length,
             path.diffuse ? ENERGY_DIFFUSE : ENERGY_COHERENT,
             weight_low * specular_low,
-            weight_high * specular_high
+            weight_high * specular_high,
+            material.reflection_phase_low,
+            material.reflection_phase_high
         );
     }
     if (any(greaterThan(max(diffuse_low, diffuse_high), vec4(0.0)))) {
@@ -151,7 +156,9 @@ void connectSurfaceToSource(
             path.distance + source_distance,
             ENERGY_DIFFUSE,
             diffuse_low * lambert,
-            diffuse_high * lambert
+            diffuse_high * lambert,
+            vec4(0.0),
+            vec4(0.0)
         );
     }
 }
@@ -240,6 +247,9 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
         if (diffuse) {
             path.diffuse = true;
             path.spreading_start = path.distance;
+        } else {
+            path.phase_low += material.reflection_phase_low;
+            path.phase_high += material.reflection_phase_high;
         }
         path.direction = outgoing;
         path.origin = position + normal * RAY_EPSILON;
@@ -268,7 +278,9 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
             path.spreading_start + stationary_length,
             path.diffuse ? ENERGY_DIFFUSE : ENERGY_COHERENT,
             weight_low,
-            weight_high
+            weight_high,
+            vec4(0.0),
+            vec4(0.0)
         );
         path.direction = sampleDeflection(
             edge,

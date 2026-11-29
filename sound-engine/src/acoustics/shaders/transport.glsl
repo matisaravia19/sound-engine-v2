@@ -21,8 +21,11 @@
 //   through with its transmitted energy, and connections through it are
 //   attenuated by it; leaving it is free, so each object counts once.
 // - Paths carry a pressure phase per band besides their energy, gained only
-//   where a material defines one (transmission). Interactions are sampled by
-//   energy; the phase is deterministic along a path, so it rides along.
+//   where a material defines one (transmission and specular reflection).
+//   Interactions are sampled by energy; the phase is deterministic along a
+//   path, so it rides along. Diffuse arrivals are synthesized with random
+//   signs, and UBD deflection redistributes the total field's energy near an
+//   edge without a separate edge wave, so neither has a phase.
 // - Deposits go to a band energy histogram that also stores the
 //   energy-weighted phase of coherent arrivals; synthesis.rs turns it into a
 //   pressure IR.

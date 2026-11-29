@@ -76,6 +76,7 @@ fn materials() -> Vec<Material> {
             scattering: [0.0; 8],
             transmission: TRANSMISSION,
             transmission_phase: TRANSMISSION_PHASE,
+            reflection_phase: [0.0; 8],
             roughness: 0.0,
         },
         Material {
@@ -84,6 +85,7 @@ fn materials() -> Vec<Material> {
             scattering: [0.0; 8],
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
+            reflection_phase: [0.0; 8],
             roughness: 0.0,
         },
     ]

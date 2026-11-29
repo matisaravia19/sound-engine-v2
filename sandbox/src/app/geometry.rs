@@ -203,6 +203,7 @@ pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
             scattering: [0.12; 8],
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
+            reflection_phase: [0.0; 8],
             roughness: 0.15,
         }],
         objects: vec![SceneObject {

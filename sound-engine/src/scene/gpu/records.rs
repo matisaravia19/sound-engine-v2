@@ -17,6 +17,8 @@ pub(super) struct GpuMaterial {
     pub(super) transmission: [f32; BAND_COUNT],
     /// Phase in radians gained by the transmitted pressure, per band.
     pub(super) transmission_phase: [f32; BAND_COUNT],
+    /// Phase in radians gained by specularly reflected pressure, per band.
+    pub(super) reflection_phase: [f32; BAND_COUNT],
 }
 
 impl From<&Material> for GpuMaterial {
@@ -27,6 +29,7 @@ impl From<&Material> for GpuMaterial {
             scattering: material.scattering.map(|value| value.clamp(0.0, 1.0)),
             transmission: material.transmission.map(|value| value.clamp(0.0, 1.0)),
             transmission_phase: material.transmission_phase,
+            reflection_phase: material.reflection_phase,
         }
     }
 }

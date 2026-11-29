@@ -13,6 +13,9 @@ struct SceneMaterial {
     // Phase in radians the transmitted pressure gains (exp(j omega t)).
     vec4 transmission_phase_low;
     vec4 transmission_phase_high;
+    // Phase in radians specularly reflected pressure gains.
+    vec4 reflection_phase_low;
+    vec4 reflection_phase_high;
 };
 
 layout(std430, set = 0, binding = 3) readonly buffer SceneMaterialBuffer {
