@@ -66,7 +66,7 @@ impl AcousticsEngine {
     }
 
     /// Builds or reuses a GPU-resident acoustic impulse response for a source/listener pair.
-    pub fn build_impulse_response_gpu(
+    pub(crate) fn build_impulse_response_gpu(
         &mut self,
         gpu: &VkBackend,
         source: PointSource,
