@@ -81,6 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     maximum_path_length: 343.0 * 2048.0 / 48_000.0,
                     minimum_throughput: 0.0,
                     sampling_seed: seed,
+                    air: None,
                 },
                 binaural: BinauralConfig::default(),
             };

@@ -114,6 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 maximum_path_length: 343.0 * 0.04,
                 minimum_throughput: 0.0,
                 sampling_seed: seed,
+                air: Some(AirConditions::STANDARD),
             },
             binaural: BinauralConfig::default(),
         };

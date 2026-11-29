@@ -372,6 +372,7 @@ fn acoustic_config_with_bounces(max_bounces: u32) -> AcousticPipelineConfig {
             maximum_path_length: 343.0,
             minimum_throughput: 1.0e-6,
             sampling_seed: 0,
+            air: None,
         },
         binaural: Default::default(),
     }

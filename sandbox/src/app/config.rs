@@ -1,6 +1,7 @@
 //! Default audio and acoustic budgets for interactive playback.
 use sound_engine::core::config::{
-    AcousticsConfig, AuralizationConfig, EngineConfig, IrCacheConfig, OutputChannels, SoundConfig,
+    AcousticsConfig, AirConditions, AuralizationConfig, EngineConfig, IrCacheConfig,
+    OutputChannels, SoundConfig,
 };
 
 use sound_engine::core::error::{SoundError, SoundResult};
@@ -25,6 +26,7 @@ fn engine_config(sample_rate: u32) -> EngineConfig {
             maximum_path_length: 343.0,
             minimum_throughput: 1.0e-6,
             sampling_seed: 0,
+            air: Some(AirConditions::STANDARD),
         },
         cache: IrCacheConfig::default(),
         binaural: Default::default(),

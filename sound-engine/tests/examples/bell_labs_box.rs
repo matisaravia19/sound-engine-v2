@@ -23,6 +23,7 @@ fn diffraction_requires_visible_ray_traced_geometry() {
             maximum_path_length: 14.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
+            air: None,
         },
         binaural: BinauralConfig::default(),
     };
@@ -94,6 +95,7 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
             maximum_path_length: 50.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
+            air: None,
         },
         binaural: BinauralConfig::default(),
     };

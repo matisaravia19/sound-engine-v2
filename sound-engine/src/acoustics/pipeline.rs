@@ -52,6 +52,10 @@ struct ListenerTracePushConstants {
     minimum_throughput: f32,
     head_radius_meters: f32,
     max_ild_db: f32,
+    /// Aligns the following vec4 members to 16 bytes.
+    _pad: [f32; 3],
+    /// Energy absorption of air per meter, bands 0-7; zero for lossless air.
+    air_absorption: [f32; 8],
 }
 
 impl AcousticPipeline {
@@ -220,6 +224,12 @@ impl AcousticPipeline {
             minimum_throughput: self.config.tracing.minimum_throughput,
             head_radius_meters: self.config.binaural.head_radius_meters,
             max_ild_db: self.config.binaural.max_ild_db,
+            _pad: [0.0; 3],
+            air_absorption: self
+                .config
+                .tracing
+                .air
+                .map_or([0.0; 8], |air| air.energy_absorption_per_meter()),
         };
         let mut record_ms = 0.0;
         // Scene traversal data, pipeline and IR storage are retained until the wait below.

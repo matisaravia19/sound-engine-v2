@@ -68,6 +68,15 @@ fn pipeline_with_bounces(
     rays: u32,
     bounces: u32,
 ) -> SoundResult<AcousticPipeline> {
+    pipeline_with_air(gpu, rays, bounces, None)
+}
+
+fn pipeline_with_air(
+    gpu: &VkBackend,
+    rays: u32,
+    bounces: u32,
+    air: Option<AirConditions>,
+) -> SoundResult<AcousticPipeline> {
     AcousticPipeline::new(
         gpu,
         AcousticPipelineConfig {
@@ -82,6 +91,7 @@ fn pipeline_with_bounces(
                 maximum_path_length: 300.0,
                 minimum_throughput: 0.0,
                 sampling_seed: 17,
+                air,
             },
             binaural: BinauralConfig::default(),
         },
@@ -210,6 +220,32 @@ fn per_band_materials_match_uniform_materials_band_by_band() -> SoundResult<()> 
         )?;
         let ratio = mixed[band] / uniform[band];
         println!("band {band}: mixed / uniform = {ratio:.4}");
+        assert!((ratio - 1.0).abs() < 0.03, "band {band}: {ratio}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
+fn air_absorbs_each_arrival_over_its_path_length() -> SoundResult<()> {
+    // Direct sound and the mirror reflection lose exp(-m L) over their own
+    // lengths L, band by band.
+    let gpu = VkBackend::new()?;
+    let pipeline = pipeline_with_air(&gpu, 1_048_576, 1, Some(AirConditions::STANDARD))?;
+    let absorption = AirConditions::STANDARD.energy_absorption_per_meter();
+    let (source, listener) = (vec3(-20.0, 3.0, 6.0), vec3(25.0, -4.0, 4.0));
+    let image = vec3(source.x, source.y, -source.z);
+    let direct_length = f64::from(source.distance(listener));
+    let image_length = f64::from(image.distance(listener));
+    let traced = indirect_energy(&gpu, &pipeline, plate(150.0), source, listener)?;
+    for band in 0..BAND_COUNT {
+        let m = f64::from(absorption[band]);
+        // indirect_energy subtracts the lossless direct sound.
+        let total = traced[band] + 1.0 / (direct_length * direct_length);
+        let expected = (-m * direct_length).exp() / (direct_length * direct_length)
+            + (-m * image_length).exp() / (image_length * image_length);
+        let ratio = total / expected;
+        println!("band {band}: traced / expected = {ratio:.4}");
         assert!((ratio - 1.0).abs() < 0.03, "band {band}: {ratio}");
     }
     Ok(())

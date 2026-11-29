@@ -11,7 +11,8 @@ use timing::percentile;
 use glam::{Vec3, vec3};
 use sound_engine::auralization::SoundAsset;
 use sound_engine::core::config::{
-    AcousticsConfig, AuralizationConfig, EngineConfig, IrCacheConfig, OutputChannels, SoundConfig,
+    AcousticsConfig, AirConditions, AuralizationConfig, EngineConfig, IrCacheConfig,
+    OutputChannels, SoundConfig,
 };
 use sound_engine::core::error::{SoundError, SoundResult};
 use sound_engine::scene::SceneDescription;
@@ -249,6 +250,7 @@ fn engine_config(output_channels: OutputChannels) -> EngineConfig {
             maximum_path_length: 343.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
+            air: Some(AirConditions::STANDARD),
         },
         cache: IrCacheConfig::default(),
         binaural: Default::default(),

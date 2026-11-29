@@ -88,4 +88,7 @@ layout(push_constant) uniform PushConstants {
     layout(offset = 72) float minimum_throughput;
     layout(offset = 76) float head_radius_meters;
     layout(offset = 80) float max_ild_db;
+    // Energy absorption of air per meter, bands 0-3 and 4-7.
+    layout(offset = 96) vec4 air_absorption_low;
+    layout(offset = 112) vec4 air_absorption_high;
 } pc;

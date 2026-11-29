@@ -120,6 +120,9 @@ pub struct AcousticsConfig {
     pub minimum_throughput: f32,
     /// Stable seed used to scramble listener directions and continuation samples.
     pub sampling_seed: u32,
+    /// Air whose absorption attenuates every arrival by its path length, or
+    /// `None` for lossless air (as analytical references assume).
+    pub air: Option<AirConditions>,
 }
 
 impl AcousticsConfig {
@@ -140,7 +143,84 @@ impl AcousticsConfig {
                 "minimum_throughput must be finite and non-negative",
             ));
         }
+        if let Some(air) = self.air {
+            air.validate()?;
+        }
         Ok(())
+    }
+}
+
+/// Air state that sets the atmospheric absorption of ISO 9613-1.
+///
+/// It only attenuates sound; delays still use the fixed speed of sound
+/// `SPEED_OF_SOUND_METERS_PER_SECOND`, which matches [`AirConditions::STANDARD`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AirConditions {
+    /// Air temperature in degrees Celsius, in `[-20, 50]`.
+    pub temperature_celsius: f32,
+    /// Relative humidity in percent, in `[0, 100]`.
+    pub relative_humidity_percent: f32,
+    /// Atmospheric pressure in kilopascals, finite and positive.
+    pub pressure_kilopascals: f32,
+}
+
+impl AirConditions {
+    /// 20 degrees Celsius, 50% relative humidity, one standard atmosphere.
+    pub const STANDARD: Self = Self {
+        temperature_celsius: 20.0,
+        relative_humidity_percent: 50.0,
+        pressure_kilopascals: 101.325,
+    };
+
+    /// Checks the ranges the ISO 9613-1 formulas cover.
+    pub(crate) fn validate(self) -> SoundResult<()> {
+        if !self.temperature_celsius.is_finite()
+            || !(-20.0..=50.0).contains(&self.temperature_celsius)
+            || !self.relative_humidity_percent.is_finite()
+            || !(0.0..=100.0).contains(&self.relative_humidity_percent)
+            || !self.pressure_kilopascals.is_finite()
+            || self.pressure_kilopascals <= 0.0
+        {
+            return Err(SoundError::invalid_argument(
+                "air conditions need a temperature in [-20, 50] C, a relative humidity in \
+                 [0, 100]% and a positive pressure",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Pure-tone attenuation in decibels per meter at `frequency_hz`, from
+    /// ISO 9613-1 (oxygen and nitrogen relaxation plus classical absorption).
+    pub fn attenuation_db_per_meter(self, frequency_hz: f64) -> f64 {
+        const REFERENCE_PRESSURE: f64 = 101.325;
+        const REFERENCE_TEMPERATURE: f64 = 293.15;
+        const TRIPLE_POINT: f64 = 273.16;
+        let pressure = f64::from(self.pressure_kilopascals) / REFERENCE_PRESSURE;
+        let temperature = (f64::from(self.temperature_celsius) + 273.15) / REFERENCE_TEMPERATURE;
+        let kelvin = temperature * REFERENCE_TEMPERATURE;
+        // Molar concentration of water vapour, in percent.
+        let saturation = 10_f64.powf(-6.8346 * (TRIPLE_POINT / kelvin).powf(1.261) + 4.6151);
+        let humidity = f64::from(self.relative_humidity_percent) * saturation / pressure;
+        let oxygen = pressure * (24.0 + 4.04e4 * humidity * (0.02 + humidity) / (0.391 + humidity));
+        let nitrogen = pressure
+            * temperature.powf(-0.5)
+            * (9.0 + 280.0 * humidity * (-4.170 * (temperature.powf(-1.0 / 3.0) - 1.0)).exp());
+        let f2 = frequency_hz * frequency_hz;
+        8.686
+            * f2
+            * (1.84e-11 / pressure * temperature.sqrt()
+                + temperature.powf(-2.5)
+                    * (0.01275 * (-2239.1 / kelvin).exp() / (oxygen + f2 / oxygen)
+                        + 0.1068 * (-3352.0 / kelvin).exp() / (nitrogen + f2 / nitrogen)))
+    }
+
+    /// Energy attenuation coefficient per meter for each traced octave band,
+    /// taken at the band centre: energy falls as `exp(-m d)` over `d` meters.
+    pub fn energy_absorption_per_meter(self) -> [f32; crate::scene::BAND_COUNT] {
+        crate::scene::BAND_CENTERS_HZ.map(|frequency| {
+            (self.attenuation_db_per_meter(f64::from(frequency)) * std::f64::consts::LN_10 / 10.0)
+                as f32
+        })
     }
 }
 

@@ -17,6 +17,7 @@ fn test_config() -> AcousticPipelineConfig {
             maximum_path_length: 343.0,
             minimum_throughput: 0.0,
             sampling_seed: 0,
+            air: None,
         },
         binaural: crate::core::config::BinauralConfig::default(),
     }
@@ -247,7 +248,11 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
 
 #[test]
 fn push_constants_match_shader_layout() {
-    assert_eq!(size_of::<ListenerTracePushConstants>(), 84);
+    assert_eq!(size_of::<ListenerTracePushConstants>(), 128);
+    assert_eq!(
+        std::mem::offset_of!(ListenerTracePushConstants, air_absorption),
+        96
+    );
     assert_eq!(
         std::mem::offset_of!(ListenerTracePushConstants, minimum_throughput),
         72

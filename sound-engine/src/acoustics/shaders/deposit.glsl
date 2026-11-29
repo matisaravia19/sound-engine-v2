@@ -39,6 +39,11 @@ void depositEnergy(
         return;
     }
 
+    // Air absorbs exp(-m d) of the energy over the whole acoustic length, which
+    // every arrival carries, so it is applied once here.
+    low *= exp(-pc.air_absorption_low * path_length);
+    high *= exp(-pc.air_absorption_high * path_length);
+
     float center_sample_position =
         path_length / max(pc.speed_of_sound, RAY_EPSILON) * float(pc.sample_rate);
 

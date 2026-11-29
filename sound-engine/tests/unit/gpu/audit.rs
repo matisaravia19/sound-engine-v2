@@ -52,6 +52,7 @@ fn exercise_engine_lifecycle(gpu: &Arc<VkBackend>) {
             maximum_path_length: 100.0,
             minimum_throughput: 0.0,
             sampling_seed: 0,
+            air: None,
         },
         cache: Default::default(),
         binaural: Default::default(),

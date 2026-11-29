@@ -376,6 +376,7 @@ fn acoustic_config(
             maximum_path_length: MAXIMUM_PATH_LENGTH as f32,
             minimum_throughput: 0.0,
             sampling_seed,
+            air: None,
         },
         binaural: Default::default(),
     }

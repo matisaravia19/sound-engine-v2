@@ -34,6 +34,7 @@ fn invalid_configuration_is_rejected_before_initializing_vulkan() {
             maximum_path_length: 100.0,
             minimum_throughput: 0.0,
             sampling_seed: 0,
+            air: None,
         },
         cache: IrCacheConfig::default(),
         binaural: BinauralConfig::default(),

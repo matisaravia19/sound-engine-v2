@@ -72,6 +72,7 @@ fn measure_gpu() -> SoundResult<()> {
             maximum_path_length: 100.0,
             minimum_throughput: 0.0,
             sampling_seed: 0,
+            air: Some(AirConditions::STANDARD),
         },
         cache: Default::default(),
         binaural: Default::default(),

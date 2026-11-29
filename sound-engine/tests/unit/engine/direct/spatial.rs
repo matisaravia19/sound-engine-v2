@@ -20,6 +20,7 @@ fn preflight_config() -> EngineConfig {
             maximum_path_length: 15.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
+            air: None,
         },
         cache: IrCacheConfig::default(),
         binaural: BinauralConfig::default(),
@@ -355,6 +356,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
             maximum_path_length: 15.0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
+            air: None,
         },
         cache: IrCacheConfig {
             max_entries: 0,

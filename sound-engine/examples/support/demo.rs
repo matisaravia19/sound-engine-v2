@@ -2,7 +2,8 @@
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::auralization::SoundAsset;
 use sound_engine::core::config::{
-    AcousticsConfig, AuralizationConfig, EngineConfig, IrCacheConfig, OutputChannels, SoundConfig,
+    AcousticsConfig, AirConditions, AuralizationConfig, EngineConfig, IrCacheConfig,
+    OutputChannels, SoundConfig,
 };
 use sound_engine::core::error::SoundResult;
 use sound_engine::scene::{Material, MeshAsset, SceneDescription, SceneObject};
@@ -25,6 +26,7 @@ pub fn engine_config() -> EngineConfig {
             maximum_path_length: 343.0,
             minimum_throughput: 1.0e-6,
             sampling_seed: 0,
+            air: Some(AirConditions::STANDARD),
         },
         cache: IrCacheConfig::default(),
         binaural: Default::default(),
