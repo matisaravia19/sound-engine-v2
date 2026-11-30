@@ -50,6 +50,15 @@ strip, the two may partly count the same sound.
   heavy panel (mass law) the phase is close to -90 degrees: it is what makes
   the transmitted sound a causal tail instead of a symmetric smear.
 
+### Diffuse scattering
+
+- A diffuse hit is treated like any other arrival: connect the hit point to
+  the source and add the arrival at the real length of that route (listener,
+  hit point, source), weighted by the scattering lobe.
+- It gets a random up-or-down flip, which stays with the ray for the rest of
+  its path. Physically, pieces scattered by a rough wall don't line up.
+- No extra scaling for now (see the TODO below).
+
 ### Reflection phase
 
 - Materials give a reflection phase per band, applied to mirror echoes. Zero
@@ -85,22 +94,6 @@ timing.
 
 ## Open decisions
 
-### Diffuse scattering
-
-Proposal: treat a diffuse hit like any other arrival. Connect the hit point
-to the source and deposit at the real length of that route
-(listener, hit point, source), weighted by the scattering lobe. Two
-adjustments, both because each diffuse ray stands for its own small piece of
-the wall rather than for a share of one echo:
-
-- Its contribution is scaled by the square root of its share, not the share
-  itself, so the total loudness does not depend on the number of rays.
-- It gets a random phase, so rays that happen to land in the same sample do
-  not pile up. Physically, pieces scattered by a rough wall arrive with
-  unrelated phases.
-
-Both stay with the ray for the rest of its path.
-
 ### Diffraction
 
 The current edge model (UBD) only describes energy: how much bends where, not
@@ -110,6 +103,16 @@ with which amplitude or phase. Options:
   root scaling). Quick.
 - Replace it with an edge model that gives amplitudes (the classic ray-based
   diffraction formulas). More correct, bigger change.
+
+## TODO
+
+- Revisit the scaling of diffuse rays. Claude argued that each flipped
+  diffuse ray should carry the square root of its share, or the scattered
+  sound changes loudness with the number of rays; the user is not convinced,
+  and the supporting test assumed random flips for the real wall, so it was
+  biased. Settle it with a test that assumes nothing: a simulated bumpy wall
+  (real positions and heights, nothing flipped by hand), then compare which
+  ray scaling reproduces it at different ray counts.
 
 ## Findings to keep in mind
 
