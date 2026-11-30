@@ -41,10 +41,6 @@ void main() {
     path.spreading_start = 0.0;
     path.random_state = hashState(ray_index ^ pc.sampling_seed ^ 0xa511e9b3u);
     path.reflections = 0u;
-    path.edge_sources = 0u;
-    path.pending_edge = NO_PENDING_EDGE;
-    path.pending_origin = vec3(0.0);
-    path.pending_point = vec3(0.0);
 
     // Keep the estimator's spherical measure separate from local path weights.
     float normalization = 4.0 * PI / float(pc.listener_ray_count);

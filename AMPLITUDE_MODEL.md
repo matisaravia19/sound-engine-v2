@@ -81,22 +81,26 @@ sources:
   direct sound being cut at the shadow boundary. No phase is needed.
 - How much edge a crossing stands for comes from how densely rays cross the
   strip. The strip width only changes how many rays sample the edge.
-- After the connection, the ray either continues straight on, or (half the
-  time, up to twice per path) continues from the edge point in a random
-  direction, as the sound that edge point sends on. That lets sound bend over
+- After the connection, the ray either goes straight on, or (half the time)
+  bends at the edge point into a random direction, as the sound that edge
+  point sends that way. A bend is an interaction like a wall bounce: it
+  counts toward the bounce limit, and its factor depends only on the
+  directions the sound arrives from and leaves in. That lets sound bend over
   two edges in a row (over a thick object) or reach a wall after an edge.
-  The edge's directivity depends on where its sound goes, so it is applied
-  at the ray's next stop: the next edge point, or the wall it hits.
-- Two edges sharing a face (the two top corners of a block): the face doubles
-  the pressure between them, and the second edge would count that doubling
-  again, so the pair is halved.
 
-Approximation: after an edge, a mirror bounce's later stops are treated as
-lying where the ray first hit, for the edge's directivity.
+Approximation: the second edge's point is the one beside where the ray
+crossed its strip, but the bend's factor uses the direction the ray went. With
+strips wide compared to the object, this is too loud: over a 1 m thick block,
+28% with 4 m strips, 11% with 1 m, within noise at 0.25 m.
+
+Known problem: the edge factor grows very large in a few narrow directions
+(straight past the edge, and the mirror directions off its faces). Bending in
+a uniformly random direction rarely lands there, but when it does that ray
+gets a huge value: loud spikes that jump around as the listener moves.
 
 Checks: traced edge sound matches integrating the edge formula along the
-whole edge (within 0.01% for one edge, 0.4% for two edges over a thick
-barrier); the total sound stays continuous across the shadow boundary; the
+whole edge (within 0.01% for one edge; for two edges over a thick barrier,
+see the approximation above); the total sound stays continuous across the shadow boundary; the
 analytical diffraction cases match the exact reference within 0.5 dB.
 
 ## What phase means in this model

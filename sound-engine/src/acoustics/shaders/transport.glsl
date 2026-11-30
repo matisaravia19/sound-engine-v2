@@ -21,8 +21,9 @@
 // - Diffraction strips only find edges. A path crossing one picks the edge
 //   point beside the crossing and connects it to the source as a secondary
 //   source of the Biot-Tolstoy-Medwin edge model (diffraction.glsl). It then
-//   continues straight, or from the edge point in a new direction, which lets
-//   sound bend over two edges in a row or reach a wall after an edge.
+//   goes straight on, or bends at the edge point into a new direction, an
+//   interaction like a reflection, which lets sound bend over two edges in a
+//   row or reach a wall after an edge.
 // - Deposits go to a complex amplitude histogram; synthesis.rs turns it into
 //   a pressure IR.
 

@@ -1,14 +1,9 @@
 // One listener-originated path, traced iteratively. Local responses live in
 // surface.glsl and diffraction.glsl; deposition in deposit.glsl.
 
-// Upper bound on edge sources a path continues from, so sound can bend over
-// two edges in a row (over a thick object) without paths looping on edges.
-const uint MAX_EDGE_SOURCES = 2u;
-// Chance that a path crossing a strip continues from the edge point rather
-// than straight on, when it still may.
+// Chance that a path crossing a strip bends at the edge point rather than
+// going straight on, when it may still interact.
 const float EDGE_SOURCE_PROBABILITY = 0.5;
-// `pending_edge` of a path whose last edge source has been applied.
-const uint NO_PENDING_EDGE = 0xffffffffu;
 
 struct ListenerPath {
     // Epsilon-offset origin used only for traversal.
@@ -25,32 +20,14 @@ struct ListenerPath {
     // Acoustic length from the listener to `vertex`.
     float distance;
     // `distance` at the point the path's sound last spread from: the
-    // listener or a diffuse reflection. Mirror reflections and strip
-    // crossings keep it, so `distance - spreading_start` is the unfolded
+    // listener, a diffuse reflection or an edge bend. Mirror reflections and
+    // straight strip crossings keep it, so `distance - spreading_start` is the unfolded
     // distance that Fresnel zones and edge sources are computed with.
     float spreading_start;
     uint random_state;
+    // Interactions so far: surface reflections and edge bends.
     uint reflections;
-    // Edge points the path has continued from.
-    uint edge_sources;
-    // The last edge source, whose directivity depends on the path's next
-    // vertex and so waits for it: its edge index (NO_PENDING_EDGE when none),
-    // the point the sound reached it from, and the edge point.
-    uint pending_edge;
-    vec3 pending_origin;
-    vec3 pending_point;
 };
-
-// Directivity of the pending edge source toward `receiver`; one when the path
-// has none.
-float pendingEdgeFactor(ListenerPath path, vec3 receiver) {
-    if (path.pending_edge == NO_PENDING_EDGE) {
-        return 1.0;
-    }
-    return edgeDirectivity(
-        diffraction_edges.edges[path.pending_edge], path.pending_origin, path.pending_point, receiver
-    );
-}
 
 bool canTracePath(ListenerPath path) {
     vec4 strongest = max(powerLow(path.amplitude), powerHigh(path.amplitude));
@@ -85,16 +62,12 @@ void connectToSource(
 // Connects a surface hit to the source through both parts of its response:
 // the specular Fresnel window, at the mirror path's length and phase, and the
 // Lambert lobe, sqrt(R s cos / PI) / d, at its own route's length with a
-// random sign. A pending edge source sends the mirror part toward the source's
-// image and the diffuse part toward the hit; the factors are its directivity
-// toward each.
+// random sign.
 void connectSurfaceToSource(
     inout ListenerPath path,
     SceneMaterial material,
     vec3 normal,
-    float normalization,
-    float mirror_edge_factor,
-    float hit_edge_factor
+    float normalization
 ) {
     vec3 to_source = pc.source_position - path.vertex;
     float source_distance = length(to_source);
@@ -122,8 +95,8 @@ void connectSurfaceToSource(
             path.spreading_start + mirror_length,
             scaled(
                 multiplied(path.amplitude, specularAmplitude(material)),
-                weight_low * (normalization * mirror_edge_factor),
-                weight_high * (normalization * mirror_edge_factor)
+                weight_low * normalization,
+                weight_high * normalization
             )
         );
     }
@@ -133,7 +106,7 @@ void connectSurfaceToSource(
     if (any(greaterThan(max(diffuse_low, diffuse_high), vec4(0.0)))) {
         float cos_out = dot(to_source, normal) / source_distance;
         float lambert = sqrt(cos_out / PI) / source_distance;
-        float weight = randomSign(path.random_state) * lambert * normalization * hit_edge_factor;
+        float weight = randomSign(path.random_state) * lambert * normalization;
         connectToSource(
             path,
             origin,
@@ -174,57 +147,44 @@ void connectEdgeToSource(
     );
 }
 
-// Handles a strip crossing. The path connects the edge point beside the
-// crossing to the source, then continues either straight on, or, while it may,
-// from the edge point in a uniformly sampled direction as the sound that edge
-// source sends on; each with its probability, divided out. A pending edge
-// source sends its sound to this edge point, so the connection and a
-// continuation from here take its directivity toward it; a straight
-// continuation keeps it pending.
+// Handles a strip crossing, an interaction like a surface hit. The edge point
+// beside the crossing is connected to the source; then the path either goes
+// straight on, or, while it may still interact, bends at the edge point into
+// a uniformly sampled direction, as the sound that edge source sends that
+// way. Each choice is made with its probability, divided out. The bend's
+// factor depends only on the directions the sound arrives from and leaves in.
 bool crossStrip(inout ListenerPath path, HitPayload hit, float normalization) {
     DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
     float spreading_distance = path.distance - path.spreading_start;
     float sample_length = edgeSampleLength(edge, path.direction, spreading_distance);
     vec3 spreading_origin = path.vertex - path.direction * spreading_distance;
     vec3 edge_point = edge.start + edge.edge_dir * hit.edge_coordinates.y;
-    float pending_factor = pendingEdgeFactor(path, edge_point);
-    // Two edges sharing a face: the leg between them runs along it, where the
-    // face doubles the pressure, and this edge source's directivity counts a
-    // source on its face as doubled again. The pair counts the doubling once.
-    if (path.pending_edge != NO_PENDING_EDGE
-        && onEdgeFace(diffraction_edges.edges[path.pending_edge], edge_point)) {
-        pending_factor *= 0.5;
-    }
-    if (sample_length > 0.0 && pending_factor != 0.0) {
-        ListenerPath at_edge = path;
-        at_edge.amplitude = scaled(path.amplitude, pending_factor);
+    if (sample_length > 0.0) {
         connectEdgeToSource(
-            at_edge, edge, edge_point, spreading_origin, sample_length, normalization
+            path, edge, edge_point, spreading_origin, sample_length, normalization
         );
     }
 
-    bool may_continue_from_edge = sample_length > 0.0 && path.edge_sources < MAX_EDGE_SOURCES;
-    if (may_continue_from_edge && randomFloat(path.random_state) < EDGE_SOURCE_PROBABILITY) {
+    bool may_bend = sample_length > 0.0 && path.reflections < pc.max_bounces;
+    if (may_bend && randomFloat(path.random_state) < EDGE_SOURCE_PROBABILITY) {
         vec3 direction = uniformSphereDirection(path.random_state);
-        float theta;
-        float radius;
-        float axial;
         float to_origin = length(edge_point - spreading_origin);
-        if (pending_factor == 0.0 || to_origin <= RAY_EPSILON
-            || !edgeCoordinates(edge, edge_point + direction, theta, radius, axial)) {
+        // The directivity depends only on the direction the sound leaves in,
+        // so any point along it stands for the receiver. Zero inside the wedge.
+        float directivity =
+            edgeDirectivity(edge, spreading_origin, edge_point, edge_point + direction);
+        if (to_origin <= RAY_EPSILON || directivity == 0.0) {
             return false;
         }
-        // -nu / (4 PI m) of the edge source per meter, times the edge length
-        // this crossing stands for, over the 1 / (4 PI) density of the new
-        // direction and the chance of taking it. The directivity and the
-        // 1 / l of the next leg come at the next vertex.
+        ++path.reflections;
+        // -nu / (4 PI) beta / m of the edge source per meter, times the edge
+        // length this crossing stands for, over the 1 / (4 PI) density of the
+        // new direction and the chance of taking it. The 1 / l of the next
+        // leg comes from the spreading of the paths leaving the edge point.
         float nu = PI / edge.edge_angle_radians;
-        float factor = -nu * sample_length / (to_origin * EDGE_SOURCE_PROBABILITY);
-        path.amplitude = scaled(path.amplitude, pending_factor * factor);
-        path.pending_edge = hit.data_id;
-        path.pending_origin = spreading_origin;
-        path.pending_point = edge_point;
-        ++path.edge_sources;
+        float factor = -nu * directivity * sample_length
+            / (to_origin * EDGE_SOURCE_PROBABILITY);
+        path.amplitude = scaled(path.amplitude, factor);
         path.distance = path.spreading_start + to_origin;
         path.spreading_start = path.distance;
         path.vertex = edge_point;
@@ -232,7 +192,7 @@ bool crossStrip(inout ListenerPath path, HitPayload hit, float normalization) {
         path.origin = edge_point + direction * RAY_EPSILON;
         return true;
     }
-    if (may_continue_from_edge) {
+    if (may_bend) {
         path.amplitude = scaled(path.amplitude, 1.0 / (1.0 - EDGE_SOURCE_PROBABILITY));
     }
     path.origin = path.vertex + path.direction * RAY_EPSILON;
@@ -298,18 +258,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     if (!entering) {
         normal = -normal;
     }
-    // A pending edge source sends the mirror reflection toward the source's
-    // image in this surface, and everything else toward this hit. From here
-    // on the path takes the latter; for a mirror continuation this treats
-    // the hit as where the edge's sound goes, an approximation of its later
-    // receivers along the same direction.
-    vec3 image = pc.source_position - 2.0 * dot(pc.source_position - position, normal) * normal;
-    float hit_edge_factor = pendingEdgeFactor(path, position);
-    connectSurfaceToSource(
-        path, material, normal, normalization, pendingEdgeFactor(path, image), hit_edge_factor
-    );
-    path.amplitude = scaled(path.amplitude, hit_edge_factor);
-    path.pending_edge = NO_PENDING_EDGE;
+    connectSurfaceToSource(path, material, normal, normalization);
     vec3 outgoing;
     bool diffuse;
     bool transmitted;

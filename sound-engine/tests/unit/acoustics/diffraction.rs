@@ -253,9 +253,8 @@ fn directivity(edge: &DiffractionEdge, a: DVec3, z: f64, b: DVec3) -> f64 {
 fn sound_bends_over_both_edges_of_a_thick_barrier() -> SoundResult<()> {
     // Source and listener sit below the top on either side, so the only sound
     // goes listener, near corner, far corner, source. Paths reach it by
-    // continuing from the near corner's edge points; their sum must match the
-    // double integral of the two edges' sources, with the doubling along the
-    // shared top face counted once.
+    // bending at the near corner's edge points; their sum must match the
+    // double integral of the two edges' sources.
     let gpu = VkBackend::new()?;
     let pipeline = pipeline(&gpu)?;
     let source = vec3(-2.0, 0.0, -1.0);
@@ -291,7 +290,7 @@ fn sound_bends_over_both_edges_of_a_thick_barrier() -> SoundResult<()> {
             let second = directivity(&far, near_point, far_z, s);
             let legs =
                 r.distance(near_point) * near_point.distance(far_point) * far_point.distance(s);
-            expected += 0.5 * (nu / (4.0 * PI)).powi(2) * first * second / legs * dz * dz;
+            expected += (nu / (4.0 * PI)).powi(2) * first * second / legs * dz * dz;
         }
     }
     println!("traced={traced} expected={expected}");

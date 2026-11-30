@@ -19,22 +19,17 @@
 // Paths sample the edge: a path crossing an edge's strip picks the edge point
 // beside the crossing, and stands for the edge length its strip crossing
 // covers (edgeSampleLength). From there it connects to the source, and may
-// also continue from the edge point in a new direction, as sound the edge
-// source sends on toward a wall or another edge. That sound's directivity
-// depends on where it goes, so it is applied at the path's next vertex.
+// bend at the edge point into a new direction, as sound the edge source sends
+// on toward a wall or another edge. The bend's directivity depends only on
+// the directions the sound arrives from and leaves in.
 
 // Denominators of beta below this are clamped. They vanish only at the
 // stationary point of an end exactly on a shadow or reflection boundary.
 const float EDGE_BETA_EPSILON = 1.0e-6;
 
-// Angle within which a point counts as lying on one of the edge's faces.
-const float EDGE_FACE_RADIANS = 1.0e-3;
-
 // Angle of `point` around the edge, from the face at -angle/2 of the exterior
 // bisector through the air, with its radial and axial edge coordinates.
-// Points within EDGE_FACE_RADIANS of a face are put on it, since rounding
-// moves points that lie on a face, like another edge sharing it, to either
-// side. False when the point is inside the wedge or on the edge line.
+// False when the point is inside the wedge or on the edge line.
 bool edgeCoordinates(
     DiffractionEdge edge,
     vec3 point,
@@ -52,23 +47,7 @@ bool edgeCoordinates(
     vec3 side = cross(edge.edge_dir, edge.bisector_dir);
     theta = atan(dot(radial, side), dot(radial, edge.bisector_dir))
         + 0.5 * edge.edge_angle_radians;
-    if (theta < -EDGE_FACE_RADIANS || theta > edge.edge_angle_radians + EDGE_FACE_RADIANS) {
-        return false;
-    }
-    theta = clamp(theta, 0.0, edge.edge_angle_radians);
-    return true;
-}
-
-// True when `point` lies on one of the edge's faces, as another edge sharing
-// that face does.
-bool onEdgeFace(DiffractionEdge edge, vec3 point) {
-    float theta;
-    float radius;
-    float axial;
-    edgeCoordinates(edge, point, theta, radius, axial);
-    return radius > RAY_EPSILON
-        && (abs(theta) < EDGE_FACE_RADIANS
-            || abs(theta - edge.edge_angle_radians) < EDGE_FACE_RADIANS);
+    return theta >= 0.0 && theta <= edge.edge_angle_radians;
 }
 
 // Directivity beta of the edge element at `edge_point` between `origin` and
