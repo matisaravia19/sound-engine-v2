@@ -98,8 +98,8 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
         head_model: HeadModelConfig::default(),
     };
     for edge_count in [2, 3] {
-        // Deflections do not use the reflection budget, so a missing edge, not
-        // a smaller budget, shows that every edge event is required.
+        // Edge sources do not use the reflection budget, so a missing edge,
+        // not a smaller budget, shows that every edge event is required.
         let variants = [
             (0, edge_count),     // Reference needs every edge event.
             (1, edge_count - 1), // A missing edge cannot reach the source.
@@ -138,8 +138,8 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
                     end: vec3(x, 40.0, z),
                     bisector_dir: bisector,
                     edge_angle_radians: std::f32::consts::TAU,
-                    // Each deflection must reach the next strip; UBD needs
-                    // strips wide enough for that at this ray budget.
+                    // Wider strips give each edge more samples at this ray
+                    // budget.
                     diffraction_radius: 2.0,
                 });
             }

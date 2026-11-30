@@ -77,12 +77,14 @@ mathematical references. None of these helpers enters the runtime library.
 The Python tools in `../scripts` prepare measured fixtures and report raw
 benchmark output. `run_current_benchmarks.py` drives recorded Windows benchmark
 stages; use a fresh output directory to preserve provenance. The engine's current
-transport is omnidirectional and per octave band. Materials give `absorption`,
-`scattering`, `transmission`, and the `transmission_phase` and
-`reflection_phase` per band that coherent arrivals keep; closed objects may
-transmit sound. `bras_diffraction
---transmission true` gives the RS5/RS6 objects mass-law transmission. Scripts for retired UTD and directional
-source experiments are preserved in Git history.
+transport is omnidirectional: every path carries a complex pressure per octave
+band, and every arrival is added into the IR at its delay. Materials give
+`absorption`, `scattering`, `transmission`, `transmission_phase` and
+`reflection_phase` per band; closed objects may transmit sound. Edges diffract
+as Biot-Tolstoy-Medwin edge sources, sampled where paths cross their strips.
+`bras_diffraction --transmission true` gives the RS5/RS6 objects mass-law
+transmission. Scripts for retired UTD and directional source experiments are
+preserved in Git history.
 
 Maintain the Python scripts with their pinned development tools:
 

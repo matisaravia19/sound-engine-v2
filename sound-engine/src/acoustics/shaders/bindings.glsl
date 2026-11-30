@@ -14,9 +14,9 @@ const float DIRECTION_EPSILON = 0.00001;
 const float WINDOW_TAIL_EXPONENT = 40.0;
 const uint OUTPUT_CHANNELS_MONO = 0;
 const uint OUTPUT_CHANNELS_STEREO = 1;
-// Surfaces and virtual diffraction strips use disjoint instance masks. Both
-// continuation and source connections see both: a connection crossing a strip
-// is blocked, because the paths deflected by that strip carry its energy.
+// Surfaces and virtual diffraction strips use disjoint instance masks.
+// Continuation rays see both, since strips are how paths find edges.
+// Connections see only surfaces: a strip is not an obstacle.
 const uint SURFACE_GEOMETRY_MASK = 0x01;
 const uint DIFFRACTION_STRIP_MASK = 0x02;
 const uint CONTINUATION_GEOMETRY_MASK = 0x03;
@@ -28,29 +28,24 @@ const uint CONTINUATION_GEOMETRY_MASK = 0x03;
 layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
 // Octave bands carried by every path. Must match BAND_CENTER_HZ in
-// synthesis.rs, which turns the band energies into a pressure IR.
+// synthesis.rs, which turns the band amplitudes into a pressure IR.
 const uint BAND_COUNT = 8;
 const float BAND_CENTER_HZ[8] = float[8](62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0);
 
-// Arrivals without a diffuse reflection, whose delay is exact up to the
-// Fresnel zone, are synthesized as impulses at their phase; diffuse arrivals
-// as random-sign noise. They are kept apart. Coherent arrivals also store
-// their energy times cos and sin of their phase.
-const uint ENERGY_COHERENT = 0;
-const uint ENERGY_DIFFUSE = 1;
-const uint ENERGY_COHERENT_COS = 2;
-const uint ENERGY_COHERENT_SIN = 3;
-const uint ENERGY_KINDS = 4;
+// Real and imaginary parts of a deposited amplitude.
+const uint AMPLITUDE_REAL = 0;
+const uint AMPLITUDE_IMAGINARY = 1;
 
-// Band energy histogram at sample resolution, two channels and four kinds per
-// sample. Float storage-buffer atomics are a required device feature, so
-// paths deposit without an intermediate contribution list.
-layout(std430, set = 0, binding = 1) buffer EnergyBuffer {
+// Complex pressure per band at sample resolution, two channels per sample.
+// Every arrival adds into it the same way, whatever its path. Float
+// storage-buffer atomics are a required device feature, so paths deposit
+// without an intermediate contribution list.
+layout(std430, set = 0, binding = 1) buffer AmplitudeBuffer {
     float values[];
-} ir_energy;
+} ir_amplitude;
 
-uint energyIndex(uint sample_index, uint channel, uint kind, uint band) {
-    return ((sample_index * 2u + channel) * ENERGY_KINDS + kind) * BAND_COUNT + band;
+uint amplitudeIndex(uint sample_index, uint channel, uint part, uint band) {
+    return ((sample_index * 2u + channel) * 2u + part) * BAND_COUNT + band;
 }
 
 // Separate payload locations prevent the compact visibility query from
@@ -76,7 +71,8 @@ layout(push_constant) uniform PushConstants {
     layout(offset = 72) float minimum_throughput;
     layout(offset = 76) float head_radius_meters;
     layout(offset = 80) float max_ild_db;
-    // Energy absorption of air per meter, bands 0-3 and 4-7.
+    // Energy absorption of air per meter, bands 0-3 and 4-7; pressure
+    // decays at half this rate.
     layout(offset = 96) vec4 air_absorption_low;
     layout(offset = 112) vec4 air_absorption_high;
 } pc;

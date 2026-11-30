@@ -159,8 +159,8 @@ fn validate_diffraction_convergence_and_radius(gpu: &VkBackend) -> SoundResult<(
         "diffraction energy must converge without ray-count scaling",
     )?;
 
-    // Rays passing farther from the edge deflect less, so widening a strip
-    // that already spans a few wavelengths changes little.
+    // The strip width only sets how many rays sample the edge, so widening
+    // it changes little.
     let wide = trace(
         gpu,
         diffraction_scene(Some(2.0)),
@@ -390,8 +390,8 @@ mod reflection_tests {
     #[test]
     #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
     fn flat_proxies_are_invisible() -> SoundResult<()> {
-        // A flat (PI) wedge has no shadow, so its strip must not deflect, cost
-        // a reflection or hide the direct path: the IR must be identical.
+        // A flat (PI) wedge has no shadow, so its strip must not diffract,
+        // cost a reflection or hide the direct path: the IR must be identical.
         let gpu = VkBackend::new()?;
         let mut scene = reflection_scene();
         let mut settings = config(65_536, 2);

@@ -1,6 +1,8 @@
 // Shared by ray generation and every hit/miss stage. Declarations at each
 // call site choose outgoing or incoming payload storage and its location.
 
+#include "amplitude.glsl"
+
 const uint HIT_NONE = 0;
 const uint HIT_SURFACE = 1;
 const uint HIT_DIFFRACTION_EDGE = 2;
@@ -19,14 +21,9 @@ struct HitPayload {
 };
 
 struct VisibilityPayload {
-    // Per-band energy fraction let through by the transmissive surfaces
-    // crossed so far, bands 0-3 and 4-7.
-    vec4 transmittance_low;
-    vec4 transmittance_high;
-    // Pressure phase in radians those surfaces add, bands 0-3 and 4-7.
-    vec4 phase_low;
-    vec4 phase_high;
-    // Cleared only by the visibility miss shader; an opaque surface or a strip
-    // ends the ray with it still set.
+    // Complex pressure factor of the transmissive surfaces crossed so far.
+    BandAmplitude transmittance;
+    // Cleared only by the visibility miss shader; an opaque surface ends the
+    // ray with it still set.
     uint occluded;
 };

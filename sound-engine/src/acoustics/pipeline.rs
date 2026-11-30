@@ -1,5 +1,5 @@
 use super::spatial::ValidatedAcousticQuery;
-use super::synthesis::{ENERGY_VALUES_PER_SAMPLE, synthesize};
+use super::synthesis::{AMPLITUDE_VALUES_PER_SAMPLE, synthesize};
 use crate::acoustics::{
     AcousticPipelineConfig, AcousticQuery, GpuIrSnapshot, IrSample, IrSnapshot,
 };
@@ -21,10 +21,11 @@ use std::sync::Arc;
 const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/shaders");
 
 /// Listener-originated acoustic path tracer that builds a pressure IR from
-/// traced band energies.
+/// traced complex band amplitudes.
 ///
-/// The ray-generation invocation owns all path state and deposits band
-/// energies into a GPU histogram; the host then synthesizes the pressure IR
+/// The ray-generation invocation owns all path state and deposits complex
+/// band amplitudes into a GPU histogram; the host then synthesizes the
+/// pressure IR
 /// (see `synthesis.rs`). The RT pipeline has recursion depth one because hit
 /// shaders only report compact traversal results.
 /// Scenes own their traversal structures, so queries can share this pipeline
@@ -114,7 +115,7 @@ impl AcousticPipeline {
                 },
             ],
             // The compact descriptor set contains only traversal state, the
-            // band energy histogram, and immutable scene lookup tables. There is no
+            // band amplitude histogram, and immutable scene lookup tables. There is no
             // per-ray hit or contribution storage.
             descriptor_bindings: vec![
                 RtDescriptorBindingSpec::acceleration_structure(0),
@@ -149,7 +150,7 @@ impl AcousticPipeline {
 
     /// Builds one GPU-resident time-domain pressure IR.
     ///
-    /// The IR is synthesized on the CPU from the traced band energies and
+    /// The IR is synthesized on the CPU from the traced band amplitudes and
     /// uploaded, so the result is ready for GPU convolution.
     pub fn build_ir_gpu(
         &self,
@@ -168,10 +169,10 @@ impl AcousticPipeline {
         validated_query: ValidatedAcousticQuery,
     ) -> SoundResult<GpuIrSnapshot> {
         self.validate_backend(gpu)?;
-        let energy = self.trace_band_energy(gpu, scene, &validated_query)?;
+        let amplitude = self.trace_band_amplitude(gpu, scene, &validated_query)?;
         let sample_count = self.config.sound.ir_num_samples;
         let samples = synthesize(
-            &energy,
+            &amplitude,
             sample_count as usize,
             self.config.sound.sample_rate,
         );
@@ -188,9 +189,9 @@ impl AcousticPipeline {
         )
     }
 
-    /// Traces a validated query into its band energy histogram, laid out as
-    /// `synthesis::energy_index` describes.
-    pub(super) fn trace_band_energy(
+    /// Traces a validated query into its complex band amplitude histogram,
+    /// laid out as `synthesis::amplitude_index` describes.
+    pub(super) fn trace_band_amplitude(
         &self,
         gpu: &VkBackend,
         scene: &mut SceneManager,
@@ -207,7 +208,7 @@ impl AcousticPipeline {
         let started = std::time::Instant::now();
         let gpu_scene = scene.sync_gpu_if_needed(gpu)?;
         let scene_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let value_count = self.config.sound.ir_num_samples as usize * ENERGY_VALUES_PER_SAMPLE;
+        let value_count = self.config.sound.ir_num_samples as usize * AMPLITUDE_VALUES_PER_SAMPLE;
         let bytes = (value_count * size_of::<f32>()) as u64;
         let ir_buffer = Arc::new(gpu.memory().create_storage_buffer(bytes)?);
 
@@ -279,7 +280,7 @@ impl AcousticPipeline {
                     },
                 )?;
                 // Ray-generation float atomics are shader writes. Make them
-                // visible to the energy download.
+                // visible to the amplitude download.
                 gpu.compute().record_buffer_barrier(
                     command_buffer,
                     &BufferBarrierSpec::ray_tracing_shader_write_to_compute_or_transfer_read(
@@ -310,9 +311,9 @@ impl AcousticPipeline {
             );
         }
 
-        let mut energy = vec![0.0_f32; value_count];
-        gpu.memory().download_typed(&ir_buffer, &mut energy)?;
-        Ok(energy)
+        let mut amplitude = vec![0.0_f32; value_count];
+        gpu.memory().download_typed(&ir_buffer, &mut amplitude)?;
+        Ok(amplitude)
     }
 }
 

@@ -5,7 +5,7 @@
 
 // The procedural intersection stage has already found the virtual strip hit.
 // This closest-hit stage labels the event and forwards its radial distance and
-// finite-edge coordinate; ray generation applies the UBD deflection.
+// finite-edge coordinate; ray generation connects that edge point.
 
 layout(location = 0) rayPayloadInEXT HitPayload payload;
 hitAttributeEXT vec2 diffraction_hit;

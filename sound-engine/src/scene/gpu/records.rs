@@ -4,8 +4,10 @@ use crate::gpu::rt::RtAabbSpec;
 use crate::scene::{BAND_COUNT, DiffractionEdge, Material};
 use glam::{Mat4, Vec3};
 
-/// Per-band energy coefficients matching `SceneMaterial` in the acoustic
-/// shaders, where each array is read as two vec4 (bands 0-3 and 4-7).
+/// Per-band energy coefficients and phases matching `SceneMaterial` in the
+/// acoustic shaders, where each array is read as two vec4 (bands 0-3 and
+/// 4-7). The shaders take the square root of each energy fraction as a
+/// pressure factor.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub(super) struct GpuMaterial {

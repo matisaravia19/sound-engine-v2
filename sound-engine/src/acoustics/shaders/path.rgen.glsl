@@ -36,16 +36,15 @@ void main() {
     path.vertex = pc.listener_position;
     path.direction = direction;
     path.listener_direction = direction;
-    path.energy_low = vec4(1.0);
-    path.energy_high = vec4(1.0);
-    path.phase_low = vec4(0.0);
-    path.phase_high = vec4(0.0);
+    path.amplitude = realAmplitude(vec4(1.0), vec4(1.0));
     path.distance = 0.0;
     path.spreading_start = 0.0;
     path.random_state = hashState(ray_index ^ pc.sampling_seed ^ 0xa511e9b3u);
     path.reflections = 0u;
-    path.deflections = 0u;
-    path.diffuse = false;
+    path.edge_sources = 0u;
+    path.pending_edge = NO_PENDING_EDGE;
+    path.pending_origin = vec3(0.0);
+    path.pending_point = vec3(0.0);
 
     // Keep the estimator's spherical measure separate from local path weights.
     float normalization = 4.0 * PI / float(pc.listener_ray_count);

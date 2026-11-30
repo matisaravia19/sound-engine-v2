@@ -5,28 +5,31 @@
 // A surface reflects R = 1 - absorption of the incident energy: a fraction s
 // (the scattering coefficient) diffusely (Lambert) and 1 - s specularly. A
 // transmissive object also lets a part T of its absorption through, on
-// entering it. All are given per octave band.
+// entering it. All are given per octave band, and a path's amplitude takes
+// the square root of the energy fraction of what it does, at that part's
+// phase. A diffuse reflection has no definite phase: it takes a random sign.
 //
 // Paths continue by sampling this response. Their connections to the source
 // evaluate it explicitly: the Lambert part directly, and the specular part
-// through its Fresnel zone (connectSpecularToSource), since an exact mirror
-// direction is never hit by a sampled ray.
+// through its Fresnel zone (specularWeights), since an exact mirror direction
+// is never hit by a sampled ray.
 
-// Continues a path at a surface it enters. Every band keeps its transmitted
-// and reflected energy; the path then passes straight through, or reflects
-// diffusely or specularly. One direction serves all bands, so each choice is
-// made with its energy-weighted share p, and each band is reweighted by its
-// own fraction over p to keep its expected energy: T / p_t when transmitted,
-// then s / p or (1 - s) / (1 - p) for the diffuse or specular reflection.
-// When a fraction is equal in every band its weight is one. `normal` faces
-// the incident path, so reflections leave on the incident side.
+// Random +1 or -1: the sign of a diffusely scattered piece of sound.
+float randomSign(inout uint random_state) {
+    return randomFloat(random_state) < 0.5 ? -1.0 : 1.0;
+}
+
+// Continues a path at a surface it enters. One direction serves all bands, so
+// each choice (pass through, then reflect diffusely or specularly) is made
+// with its energy-weighted share p, and the amplitude takes that part's
+// factor over p, keeping its expected value. `normal` faces the incident
+// path, so reflections leave on the incident side.
 bool interactAtSurface(
     SceneMaterial material,
     vec3 incoming_direction,
     vec3 normal,
     inout uint random_state,
-    inout vec4 energy_low,
-    inout vec4 energy_high,
+    inout BandAmplitude amplitude,
     out vec3 outgoing_direction,
     out bool diffuse,
     out bool transmitted
@@ -34,39 +37,43 @@ bool interactAtSurface(
     diffuse = false;
     transmitted = false;
     outgoing_direction = incoming_direction;
-    vec4 transmitted_low = energy_low * clamp(material.transmission_low, 0.0, 1.0);
-    vec4 transmitted_high = energy_high * clamp(material.transmission_high, 0.0, 1.0);
-    energy_low *= clamp(material.reflection_low, 0.0, 1.0);
-    energy_high *= clamp(material.reflection_high, 0.0, 1.0);
-    float total = dot(energy_low, vec4(1.0)) + dot(energy_high, vec4(1.0));
-    float transmitted_total = dot(transmitted_low, vec4(1.0)) + dot(transmitted_high, vec4(1.0));
-    if (!(total + transmitted_total > 0.0)) {
+    vec4 power_low = powerLow(amplitude);
+    vec4 power_high = powerHigh(amplitude);
+    vec4 reflection_low = clamp(material.reflection_low, 0.0, 1.0);
+    vec4 reflection_high = clamp(material.reflection_high, 0.0, 1.0);
+    float reflected = dot(power_low, reflection_low) + dot(power_high, reflection_high);
+    float transmitted_energy = dot(power_low, clamp(material.transmission_low, 0.0, 1.0))
+        + dot(power_high, clamp(material.transmission_high, 0.0, 1.0));
+    if (!(reflected + transmitted_energy > 0.0)) {
         return false;
     }
-    float transmission_probability = transmitted_total / (total + transmitted_total);
+    float transmission_probability = transmitted_energy / (reflected + transmitted_energy);
     transmitted = randomFloat(random_state) < transmission_probability;
     if (transmitted) {
-        energy_low = transmitted_low / transmission_probability;
-        energy_high = transmitted_high / transmission_probability;
+        amplitude = scaled(
+            multiplied(amplitude, transmissionAmplitude(material)), 1.0 / transmission_probability
+        );
         return true;
     }
-    energy_low /= 1.0 - transmission_probability;
-    energy_high /= 1.0 - transmission_probability;
-    total /= 1.0 - transmission_probability;
-    vec4 scattering_low = clamp(material.scattering_low, 0.0, 1.0);
-    vec4 scattering_high = clamp(material.scattering_high, 0.0, 1.0);
     float diffuse_probability = clamp(
-        (dot(energy_low, scattering_low) + dot(energy_high, scattering_high)) / total,
+        (dot(power_low, reflection_low * clamp(material.scattering_low, 0.0, 1.0))
+            + dot(power_high, reflection_high * clamp(material.scattering_high, 0.0, 1.0)))
+            / reflected,
         0.0,
         1.0
     );
     diffuse = randomFloat(random_state) < diffuse_probability;
     if (diffuse) {
-        energy_low *= scattering_low / diffuse_probability;
-        energy_high *= scattering_high / diffuse_probability;
+        float weight = randomSign(random_state)
+            / ((1.0 - transmission_probability) * diffuse_probability);
+        amplitude = scaled(
+            scaled(amplitude, diffuseAmplitudeLow(material), diffuseAmplitudeHigh(material)), weight
+        );
     } else {
-        energy_low *= (1.0 - scattering_low) / (1.0 - diffuse_probability);
-        energy_high *= (1.0 - scattering_high) / (1.0 - diffuse_probability);
+        amplitude = scaled(
+            multiplied(amplitude, specularAmplitude(material)),
+            1.0 / ((1.0 - transmission_probability) * (1.0 - diffuse_probability))
+        );
     }
     outgoing_direction = diffuse
         ? cosineHemisphereDirection(normal, random_state)
@@ -74,8 +81,8 @@ bool interactAtSurface(
     return finiteVector(outgoing_direction) && dot(outgoing_direction, normal) > 0.0;
 }
 
-// Energy per band that the specular part of a reflection at `position` sends
-// from the source to the path, as a weight on the path's energy.
+// Pressure per band that the specular part of a reflection at `position`
+// sends from the source to the path, as a weight on the path's amplitude.
 //
 // A mirror reflection is not formed at one point: by Huygens' principle it is
 // the sum of the wavelets from its Fresnel zone, the patch of surface where the
@@ -84,23 +91,24 @@ bool interactAtSurface(
 // for distances d1, d2 from the mirror point to both ends, and on an oblique
 // plane the zone stretches by 1 / cos(theta) in the plane of incidence.
 //
-// The reflection's energy, 1 / D^2 for an unfolded path length D, is spread
+// The reflection's amplitude, 1 / D for an unfolded path length D, is spread
 // over the zone by a normalized Gaussian window g, whose integral over the
 // plane is one (its effective area, r_F^2 / cos, matches the stationary-phase
 // value of the Fresnel integral). A path hitting the plane at a point is a
 // sample of the window: ray hits land with area density cos_in / d^2 per unit
 // solid angle at the spreading origin, so the weight
-//     g * d^2 / cos_in / D^2
-// sums to 1 / D^2 over all hits of an infinite plane, at every frequency.
-// On a finite surface the window spills over its border, which is the
+//     g * d^2 / cos_in / D
+// sums to 1 / D over all hits of an infinite plane, at every frequency. Every
+// hit adds into the same delay, so the shares add up to one arrival. On a
+// finite surface the window spills over its border, which is the
 // low-frequency loss of small reflectors.
 //
-// `spreading_distance` is the unfolded distance back to the point the energy
-// spreads from: the listener, or the last diffuse or edge vertex. The mirror
-// point is found from the plane through `position` alone, reflecting the
-// source once; no earlier vertex is revisited. `mirror_length` returns the
-// unfolded length from that point to the source through the mirror point:
-// the delay of the reflection, which every hit in its zone shares.
+// `spreading_distance` is the unfolded distance back to the point the sound
+// spreads from: the listener, or the last diffuse vertex. The mirror point is
+// found from the plane through `position` alone, reflecting the source once;
+// no earlier vertex is revisited. `mirror_length` returns the unfolded length
+// from that point to the source through the mirror point: the delay of the
+// reflection, which every hit in its zone shares.
 void specularWeights(
     vec3 position,
     vec3 normal,
@@ -138,7 +146,7 @@ void specularWeights(
     float offset_squared = max(dot(offset, offset) - along * along, 0.0)
         + along * along * cos_mirror * cos_mirror;
 
-    float jacobian = spreading_distance * spreading_distance / cos_in / (total * total);
+    float jacobian = spreading_distance * spreading_distance / cos_in / total;
     float zone_scale = to_mirror * from_mirror / total;
     for (uint band = 0u; band < BAND_COUNT; ++band) {
         float zone = pc.speed_of_sound / BAND_CENTER_HZ[band] * zone_scale;

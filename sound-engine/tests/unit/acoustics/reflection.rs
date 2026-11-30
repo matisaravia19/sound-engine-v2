@@ -1,10 +1,7 @@
 //! Hardware regressions for specular reflections connected through their
 //! Fresnel zones.
 
-use super::synthesis::{
-    BAND_COUNT, ENERGY_COHERENT, ENERGY_COHERENT_COS, ENERGY_COHERENT_SIN, ENERGY_DIFFUSE,
-    energy_index,
-};
+use super::synthesis::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, BAND_COUNT, amplitude_index};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
@@ -103,8 +100,8 @@ fn pipeline_with_air(
     )
 }
 
-/// Coherent energy per band, minus the direct path, over the image-source
-/// energy 1 / D^2.
+/// Total real pressure per band, minus the direct path, over the
+/// image-source amplitude 1 / D.
 fn reflected_ratio(
     gpu: &VkBackend,
     pipeline: &AcousticPipeline,
@@ -120,14 +117,14 @@ fn reflected_ratio(
         listener: ListenerPose::new(listener, Vec3::X, Vec3::Z),
     }
     .canonicalized()?;
-    let energy = pipeline.trace_band_energy(gpu, &mut manager, &query)?;
-    let direct = 1.0 / f64::from(source.distance_squared(listener));
+    let amplitude = pipeline.trace_band_amplitude(gpu, &mut manager, &query)?;
+    let direct = 1.0 / f64::from(source.distance(listener));
     let image = vec3(source.x, source.y, -source.z);
-    let reflected = 1.0 / f64::from(image.distance_squared(listener));
+    let reflected = 1.0 / f64::from(image.distance(listener));
     let mut bands = [0.0; BAND_COUNT];
     for (band, ratio) in bands.iter_mut().enumerate() {
         let total: f64 = (0..IR_SAMPLES as usize)
-            .map(|sample| f64::from(energy[energy_index(sample, 0, ENERGY_COHERENT, band)]))
+            .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, band)]))
             .sum();
         *ratio = (total - direct) / reflected;
     }
@@ -136,9 +133,9 @@ fn reflected_ratio(
 
 #[test]
 #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
-fn a_large_mirror_reflects_the_image_source_energy_in_every_band() -> SoundResult<()> {
+fn a_large_mirror_reflects_the_image_source_amplitude_in_every_band() -> SoundResult<()> {
     // The Fresnel window integrates to one over an infinite plane, so a plane
-    // much larger than every band's zone returns the image energy exactly.
+    // much larger than every band's zone returns the image amplitude exactly.
     let gpu = VkBackend::new()?;
     let pipeline = pipeline(&gpu, 1_048_576)?;
     for (source, listener) in [
@@ -182,15 +179,15 @@ fn specular_reflections_add_the_material_phase_once_per_bounce() -> SoundResult<
         listener: ListenerPose::new(listener, Vec3::X, Vec3::Z),
     }
     .canonicalized()?;
-    let energy = pipeline.trace_band_energy(&gpu, &mut manager, &query)?;
+    let amplitude = pipeline.trace_band_amplitude(&gpu, &mut manager, &query)?;
     for (image_z, reflections) in [(-1.0, 1), (5.0, 1), (7.0, 2), (-5.0, 2)] {
         let image = vec3(source.x, source.y, image_z);
         let sample = (image.distance(listener) / SPEED_OF_SOUND_METERS_PER_SECOND * 48_000.0)
             .round() as usize;
         for band in 0..BAND_COUNT {
-            let [cos, sin] = [ENERGY_COHERENT_COS, ENERGY_COHERENT_SIN].map(|kind| {
+            let [cos, sin] = [AMPLITUDE_REAL, AMPLITUDE_IMAGINARY].map(|part| {
                 (sample - 2..=sample + 2)
-                    .map(|at| f64::from(energy[energy_index(at, 0, kind, band)]))
+                    .map(|at| f64::from(amplitude[amplitude_index(at, 0, part, band)]))
                     .sum::<f64>()
             });
             let expected = f64::from(PHASE[band]) * f64::from(reflections);
@@ -207,8 +204,9 @@ fn specular_reflections_add_the_material_phase_once_per_bounce() -> SoundResult<
     Ok(())
 }
 
-/// Total traced energy per band, coherent and diffuse, minus the direct path.
-fn indirect_energy(
+/// Total traced real pressure per band, minus the lossless direct path.
+/// Diffuse arrivals have random signs, so they add noise around zero.
+fn indirect_amplitude(
     gpu: &VkBackend,
     pipeline: &AcousticPipeline,
     scene: SceneDescription,
@@ -223,13 +221,12 @@ fn indirect_energy(
         listener: ListenerPose::new(listener, Vec3::X, Vec3::Z),
     }
     .canonicalized()?;
-    let energy = pipeline.trace_band_energy(gpu, &mut manager, &query)?;
-    let direct = 1.0 / f64::from(source.distance_squared(listener));
+    let amplitude = pipeline.trace_band_amplitude(gpu, &mut manager, &query)?;
+    let direct = 1.0 / f64::from(source.distance(listener));
     let mut bands = [0.0; BAND_COUNT];
     for (band, total) in bands.iter_mut().enumerate() {
         *total = (0..IR_SAMPLES as usize)
-            .flat_map(|sample| [ENERGY_COHERENT, ENERGY_DIFFUSE].map(|kind| (sample, kind)))
-            .map(|(sample, kind)| f64::from(energy[energy_index(sample, 0, kind, band)]))
+            .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, band)]))
             .sum::<f64>()
             - direct;
     }
@@ -242,21 +239,24 @@ fn per_band_materials_match_uniform_materials_band_by_band() -> SoundResult<()> 
     // Paths choose one continuation for all bands and reweight each band, so
     // a band of a mixed material must carry what a uniform material with that
     // band's coefficients carries, over several bounces between two plates.
+    // Diffuse arrivals have random signs and add only noise to the summed
+    // pressure, so fully diffuse bands, which have no mirror part, are
+    // skipped.
     let gpu = VkBackend::new()?;
     let pipeline = pipeline_with_bounces(&gpu, 1_048_576, 4)?;
     let (source, listener) = (vec3(-1.0, 0.5, 1.5), vec3(2.0, -0.5, 2.2));
     let heights = [0.0, 4.0];
     let absorption = [0.0, 0.1, 0.3, 0.1, 0.0, 0.3, 0.1, 0.0];
     let scattering = [0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1.0, 1.0];
-    let mixed = indirect_energy(
+    let mixed = indirect_amplitude(
         &gpu,
         &pipeline,
         plates(150.0, &heights, absorption, scattering),
         source,
         listener,
     )?;
-    for band in 0..BAND_COUNT {
-        let uniform = indirect_energy(
+    for band in (0..BAND_COUNT).filter(|&band| scattering[band] < 1.0) {
+        let uniform = indirect_amplitude(
             &gpu,
             &pipeline,
             plates(
@@ -278,8 +278,9 @@ fn per_band_materials_match_uniform_materials_band_by_band() -> SoundResult<()> 
 #[test]
 #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
 fn air_absorbs_each_arrival_over_its_path_length() -> SoundResult<()> {
-    // Direct sound and the mirror reflection lose exp(-m L) over their own
-    // lengths L, band by band.
+    // Direct sound and the mirror reflection lose exp(-m L) of their energy,
+    // so exp(-m L / 2) of their pressure, over their own lengths L, band by
+    // band.
     let gpu = VkBackend::new()?;
     let pipeline = pipeline_with_air(&gpu, 1_048_576, 1, Some(AirConditions::STANDARD))?;
     let absorption = AirConditions::STANDARD.energy_absorption_per_meter();
@@ -287,13 +288,13 @@ fn air_absorbs_each_arrival_over_its_path_length() -> SoundResult<()> {
     let image = vec3(source.x, source.y, -source.z);
     let direct_length = f64::from(source.distance(listener));
     let image_length = f64::from(image.distance(listener));
-    let traced = indirect_energy(&gpu, &pipeline, plate(150.0), source, listener)?;
+    let traced = indirect_amplitude(&gpu, &pipeline, plate(150.0), source, listener)?;
     for band in 0..BAND_COUNT {
         let m = f64::from(absorption[band]);
-        // indirect_energy subtracts the lossless direct sound.
-        let total = traced[band] + 1.0 / (direct_length * direct_length);
-        let expected = (-m * direct_length).exp() / (direct_length * direct_length)
-            + (-m * image_length).exp() / (image_length * image_length);
+        // indirect_amplitude subtracts the lossless direct sound.
+        let total = traced[band] + 1.0 / direct_length;
+        let expected = (-0.5 * m * direct_length).exp() / direct_length
+            + (-0.5 * m * image_length).exp() / image_length;
         let ratio = total / expected;
         println!("band {band}: traced / expected = {ratio:.4}");
         assert!((ratio - 1.0).abs() < 0.03, "band {band}: {ratio}");

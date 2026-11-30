@@ -115,9 +115,10 @@ pub struct AcousticsConfig {
     /// Nonzero number of Monte Carlo paths launched from the listener for each query.
     pub listener_ray_count: u32,
     /// Maximum surface reflections per path. Diffraction strip crossings do
-    /// not consume it; the shaders cap them separately at eight per path.
+    /// not consume it: a path crosses a strip straight on.
     pub max_bounces: u32,
-    /// Finite, nonnegative absolute path-throughput threshold below which tracing stops.
+    /// Finite, nonnegative threshold on a path's strongest band energy (its
+    /// squared amplitude) below which tracing stops.
     pub minimum_throughput: f32,
     /// Stable seed used to scramble listener directions and continuation samples.
     pub sampling_seed: u32,

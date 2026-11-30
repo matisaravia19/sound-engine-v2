@@ -99,11 +99,11 @@ pub struct DiffractionEdge {
     pub edge_angle_radians: f32,
     /// Width in meters of the exterior virtual strip over the edge.
     ///
-    /// Rays crossing the strip are deflected by Uncertainty-Based Diffraction,
-    /// more strongly the closer they pass the edge relative to the wavelength.
-    /// Rays passing farther are not deflected, so the width should span a few
-    /// wavelengths of the lowest band of interest. Flat wedges (exterior angle
-    /// of PI or less) never deflect.
+    /// Rays crossing the strip pick the edge point beside the crossing and
+    /// connect it to the source as an edge source. The width only sets how
+    /// many rays sample the edge: wider strips give less noise, at the cost
+    /// of more connections. Flat wedges (exterior angle of PI or less) never
+    /// diffract.
     pub diffraction_radius: f32,
 }
 

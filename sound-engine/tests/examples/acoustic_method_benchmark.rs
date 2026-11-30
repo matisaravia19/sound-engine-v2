@@ -3,12 +3,10 @@ use super::*;
 #[test]
 #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
 fn scalar_diffraction_tracks_shadow_scale_and_reversal() -> SoundResult<()> {
-    // UBD resolves frequencies whose wavelength the 0.45 m strips span, so the
-    // comparison with BTM runs from 500 Hz up rather than at DC. UBD in 3D
-    // under-estimates deep shadows relative to BTM, which also assumes rigid
-    // faces where the ray scene absorbs; only the shallow shadow is held to a
-    // tight bound. Every case must still be heard, and reversing source and
-    // listener must not change the level.
+    // The traced edge sources sample the same Biot-Tolstoy-Medwin edge that
+    // the exact reference integrates, so every case must match it within a
+    // fraction of a decibel, and reversing source and listener must not
+    // change the level.
     let gpu = VkBackend::new()?;
     let names = [
         "diffraction_shallow_shadow",
@@ -59,14 +57,9 @@ fn scalar_diffraction_tracks_shadow_scale_and_reversal() -> SoundResult<()> {
             "{} error vs BTM at 500/1000/2000 Hz: {errors:.2?} dB",
             case.name
         );
-        let bound = if case.name == "diffraction_shallow_shadow" {
-            4.0
-        } else {
-            15.0
-        };
         for error in errors {
             assert!(
-                error.abs() < bound,
+                error.abs() < 1.0,
                 "{} differs from BTM by {error} dB",
                 case.name
             );

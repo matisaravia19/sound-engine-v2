@@ -1,8 +1,6 @@
 //! Transmission through closed objects: once per object, on entering it.
 
-use super::synthesis::{
-    BAND_COUNT, ENERGY_COHERENT, ENERGY_COHERENT_COS, ENERGY_COHERENT_SIN, energy_index,
-};
+use super::synthesis::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, BAND_COUNT, amplitude_index};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
@@ -134,15 +132,14 @@ fn pipeline(gpu: &VkBackend, rays: u32, bounces: u32) -> SoundResult<AcousticPip
     )
 }
 
-/// Coherent energy per band summed over the response, alone and times the
-/// cosine and sine of its phase.
-fn coherent_energy(
+/// Real and imaginary pressure per band summed over the response.
+fn total_amplitude(
     gpu: &VkBackend,
     pipeline: &AcousticPipeline,
     scene: SceneDescription,
     source: Vec3,
     listener: Vec3,
-) -> SoundResult<[[f64; BAND_COUNT]; 3]> {
+) -> SoundResult<[[f64; BAND_COUNT]; 2]> {
     let mut manager = SceneManager::new();
     manager.load(scene)?;
     let query = AcousticQuery {
@@ -151,30 +148,28 @@ fn coherent_energy(
         listener: ListenerPose::new(listener, Vec3::X, Vec3::Z),
     }
     .canonicalized()?;
-    let energy = pipeline.trace_band_energy(gpu, &mut manager, &query)?;
-    Ok(
-        [ENERGY_COHERENT, ENERGY_COHERENT_COS, ENERGY_COHERENT_SIN].map(|kind| {
-            std::array::from_fn(|band| {
-                (0..IR_SAMPLES as usize)
-                    .map(|sample| f64::from(energy[energy_index(sample, 0, kind, band)]))
-                    .sum()
-            })
-        }),
-    )
+    let amplitude = pipeline.trace_band_amplitude(gpu, &mut manager, &query)?;
+    Ok([AMPLITUDE_REAL, AMPLITUDE_IMAGINARY].map(|part| {
+        std::array::from_fn(|band| {
+            (0..IR_SAMPLES as usize)
+                .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, part, band)]))
+                .sum()
+        })
+    }))
 }
 
 #[test]
 #[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
 fn direct_sound_through_walls_is_attenuated_once_per_wall() -> SoundResult<()> {
-    // The direct path is one visibility ray, so its energy is exact: each
-    // wall it crosses multiplies 1 / d^2 by its transmission and adds its
-    // phase once, however thick the wall and whichever way its transform is
-    // handed.
+    // The direct path is one visibility ray, so its amplitude is exact: each
+    // wall it crosses multiplies 1 / d by the square root of its transmission
+    // and adds its phase once, however thick the wall and whichever way its
+    // transform is handed.
     let gpu = VkBackend::new()?;
     let pipeline = pipeline(&gpu, 1, 0)?;
     let source = vec3(3.0, 0.4, 0.2);
     let listener = vec3(-3.0, -0.3, 0.5);
-    let free_field = 1.0 / f64::from(source.distance_squared(listener));
+    let free_field = 1.0 / f64::from(source.distance(listener));
     let mirrored = Mat4::from_scale(vec3(-1.0, 1.0, 1.0));
     for (scene, crossings) in [
         (walls(0.01, &[0.0], Mat4::IDENTITY), 1),
@@ -182,19 +177,14 @@ fn direct_sound_through_walls_is_attenuated_once_per_wall() -> SoundResult<()> {
         (walls(0.2, &[0.0], mirrored), 1),
         (walls(0.2, &[-1.0, 1.0], Mat4::IDENTITY), 2),
     ] {
-        let [energy, cos, sin] = coherent_energy(&gpu, &pipeline, scene, source, listener)?;
+        let [real, imaginary] = total_amplitude(&gpu, &pipeline, scene, source, listener)?;
         for band in 0..BAND_COUNT {
-            let expected = free_field * f64::from(TRANSMISSION[band]).powi(crossings);
+            let size = free_field * f64::from(TRANSMISSION[band]).sqrt().powi(crossings);
             let phase = f64::from(TRANSMISSION_PHASE[band]) * f64::from(crossings);
             assert!(
-                (energy[band] / expected - 1.0).abs() < 1e-4,
-                "band {band}, {crossings} crossings: {energy:?}"
-            );
-            assert!(
-                (cos[band] / expected - phase.cos()).abs() < 1e-4
-                    && (sin[band] / expected - phase.sin()).abs() < 1e-4,
-                "band {band}, {crossings} crossings: phase {}",
-                sin[band].atan2(cos[band])
+                (real[band] / size - phase.cos()).abs() < 1e-4
+                    && (imaginary[band] / size - phase.sin()).abs() < 1e-4,
+                "band {band}, {crossings} crossings: {real:?} {imaginary:?}"
             );
         }
     }
@@ -206,8 +196,9 @@ fn direct_sound_through_walls_is_attenuated_once_per_wall() -> SoundResult<()> {
 fn a_reflection_behind_a_wall_is_reached_through_it() -> SoundResult<()> {
     // The listener sees a large mirror floor only through the wall: traced
     // paths cross the wall, reflect and connect to the source, so the
-    // reflection arrives with the image-source energy times the wall's
-    // transmission. Bands from 1 kHz up, whose Fresnel zones fit on the floor.
+    // reflection arrives with the image-source amplitude times the wall's
+    // pressure factor. Bands from 1 kHz up, whose Fresnel zones fit on the
+    // floor.
     let gpu = VkBackend::new()?;
     let pipeline = pipeline(&gpu, 1_048_576, 2)?;
     let source = vec3(4.0, 0.0, 1.0);
@@ -221,14 +212,20 @@ fn a_reflection_behind_a_wall_is_reached_through_it() -> SoundResult<()> {
         scene
             .objects
             .push(object(2, 2, FLOOR_MATERIAL, Mat4::IDENTITY));
-        let [energy, ..] = coherent_energy(&gpu, &pipeline, scene, source, listener)?;
-        let direct = 1.0 / f64::from(source.distance_squared(listener));
+        let [real, imaginary] = total_amplitude(&gpu, &pipeline, scene, source, listener)?;
+        let direct = 1.0 / f64::from(source.distance(listener));
         let image = vec3(source.x, source.y, -source.z);
-        let reflected = 1.0 / f64::from(image.distance_squared(listener));
+        let reflected = 1.0 / f64::from(image.distance(listener));
+        // Both arrivals cross the wall once, so both carry its pressure
+        // factor; what is left after removing the direct one is the
+        // reflection.
         let ratio: Vec<f64> = (0..BAND_COUNT)
             .map(|band| {
-                let transmission = f64::from(TRANSMISSION[band]);
-                (energy[band] - direct * transmission) / (reflected * transmission)
+                let factor = f64::from(TRANSMISSION[band]).sqrt();
+                let phase = f64::from(TRANSMISSION_PHASE[band]);
+                let reflected_real = real[band] - direct * factor * phase.cos();
+                let reflected_imaginary = imaginary[band] - direct * factor * phase.sin();
+                reflected_real.hypot(reflected_imaginary) / (reflected * factor)
             })
             .collect();
         println!("ratio={ratio:?}");

@@ -1,19 +1,13 @@
-//! Turns the traced band energy histogram into a time-domain pressure IR.
+//! Turns the traced amplitude histogram into a time-domain pressure IR.
 //!
-//! Paths deposit energy per octave band at sample resolution. Pressure is the
-//! square root of energy, taken once per arrival, then each band is filtered to
-//! its frequency range and the bands are summed:
-//! - Coherent energy (paths with exact delays: direct, mirror and edge paths)
-//!   becomes impulses. Within each band, energy closer together than an
-//!   eighth of that band's period forms one arrival, so an arrival spread
-//!   over a few samples is not counted as several (sqrt is not additive).
-//!   Each arrival takes its energy-weighted mean phase phi: a pulse x shifted
-//!   by phi is x cos(phi) - H{x} sin(phi), with H the Hilbert transform, so
-//!   arrivals without a phase stay positive impulses.
-//! - Diffuse energy becomes noise: sqrt of each sample's energy with a random
-//!   sign, so its band energies add up without spurious coherence.
+//! Every arrival adds its complex pressure per octave band into the sample of
+//! its delay, so the histogram already is the IR, one complex signal per band.
+//! Synthesis only turns each band into a real signal and sums the bands:
+//! - A band value a = A e^(j phi) is a pulse x shifted by phi, which is
+//!   x cos(phi) - H{x} sin(phi), with H the Hilbert transform. So a band's
+//!   signal is its real part minus the Hilbert transform of its imaginary part.
 //! - Bands are split by zero-phase complementary filters whose sum is exactly
-//!   the identity, so an arrival with equal energy in every band stays a
+//!   the identity, so an arrival with equal amplitude in every band stays a
 //!   single impulse.
 
 use super::IrSample;
@@ -25,47 +19,43 @@ pub(crate) const BAND_CENTER_HZ: [f32; BAND_COUNT] = crate::scene::BAND_CENTERS_
 /// Number of frequency bands carried by every path.
 pub(crate) const BAND_COUNT: usize = crate::scene::BAND_COUNT;
 
-/// Energy kind of paths whose delay is exact; synthesized as impulses.
-pub(crate) const ENERGY_COHERENT: usize = 0;
+/// Part of a deposited amplitude holding its real values.
+pub(crate) const AMPLITUDE_REAL: usize = 0;
 
-/// Energy kind of paths with a diffuse reflection; synthesized as noise.
-pub(crate) const ENERGY_DIFFUSE: usize = 1;
-
-/// Coherent energy times the cosine of its pressure phase.
-pub(crate) const ENERGY_COHERENT_COS: usize = 2;
-
-/// Coherent energy times the sine of its pressure phase.
-pub(crate) const ENERGY_COHERENT_SIN: usize = 3;
-
-/// Kinds stored per sample, channel and band.
-pub(crate) const ENERGY_KINDS: usize = 4;
+/// Part of a deposited amplitude holding its imaginary values.
+pub(crate) const AMPLITUDE_IMAGINARY: usize = 1;
 
 /// Output channels stored per sample; mono uses only the first.
-pub(crate) const ENERGY_CHANNELS: usize = 2;
+pub(crate) const AMPLITUDE_CHANNELS: usize = 2;
 
-/// Floats per sample in the energy histogram: channels x kinds x bands.
-pub(crate) const ENERGY_VALUES_PER_SAMPLE: usize = ENERGY_CHANNELS * ENERGY_KINDS * BAND_COUNT;
+/// Floats per sample in the amplitude histogram: channels x parts x bands.
+pub(crate) const AMPLITUDE_VALUES_PER_SAMPLE: usize = AMPLITUDE_CHANNELS * 2 * BAND_COUNT;
 
-/// Index of one band energy in the histogram, matching `energyIndex` in the shaders.
-pub(crate) fn energy_index(sample: usize, channel: usize, kind: usize, band: usize) -> usize {
-    ((sample * ENERGY_CHANNELS + channel) * ENERGY_KINDS + kind) * BAND_COUNT + band
+/// Index of one band value in the histogram, matching `amplitudeIndex` in the shaders.
+pub(crate) fn amplitude_index(sample: usize, channel: usize, part: usize, band: usize) -> usize {
+    ((sample * AMPLITUDE_CHANNELS + channel) * 2 + part) * BAND_COUNT + band
 }
 
-/// Synthesizes `sample_count` stereo pressure samples from a band energy
-/// histogram laid out as [`energy_index`] describes.
-pub(crate) fn synthesize(energy: &[f32], sample_count: usize, sample_rate: u32) -> Vec<IrSample> {
-    assert!(energy.len() >= sample_count * ENERGY_VALUES_PER_SAMPLE);
+/// Synthesizes `sample_count` stereo pressure samples from a band amplitude
+/// histogram laid out as [`amplitude_index`] describes.
+pub(crate) fn synthesize(
+    amplitude: &[f32],
+    sample_count: usize,
+    sample_rate: u32,
+) -> Vec<IrSample> {
+    assert!(amplitude.len() >= sample_count * AMPLITUDE_VALUES_PER_SAMPLE);
     let mut samples = vec![IrSample::zero(); sample_count];
-    for channel in 0..ENERGY_CHANNELS {
-        let has_energy = (0..sample_count).any(|sample| {
-            (0..2 * BAND_COUNT)
-                .any(|offset| energy[energy_index(sample, channel, 0, 0) + offset] > 0.0)
+    for channel in 0..AMPLITUDE_CHANNELS {
+        let has_sound = (0..sample_count).any(|sample| {
+            (0..2 * BAND_COUNT).any(|offset| {
+                amplitude[amplitude_index(sample, channel, AMPLITUDE_REAL, 0) + offset] != 0.0
+            })
         });
-        if !has_energy {
+        if !has_sound {
             continue;
         }
         let bands: Vec<Vec<f32>> = (0..BAND_COUNT)
-            .map(|band| band_pressure(energy, sample_count, sample_rate, channel, band))
+            .map(|band| band_pressure(amplitude, sample_count, sample_rate, channel, band))
             .collect();
         let pressure = combine_bands(&bands, sample_rate);
         for (sample, value) in samples.iter_mut().zip(pressure) {
@@ -79,89 +69,33 @@ pub(crate) fn synthesize(energy: &[f32], sample_count: usize, sample_rate: u32) 
     samples
 }
 
-/// Broadband pressure of one band, before band filtering.
+/// Broadband pressure of one band, before band filtering: its real part minus
+/// the Hilbert transform of its imaginary part.
 fn band_pressure(
-    energy: &[f32],
+    amplitude: &[f32],
     sample_count: usize,
     sample_rate: u32,
     channel: usize,
     band: usize,
 ) -> Vec<f32> {
-    let mut pressure = vec![0.0_f32; sample_count];
-    let mut quadrature = vec![0.0_f32; sample_count];
-
-    // Coherent arrivals: group energy within an eighth of this band's period,
-    // anchored at the first sample of each group, and place one impulse at
-    // the group's energy centroid, split into its in-phase and quadrature
-    // parts by the group's mean phase. A group without phase data has phase 0.
-    let width = ((sample_rate as f32 / (8.0 * BAND_CENTER_HZ[band])).round() as usize).max(1);
-    let mut group_start = 0_usize;
-    let mut group = Group::default();
-    let flush = |pressure: &mut [f32], quadrature: &mut [f32], group: &Group| {
-        if group.energy > 0.0 {
-            let centroid = ((group.moment / group.energy).round() as usize).min(sample_count - 1);
-            let amplitude = group.energy.sqrt();
-            let norm = group.cos.hypot(group.sin);
-            let (cos, sin) = if norm > 0.0 {
-                (group.cos / norm, group.sin / norm)
-            } else {
-                (1.0, 0.0)
-            };
-            pressure[centroid] += (amplitude * cos) as f32;
-            quadrature[centroid] += (amplitude * sin) as f32;
-        }
+    let part = |part| -> Vec<f32> {
+        (0..sample_count)
+            .map(|sample| amplitude[amplitude_index(sample, channel, part, band)])
+            .collect()
     };
-    for sample in 0..sample_count {
-        let at = |kind| f64::from(energy[energy_index(sample, channel, kind, band)]);
-        let value = at(ENERGY_COHERENT);
-        if value <= 0.0 {
-            continue;
-        }
-        if group.energy > 0.0 && sample >= group_start + width {
-            flush(&mut pressure, &mut quadrature, &group);
-            group = Group::default();
-        }
-        if group.energy == 0.0 {
-            group_start = sample;
-        }
-        group.energy += value;
-        group.moment += value * sample as f64;
-        group.cos += at(ENERGY_COHERENT_COS);
-        group.sin += at(ENERGY_COHERENT_SIN);
-    }
-    flush(&mut pressure, &mut quadrature, &group);
-    subtract_hilbert(&mut pressure, &quadrature, sample_rate, band);
-
-    // Diffuse arrivals: one random sign per sample and channel, shared by all
-    // bands and independent of the trace seed, so averaging seeds keeps energy.
-    for (sample, value) in pressure.iter_mut().enumerate() {
-        let diffuse = energy[energy_index(sample, channel, ENERGY_DIFFUSE, band)];
-        if diffuse > 0.0 {
-            *value += noise_sign(sample, channel) * diffuse.sqrt();
-        }
-    }
+    let mut pressure = part(AMPLITUDE_REAL);
+    subtract_hilbert(&mut pressure, &part(AMPLITUDE_IMAGINARY), sample_rate, band);
     pressure
 }
 
-/// Coherent arrivals accumulated into one impulse.
-#[derive(Default)]
-struct Group {
-    /// Summed energy.
-    energy: f64,
-    /// Summed energy times sample index, for the centroid.
-    moment: f64,
-    /// Summed energy times the cosine and sine of the phase.
-    cos: f64,
-    sin: f64,
-}
-
-/// Subtracts the Hilbert transform of the sparse `quadrature` impulses from
-/// `pressure`. The kernel 2 / (pi n) for odd n maps cos to sin; it decays
-/// slowly, so it is cut at eight periods of the band centre with a Hann
-/// taper. The band filter applied afterwards hides the cut.
-fn subtract_hilbert(pressure: &mut [f32], quadrature: &[f32], sample_rate: u32, band: usize) {
+/// Subtracts the Hilbert transform of `imaginary` from `pressure`. The kernel
+/// 2 / (pi n) for odd n maps cos to sin; it decays slowly, so it is cut at
+/// eight periods of the band centre with a Hann taper. The band filter
+/// applied afterwards hides the cut. Only nonzero samples cost anything, and
+/// only arrivals with a phase have them.
+fn subtract_hilbert(pressure: &mut [f32], imaginary: &[f32], sample_rate: u32, band: usize) {
     let half_length = (8.0 * sample_rate as f32 / BAND_CENTER_HZ[band]).round() as usize;
-    for (center, &value) in quadrature.iter().enumerate() {
+    for (center, &value) in imaginary.iter().enumerate() {
         if value == 0.0 {
             continue;
         }
@@ -233,21 +167,6 @@ fn zero_phase_lowpass(signal: &mut [f32], cutoff_hz: f32, sample_rate: u32) {
     };
     run(&mut signal.iter_mut());
     run(&mut signal.iter_mut().rev());
-}
-
-/// Deterministic +-1 for a sample and channel, from an integer avalanche hash.
-fn noise_sign(sample: usize, channel: usize) -> f32 {
-    let mut value = (sample * ENERGY_CHANNELS + channel) as u32 ^ 0x5bd1_e995;
-    value ^= value >> 16;
-    value = value.wrapping_mul(0x7feb_352d);
-    value ^= value >> 15;
-    value = value.wrapping_mul(0x846c_a68b);
-    value ^= value >> 16;
-    if value & 1 == 0 {
-        1.0
-    } else {
-        -1.0
-    }
 }
 
 #[cfg(test)]

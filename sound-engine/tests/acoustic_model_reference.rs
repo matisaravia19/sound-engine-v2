@@ -1,7 +1,8 @@
 //! Independent CPU calculations of acoustic estimator properties.
 //!
-//! These checks cover the UBD deflection density, the Fresnel windows of
-//! mirror reflections and diffraction cones, and head-model formulas. Actual GPU transport is exercised by
+//! These checks cover the Fresnel windows of mirror reflections, the edge
+//! sources of diffraction, and head-model formulas. Actual GPU transport is
+//! exercised by
 //! `listener_backward_validation` and the hardware tests; the reference
 //! calculations here never execute the shaders.
 
@@ -9,23 +10,6 @@ use glam::Vec3;
 use std::f64::consts::PI;
 
 const SPEED_OF_SOUND_METERS_PER_SECOND: f32 = 343.0;
-
-/// UBD deflection density for k = 2 sqrt(2) b over [-PI, PI]; mirrors `ubdDensity`.
-fn ubd_density(k: f64, eps: f64) -> f64 {
-    if k < 1.0e-4 {
-        return 1.0 / (2.0 * PI);
-    }
-    k / (2.0 * (k * PI).atan()) / (1.0 + (k * eps).powi(2))
-}
-
-/// Inverse cumulative distribution of `ubd_density`; mirrors `sampleUbdDeflection`.
-fn sample_ubd_deflection(k: f64, uniform_sample: f64) -> f64 {
-    let centered = 2.0 * uniform_sample - 1.0;
-    if k < 1.0e-4 {
-        return centered * PI;
-    }
-    (centered * (k * PI).atan()).tan() / k
-}
 
 fn integrate(steps: usize, low: f64, high: f64, f: impl Fn(f64) -> f64) -> f64 {
     let step = (high - low) / steps as f64;
@@ -59,90 +43,8 @@ fn analytic_head_model_estimate(
     ([half_itd_samples, -half_itd_samples], gains)
 }
 
-#[test]
-fn ubd_density_is_normalized_over_the_full_circle() {
-    for k in [0.0, 1.0e-5, 0.1, 1.0, 10.0, 1000.0] {
-        let total = integrate(200_000, -PI, PI, |eps| ubd_density(k, eps));
-        assert!((total - 1.0).abs() < 1.0e-4, "k={k}: integral {total}");
-    }
-}
-
-#[test]
-fn ubd_density_narrows_as_the_apparent_slit_widens() {
-    // Probability of deflecting by more than 30 degrees falls as k grows,
-    // i.e. as rays pass farther from the edge or the wavelength shrinks.
-    let wide = |k: f64| 1.0 - integrate(20_000, -PI / 6.0, PI / 6.0, |eps| ubd_density(k, eps));
-    assert!(wide(0.0) > wide(1.0) && wide(1.0) > wide(10.0) && wide(10.0) > wide(100.0));
-}
-
-#[test]
-fn ubd_sampler_inverts_the_density() {
-    for k in [0.0, 0.5, 5.0, 50.0] {
-        for eps in [-3.0, -0.4, 0.0, 0.01, 1.2, 3.1] {
-            // The sampler maps u to eps; the density's CDF must map eps back to u.
-            let cdf = integrate(100_000, -PI, eps, |x| ubd_density(k, x));
-            let sampled = sample_ubd_deflection(k, cdf);
-            assert!(
-                (sampled - eps).abs() < 1.0e-3,
-                "k={k}, eps={eps}: {sampled}"
-            );
-        }
-    }
-}
-
-#[test]
-fn band_mixture_weights_keep_every_band_energy() {
-    // One band proposes the deflection; each band is weighted by its density
-    // over the mixture. The expected weight of every band is then one.
-    let k = [0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4];
-    let mixture = |eps: f64| k.iter().map(|&k| ubd_density(k, eps)).sum::<f64>() / k.len() as f64;
-    for &band in &k {
-        let expected = integrate(400_000, -PI, PI, |eps| {
-            mixture(eps) * ubd_density(band, eps) / mixture(eps)
-        });
-        assert!((expected - 1.0).abs() < 1.0e-4, "k={band}: {expected}");
-    }
-}
-
-/// Error function as the shaders approximate it; mirrors `erfApprox`.
-fn erf_approx(x: f64) -> f64 {
-    let t = 1.0 / (1.0 + 0.3275911 * x.abs());
-    let poly = t
-        * (0.254829592
-            + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
-    let value = 1.0 - poly * (-x * x).exp();
-    if x < 0.0 {
-        -value
-    } else {
-        value
-    }
-}
-
-/// Cone window density in z; mirrors `coneDensity`.
-fn cone_density(z: f64, center: f64, width: f64) -> f64 {
-    let scale = PI.sqrt() / width;
-    let mass = 0.5 * (erf_approx((1.0 - center) * scale) - erf_approx((-1.0 - center) * scale));
-    let offset = (z - center) / width;
-    (-PI * offset * offset).exp() / (width * mass)
-}
-
-#[test]
-fn diffraction_cone_window_is_normalized_on_the_valid_axial_range() {
-    // The window conserves energy for any centre and width, including low
-    // frequencies whose width exceeds the whole range of z.
-    for center in [-0.95, -0.3, 0.0, 0.6, 0.99] {
-        for width in [1.0e-3, 0.05, 0.5, 2.0, 10.0] {
-            let total = integrate(400_000, -1.0, 1.0, |z| cone_density(z, center, width));
-            assert!(
-                (total - 1.0).abs() < 1.0e-5,
-                "center {center} width {width}: {total}"
-            );
-        }
-    }
-}
-
 /// Specular weight of a hit at `hit` on the plane z = 0 for a path from
-/// `origin`, over the image energy; mirrors `specularWeights`.
+/// `origin`, on the path's amplitude; mirrors `specularWeights`.
 fn specular_weight(origin: [f64; 3], source: [f64; 3], hit: [f64; 3], wavelength: f64) -> f64 {
     let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let norm = |a: [f64; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
@@ -170,14 +72,14 @@ fn specular_weight(origin: [f64; 3], source: [f64; 3], hit: [f64; 3], wavelength
         + along * along * cos_mirror * cos_mirror;
     let zone = wavelength * (total * fraction) * (total * (1.0 - fraction)) / total;
     let window = cos_mirror * (-PI * offset_squared / zone).exp() / zone;
-    window * spreading * spreading / cos_in / (total * total)
+    window * spreading * spreading / cos_in / total
 }
 
 #[test]
-fn fresnel_window_returns_the_image_energy_over_an_infinite_plane() {
+fn fresnel_window_returns_the_image_amplitude_over_an_infinite_plane() {
     // Summing the specular weight over every listener direction that hits the
     // plane, with the solid-angle measure cos / d^2 dA, gives exactly the
-    // image-source energy 1 / D^2, at grazing and normal incidence and for
+    // image-source amplitude 1 / D, at grazing and normal incidence and for
     // wavelengths from much smaller to larger than the geometry.
     for (origin, source) in [
         ([0.0, 0.0, 1.5], [0.0, 0.0, 1.5]),
@@ -192,7 +94,7 @@ fn fresnel_window_returns_the_image_energy_over_an_infinite_plane() {
         for wavelength in [0.04, 0.343, 5.5] {
             let extent = 400.0_f64;
             let steps = 1500;
-            let mut energy = 0.0;
+            let mut amplitude = 0.0;
             // Polar grid about the mirror point, finer near it.
             let fraction = origin[2] / (origin[2] + source[2]);
             let center = [
@@ -221,16 +123,60 @@ fn fresnel_window_returns_the_image_energy_over_an_infinite_plane() {
                         * 2.0
                         * PI
                         / angles as f64;
-                    energy += solid_angle * specular_weight(origin, source, hit, wavelength);
+                    amplitude += solid_angle * specular_weight(origin, source, hit, wavelength);
                 }
             }
-            let ratio = energy * total * total;
+            let ratio = amplitude * total;
             assert!(
                 (ratio - 1.0).abs() < 2.0e-3,
                 "{origin:?} {source:?} lambda {wavelength}: {ratio}"
             );
         }
     }
+}
+
+/// Edge-source pressure per meter of edge of a thin screen (open angle 2 PI)
+/// between ends at radii `radius_a`, `radius_b` and angles `theta_a`,
+/// `theta_b` around it, at axial offset `z` from both; mirrors
+/// `edgeSourceWeight`.
+fn screen_edge_source(radius_a: f64, theta_a: f64, radius_b: f64, theta_b: f64, z: f64) -> f64 {
+    let nu = 0.5;
+    let m = radius_a.hypot(z);
+    let l = radius_b.hypot(z);
+    let x = ((m * l + z * z) / (radius_a * radius_b)).max(1.0);
+    let cosh_nu_eta = (nu * x.acosh()).cosh();
+    let beta: f64 = [-1.0, 1.0]
+        .iter()
+        .flat_map(|s| [-1.0, 1.0].map(|t| nu * (PI + s * theta_a + t * theta_b)))
+        .map(|phi| phi.sin() / (cosh_nu_eta - phi.cos()))
+        .sum();
+    -nu / (4.0 * PI) * beta / (m * l)
+}
+
+#[test]
+fn edge_sources_make_up_half_the_cut_direct_sound_at_the_shadow_boundary() {
+    // Just inside the shadow the edge's first arrivals add half the direct
+    // sound; just outside they take half away. So the sound stays continuous
+    // where the screen starts to block the direct path.
+    let (radius_a, radius_b, theta_a) = (2.0_f64, 3.0_f64, 1.0_f64);
+    let onset = radius_a + radius_b;
+    let early = |theta_b: f64| {
+        // Edge points whose path is at most 5 cm longer than the onset.
+        let reach = ((onset + 0.05).powi(2) - onset.powi(2)).sqrt();
+        integrate(400_000, -reach, reach, |z| {
+            let path = radius_a.hypot(z) + radius_b.hypot(z);
+            if path < onset + 0.05 {
+                screen_edge_source(radius_a, theta_a, radius_b, theta_b, z)
+            } else {
+                0.0
+            }
+        }) * onset
+    };
+    let boundary = theta_a + PI;
+    let shadowed = early(boundary + 0.02);
+    let lit = early(boundary - 0.02);
+    assert!((shadowed - 0.5).abs() < 0.06, "shadow side {shadowed}");
+    assert!((lit + 0.5).abs() < 0.1, "lit side {lit}");
 }
 
 #[test]

@@ -6,8 +6,8 @@
 const float DIFFRACTION_PLANE_EPSILON = 0.00001;
 const float FLAT_WEDGE_RADIANS = 3.14160265;
 
-// Passed to closest-hit. x is the virtual plane hit distance to the closest edge
-// point, the UBD bypass distance. y records distance along the finite edge.
+// Passed to closest-hit. x is the hit's distance to the closest edge point; y
+// is that point's distance along the finite edge, the edge source it picks.
 hitAttributeEXT vec2 diffraction_hit;
 
 void main() {
@@ -19,10 +19,10 @@ void main() {
         return;
     }
 
-    // The diffraction primitive is a finite plane strip over the authored
-    // edge: UBD's transparent wall, where passing rays are deflected. The
-    // procedural instance is identity-transformed because edge records are
-    // already stored in world coordinates.
+    // The diffraction primitive is a finite plane strip beside the authored
+    // edge, which paths cross to find edge points. The procedural instance is
+    // identity-transformed because edge records are already stored in world
+    // coordinates.
     float denom = dot(gl_ObjectRayDirectionEXT, edge.positive_plane_normal);
     if (abs(denom) <= DIFFRACTION_PLANE_EPSILON) {
         return;
@@ -54,12 +54,12 @@ void main() {
     }
     float distance_to_edge = length(hit_position - closest);
 
-    // Rays passing farther than the strip width are not deflected.
+    // Crossings farther than the strip width do not sample the edge.
     if (distance_to_edge >= edge.diffraction_radius) {
         return;
     }
 
-    // x is the UBD bypass distance; y is kept for diagnostics.
+    // x is the distance to the edge; y picks the edge point.
     diffraction_hit = vec2(distance_to_edge, edge_t);
     reportIntersectionEXT(hit_t, 0);
 }

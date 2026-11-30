@@ -11,9 +11,10 @@
 // Surface any-hit, run only by visibility rays: continuation rays force
 // opacity, so they never reach it and the payload here is always the
 // visibility payload. Transmissive surfaces let the connection through,
-// multiplying its transmittance and adding their phase on entering the
-// object; leaving is free, so a closed object is counted once. Any other surface keeps its hit, and the
-// terminate-on-first-hit flag then ends the ray as blocked.
+// multiplying its transmittance by their pressure factor on entering the
+// object; leaving is free, so a closed object is counted once. Any other
+// surface keeps its hit, and the terminate-on-first-hit flag then ends the ray
+// as blocked.
 
 layout(location = 1) rayPayloadInEXT VisibilityPayload payload;
 
@@ -30,10 +31,7 @@ void main() {
     // so it is decided in object space, where the winding gives the outward
     // normal.
     if (dot(cross(p1 - p0, p2 - p0), gl_ObjectRayDirectionEXT) < 0.0) {
-        payload.transmittance_low *= material.transmission_low;
-        payload.transmittance_high *= material.transmission_high;
-        payload.phase_low += material.transmission_phase_low;
-        payload.phase_high += material.transmission_phase_high;
+        payload.transmittance = multiplied(payload.transmittance, transmissionAmplitude(material));
     }
     ignoreIntersectionEXT;
 }
