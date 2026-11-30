@@ -21,6 +21,9 @@ const BLOCK_WALL_SURFACE_DENSITY: f32 = 8.91;
 /// Bottom of the closed solids, below the floor so that paths inside them
 /// reflect off the floor instead of leaving through their base.
 const BELOW_FLOOR: f32 = -0.01;
+/// Half thickness of the thin-screen partition in meters, well below the
+/// ray offset, so connections from its edges clear its top face.
+const PARTITION_HALF_THICKNESS: f32 = 0.0001;
 
 /// Builds the measured screen or block as a closed solid, with optional
 /// authored diffraction edges and optional mass-law transmission.
@@ -29,13 +32,16 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
     let mut scene =
         geometry::scene_from_walls(vec![geometry::quad_y(0.0, -20.0, 20.0, -20.0, 20.0)], 0.0);
     let (walls, edges) = if matches!(setup, Setup::Partition) {
-        // The 25 mm partition; edges stay on its mid-plane (thin-screen wedges).
-        // Height and span come from RS5_RIR.png; no RIR was used to adjust them.
+        // Thin-screen approximation of the 25 mm partition, with its edges on
+        // the mid-plane. It is a closed box, as transmission requires, but
+        // only 0.2 mm thick: a real 25 mm box would block the edges' own
+        // connections to the source. Height and span come from RS5_RIR.png;
+        // no RIR was used to adjust them.
         let (x, height, z0, z1) = (5.4995, 2.066, 2.985 - 4.75 / 2.0, 2.985 + 4.75 / 2.0);
         (
             cuboid(
-                vec3(x - 0.0125, BELOW_FLOOR, z0),
-                vec3(x + 0.0125, height, z1),
+                vec3(x - PARTITION_HALF_THICKNESS, BELOW_FLOOR, z0),
+                vec3(x + PARTITION_HALF_THICKNESS, height, z1),
             ),
             vec![
                 edge(
