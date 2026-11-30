@@ -92,17 +92,30 @@ strip, the two may partly count the same sound.
 Optional: split an arrival between its two neighbouring samples for finer
 timing.
 
-## Open decisions
+## Decisions for the parts not built yet
 
-### Diffraction
+### Diffraction (chosen, not built yet)
 
-The current edge model (UBD) only describes energy: how much bends where, not
-with which amplitude or phase. Options:
+UBD only describes energy, so it is replaced. An edge is treated as a row of
+tiny sources, as the exact edge physics (Biot-Tolstoy-Medwin) describes it:
 
-- Keep UBD and treat its bent rays like scattered ones (random phase, square
-  root scaling). Quick.
-- Replace it with an edge model that gives amplitudes (the classic ray-based
-  diffraction formulas). More correct, bigger change.
+- Strips only detect edges: a ray crossing a strip picks a point on its edge.
+  Connections are no longer blocked by strips; the direct sound is cut only
+  where real geometry blocks it.
+- Each edge point is an arrival: connect it to the source and add it at the
+  real length of listener, edge point, source, with the edge formula's
+  weight. The weight has its own sign: the edge fills the shadow, slightly
+  reduces the direct sound on the lit side, and makes up exactly for the
+  direct sound being cut at the shadow boundary. No phase is needed.
+- A ray can continue from the edge point in a new direction carrying the
+  edge's weight (edge, then wall, then source).
+- Start with one edge per path.
+
+Risks: noise for edges that few rays cross, and the weight grows very large
+right at the shadow and reflection boundaries, which needs careful handling.
+The rejected alternative was a one-arrival-per-edge formula (UTD): less
+noisy, but approximate exactly where RS5 is wrong (low frequencies near the
+edge) and needing a phase per band.
 
 ## TODO
 
