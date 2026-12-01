@@ -74,14 +74,47 @@ RS6 spread from 4660-fold to 9-fold.
 
 - Transmissive objects are closed meshes whose triangles face outward.
 - The transmission is applied once, on entering; leaving is free.
-- Continuing rays choose between going through, reflecting or scattering in
-  proportion to the energy of each.
+- Continuing rays split instead of choosing (see "Splitting" below): the part
+  going through always continues, next to the mirror part.
 - Connections to the source see through transmissive objects (any-hit
   shader) and pick up their pressure factor on the way.
 - Materials give the transmitted energy fraction and its phase per band; the
   pressure factor is the square root of the fraction at that phase. For a
   heavy panel (mass law) the phase is close to -90 degrees: it is what makes
   the transmitted sound a causal tail instead of a symmetric smear.
+
+## Splitting
+
+A listener hears one trace, so every trace must be right on its own, not
+just on average. When a ray picked at random between mirror, scattered and
+through at each wall and was turned up to make up for the rays that went the
+other way, each echo depended on how many of the few hundred rays in its
+spotlight happened to pick "mirror": up to 13% off at 8 kHz after rough
+bounces and up to 28% behind a wall that lets sound through, louder or
+quieter by luck.
+
+Now every wall a ray enters is handled by one rule:
+- The mirror part always continues, with exactly its share.
+- On an object that lets sound through, the part going through always
+  continues too, with exactly its share.
+- The scattered part is the only random one: with a chance equal to its
+  share (weighted by the energy the ray carries per band), an extra ray
+  leaves in a random direction, carrying its share over that chance and a
+  random sign. Its sound has no fixed phase anyway.
+
+Each ray keeps a short list of the branches it set aside and traces them
+newest first. Each interaction sets aside at most two, so the list never
+needs more than twice the bounce limit (set when the pipeline is built); no
+branch is ever dropped.
+
+Result (exact-solution tests, one trace per seed): worst echo error 13% →
+0.5% after rough bounces, 28% → 0.9% through a partly transmissive wall.
+Cost in CR4 (3 bounces, 1,401 inferred edges): GPU trace 30.8 → 48.8 ms at
+1M rays, 6.8 → 12.5 ms at 262k. Mirror echoes no longer need many rays to
+average out luck, so fewer rays may now do.
+
+Edge strips still pick between going straight and bending at random; that is
+left for the diffraction redesign.
 
 ## Diffuse scattering
 

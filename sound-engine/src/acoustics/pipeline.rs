@@ -129,6 +129,11 @@ impl AcousticPipeline {
                 size_of::<ListenerTracePushConstants>() as u32,
             )],
             max_ray_recursion_depth: 1,
+            // Constant 0: capacity of each invocation's list of waiting path
+            // branches. Branches run newest first, and each interaction sets
+            // aside at most two (passing through and scattering), so the
+            // list never holds more than two per interaction of one chain.
+            specialization_constants: vec![(2 * config.tracing.max_bounces).max(1)],
         })?;
         let listener_pipeline = gpu.rt_context().own_pipeline(listener_pipeline);
         Ok(Self {

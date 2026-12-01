@@ -14,8 +14,10 @@
 //   reflection's Fresnel zone, never narrower than the path itself, deposited
 //   at the mirror path's length, and the
 //   diffuse part through the Lambert lobe, at the length of its own route with
-//   a random sign. The path then continues by transmitting, or reflecting
-//   specularly or diffusely, and its amplitude takes that interaction's factor.
+//   a random sign. The path then splits: its mirror part and, through a
+//   transmissive object, the part passing through always go on with their
+//   own factors; a diffuse branch is sampled. Branches wait in a short list
+//   and are traced newest first.
 // - Transmissive objects are closed meshes. Entering one, a path may pass
 //   through with its transmission factor, and connections through it take
 //   that factor; leaving it is free, so each object counts once.

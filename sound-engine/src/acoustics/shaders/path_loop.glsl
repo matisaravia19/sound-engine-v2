@@ -35,6 +35,40 @@ struct ListenerPath {
     uint reflections;
 };
 
+// Capacity of the list of branches waiting to be traced, set by the host to
+// twice the bounce limit: branches run newest first, and each interaction
+// sets aside at most two (passing through and diffuse), so the list holds at
+// most two per interaction of the chain being traced and never fills up.
+layout(constant_id = 0) const uint BRANCH_CAPACITY = 2u;
+
+// Branches this invocation has set aside, newest last. Shader globals are
+// private to the invocation.
+ListenerPath waiting_branches[BRANCH_CAPACITY];
+uint waiting_count = 0u;
+
+// Seeds that give a set-aside branch its own random stream.
+const uint THROUGH_STREAM = 0x5bd1e995u;
+const uint DIFFUSE_STREAM = 0x27d4eb2du;
+
+// Sets a branch aside to trace after the current one. The capacity always
+// suffices (see BRANCH_CAPACITY); the check only keeps the write in bounds.
+void setAside(ListenerPath branch) {
+    if (waiting_count < BRANCH_CAPACITY) {
+        waiting_branches[waiting_count] = branch;
+        ++waiting_count;
+    }
+}
+
+// Takes the newest waiting branch, if any.
+bool takeWaiting(out ListenerPath branch) {
+    if (waiting_count == 0u) {
+        return false;
+    }
+    --waiting_count;
+    branch = waiting_branches[waiting_count];
+    return true;
+}
+
 bool canTracePath(ListenerPath path) {
     vec4 strongest = max(powerLow(path.amplitude), powerHigh(path.amplitude));
     float strongest_band = max(max(strongest.x, strongest.y), max(strongest.z, strongest.w));
@@ -221,6 +255,60 @@ bool crossStrip(inout ListenerPath path, HitPayload hit, float normalization) {
     return true;
 }
 
+// Continues a path past a surface it entered, `normal` facing it, by
+// splitting it: the part passing through (on a transmissive object) and the
+// mirror part always go on, each with exactly its own factor; the diffuse
+// part is set aside with a chance equal to its share (diffuseShare), its
+// factor over that chance and a random sign. The path itself goes on as the
+// mirror part, and stops if the surface has none.
+bool continueFromSurface(
+    inout ListenerPath path,
+    SceneMaterial material,
+    vec3 normal,
+    vec3 position
+) {
+    if (isTransmissive(material)) {
+        // Straight through: the unfolded path and the point its sound
+        // spreads from are unchanged, as after a mirror reflection.
+        ListenerPath through = path;
+        through.amplitude = multiplied(path.amplitude, transmissionAmplitude(material));
+        through.origin = position - normal * RAY_EPSILON;
+        through.random_state = hashState(path.random_state ^ THROUGH_STREAM);
+        setAside(through);
+    }
+
+    float diffuse_share = diffuseShare(material, path.amplitude);
+    if (diffuse_share > 0.0 && randomFloat(path.random_state) < diffuse_share) {
+        ListenerPath diffuse = path;
+        diffuse.random_state = hashState(path.random_state ^ DIFFUSE_STREAM);
+        vec3 direction = cosineHemisphereDirection(normal, diffuse.random_state);
+        float cos_out = dot(direction, normal);
+        if (finiteVector(direction) && cos_out > 0.0) {
+            diffuse.amplitude = scaled(
+                scaled(path.amplitude, diffuseAmplitudeLow(material), diffuseAmplitudeHigh(material)),
+                randomSign(diffuse.random_state) / diffuse_share
+            );
+            diffuse.direction = direction;
+            diffuse.origin = position + normal * RAY_EPSILON;
+            // The sound spreads anew from here, and this one branch stands
+            // for the directions around its own: one over their density,
+            // cos / PI, floored so a grazing direction only widens it.
+            diffuse.spreading_start = path.distance;
+            diffuse.ray_solid_angle = PI / max(cos_out, DIRECTION_EPSILON);
+            setAside(diffuse);
+        }
+    }
+
+    BandAmplitude mirror = specularAmplitude(material);
+    if (!any(greaterThan(max(powerLow(mirror), powerHigh(mirror)), vec4(0.0)))) {
+        return false;
+    }
+    path.amplitude = multiplied(path.amplitude, mirror);
+    path.direction = reflect(path.direction, normal);
+    path.origin = position + normal * RAY_EPSILON;
+    return true;
+}
+
 // Finds the next surface or strip. Visibility rays have their own payload.
 bool traceNextInteraction(ListenerPath path, float max_length, out HitPayload hit) {
     hit_payload.hit_type = HIT_NONE;
@@ -281,34 +369,9 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
         normal = -normal;
     }
     connectSurfaceToSource(path, material, normal, normalization);
-    vec3 outgoing;
-    bool diffuse;
-    bool transmitted;
-    float direction_density;
-    if (!interactAtSurface(
-        material,
-        path.direction,
-        normal,
-        path.random_state,
-        path.amplitude,
-        outgoing,
-        diffuse,
-        transmitted,
-        direction_density
-    )) {
+    // Past the limit no branch could interact, and so add anything, again.
+    if (path.reflections >= pc.max_bounces) {
         return false;
     }
-    if (transmitted) {
-        // Straight through: the unfolded path and the point its sound
-        // spreads from are unchanged, as after a mirror reflection.
-        path.origin = position - normal * RAY_EPSILON;
-        return true;
-    }
-    if (diffuse) {
-        path.spreading_start = path.distance;
-        path.ray_solid_angle = 1.0 / direction_density;
-    }
-    path.direction = outgoing;
-    path.origin = position + normal * RAY_EPSILON;
-    return true;
+    return continueFromSurface(path, material, normal, position);
 }

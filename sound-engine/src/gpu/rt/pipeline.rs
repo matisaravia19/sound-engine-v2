@@ -19,6 +19,9 @@ pub struct RtPipelineSpec {
     pub push_constant_ranges: Vec<RtPushConstantSpec>,
     /// Maximum ray recursion depth passed to Vulkan.
     pub max_ray_recursion_depth: u32,
+    /// Values of the `uint` specialization constants with ids 0, 1, ...,
+    /// given to every stage; stages ignore ids they do not declare.
+    pub specialization_constants: Vec<u32>,
 }
 
 /// Shader group entry used to build the RT pipeline and SBT regions.
@@ -126,10 +129,37 @@ impl RtContext {
         }
 
         let entry = CString::new(SHADER_ENTRY_POINT)?;
+        // Vulkan reads the map and data while creating the pipeline only, so
+        // they live on this stack frame until creation returns.
+        let specialization_entries: Vec<vk::SpecializationMapEntry> =
+            (0..spec.specialization_constants.len() as u32)
+                .map(|id| {
+                    vk::SpecializationMapEntry::default()
+                        .constant_id(id)
+                        .offset(id * size_of::<u32>() as u32)
+                        .size(size_of::<u32>())
+                })
+                .collect();
+        let specialization_data: Vec<u8> = spec
+            .specialization_constants
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        let specialization = vk::SpecializationInfo::default()
+            .map_entries(&specialization_entries)
+            .data(&specialization_data);
         let stages = spec
             .shaders
             .iter()
-            .map(|shader| self.pipeline_shader_stage(*shader, &entry))
+            .map(|shader| {
+                self.pipeline_shader_stage(*shader, &entry).map(|stage| {
+                    if specialization_entries.is_empty() {
+                        stage
+                    } else {
+                        stage.specialization_info(&specialization)
+                    }
+                })
+            })
             .collect::<SoundResult<Vec<_>>>()?;
         validate_groups(&stages, &spec.groups)?;
 

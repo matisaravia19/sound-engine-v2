@@ -5,9 +5,13 @@
 #include "transport.glsl"
 #include "path_loop.glsl"
 
+// Traces a path and every branch it sets aside, newest first, until none is
+// left.
 void traceListenerPath(ListenerPath path, float normalization) {
-    while (tracePathStep(path, normalization)) {
-    }
+    do {
+        while (tracePathStep(path, normalization)) {
+        }
+    } while (takeWaiting(path));
 }
 
 void main() {

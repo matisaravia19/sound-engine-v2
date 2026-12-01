@@ -9,83 +9,36 @@
 // the square root of the energy fraction of what it does, at that part's
 // phase. A diffuse reflection has no definite phase: it takes a random sign.
 //
-// Paths continue by sampling this response. Their connections to the source
-// evaluate it explicitly: the Lambert part directly, and the specular part
-// through its Fresnel zone (specularWeights), since an exact mirror direction
-// is never hit by a sampled ray.
+// Paths continue past a surface by splitting (see continueFromSurface in
+// path_loop.glsl): the mirror part and the part passing through always go on,
+// each with exactly its own factor, so the echoes they form come out the same
+// in every trace. Only the diffuse part, which has a random phase anyway, is
+// sampled. Connections to the source evaluate the response explicitly: the
+// Lambert part directly, and the specular part through its Fresnel zone
+// (specularWeights), since an exact mirror direction is never hit by a
+// sampled ray.
 
 // Random +1 or -1: the sign of a diffusely scattered piece of sound.
 float randomSign(inout uint random_state) {
     return randomFloat(random_state) < 0.5 ? -1.0 : 1.0;
 }
 
-// Continues a path at a surface it enters. One direction serves all bands, so
-// each choice (pass through, then reflect diffusely or specularly) is made
-// with its energy-weighted share p, and the amplitude takes that part's
-// factor over p, keeping its expected value. `normal` faces the incident
-// path, so reflections leave on the incident side. `direction_density` is the
-// per-steradian density of a diffuse bounce's picked direction (zero for the
-// other choices, which do not pick one).
-bool interactAtSurface(
-    SceneMaterial material,
-    vec3 incoming_direction,
-    vec3 normal,
-    inout uint random_state,
-    inout BandAmplitude amplitude,
-    out vec3 outgoing_direction,
-    out bool diffuse,
-    out bool transmitted,
-    out float direction_density
-) {
-    diffuse = false;
-    transmitted = false;
-    outgoing_direction = incoming_direction;
-    direction_density = 0.0;
+// Diffuse share of the energy a path's reflection sends on, weighted by the
+// energy the path carries in each band: the chance that the path sets aside a
+// diffuse branch. One direction serves all bands, so the branch's amplitude
+// takes each band's diffuse factor over this chance.
+float diffuseShare(SceneMaterial material, BandAmplitude amplitude) {
     vec4 power_low = powerLow(amplitude);
     vec4 power_high = powerHigh(amplitude);
     vec4 reflection_low = clamp(material.reflection_low, 0.0, 1.0);
     vec4 reflection_high = clamp(material.reflection_high, 0.0, 1.0);
     float reflected = dot(power_low, reflection_low) + dot(power_high, reflection_high);
-    float transmitted_energy = dot(power_low, clamp(material.transmission_low, 0.0, 1.0))
-        + dot(power_high, clamp(material.transmission_high, 0.0, 1.0));
-    if (!(reflected + transmitted_energy > 0.0)) {
-        return false;
+    if (!(reflected > 0.0)) {
+        return 0.0;
     }
-    float transmission_probability = transmitted_energy / (reflected + transmitted_energy);
-    transmitted = randomFloat(random_state) < transmission_probability;
-    if (transmitted) {
-        amplitude = scaled(
-            multiplied(amplitude, transmissionAmplitude(material)), 1.0 / transmission_probability
-        );
-        return true;
-    }
-    float diffuse_probability = clamp(
-        (dot(power_low, reflection_low * clamp(material.scattering_low, 0.0, 1.0))
-            + dot(power_high, reflection_high * clamp(material.scattering_high, 0.0, 1.0)))
-            / reflected,
-        0.0,
-        1.0
-    );
-    diffuse = randomFloat(random_state) < diffuse_probability;
-    if (diffuse) {
-        float weight = randomSign(random_state)
-            / ((1.0 - transmission_probability) * diffuse_probability);
-        amplitude = scaled(
-            scaled(amplitude, diffuseAmplitudeLow(material), diffuseAmplitudeHigh(material)), weight
-        );
-    } else {
-        amplitude = scaled(
-            multiplied(amplitude, specularAmplitude(material)),
-            1.0 / ((1.0 - transmission_probability) * (1.0 - diffuse_probability))
-        );
-    }
-    outgoing_direction = diffuse
-        ? cosineHemisphereDirection(normal, random_state)
-        : reflect(incoming_direction, normal);
-    // Density per steradian of a diffuse direction, cos / PI; floored so a
-    // grazing direction only widens the path instead of overflowing.
-    direction_density = max(dot(outgoing_direction, normal), DIRECTION_EPSILON) / PI;
-    return finiteVector(outgoing_direction) && dot(outgoing_direction, normal) > 0.0;
+    float diffuse = dot(power_low, reflection_low * clamp(material.scattering_low, 0.0, 1.0))
+        + dot(power_high, reflection_high * clamp(material.scattering_high, 0.0, 1.0));
+    return clamp(diffuse / reflected, 0.0, 1.0);
 }
 
 // Error function, Abramowitz and Stegun 7.1.26 (absolute error below 1.5e-7).
