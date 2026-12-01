@@ -153,18 +153,24 @@ impl ComputeContext {
     }
 
     fn complete_submission(&self, id: u64) -> SoundResult<()> {
-        let mut in_flight = self
+        // Wait without holding the in-flight table: threads sharing the queue
+        // (a background trace and the audio convolution) would otherwise wait
+        // for each other's fences, not only for the GPU. Only the
+        // submission's owner completes it (`wait_for_all` runs only when no
+        // `Submission` can borrow the context), so the entry and its fence
+        // stay valid until it is removed below.
+        let fence = self
             .in_flight
             .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let submission = in_flight
+            .unwrap_or_else(|error| error.into_inner())
             .get(&id)
-            .ok_or_else(|| SoundError::not_found(format!("Unknown submission {id}")))?;
+            .ok_or_else(|| SoundError::not_found(format!("Unknown submission {id}")))?
+            .fence;
         let mut wait_error = None;
         loop {
             let result = unsafe {
                 self.device_context.device.wait_for_fences(
-                    std::slice::from_ref(&submission.fence),
+                    std::slice::from_ref(&fence),
                     true,
                     u64::MAX,
                 )
@@ -183,7 +189,12 @@ impl ComputeContext {
                 }
             }
         }
-        let submission = in_flight.remove(&id).unwrap();
+        let submission = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&id)
+            .unwrap();
         self.recycle_submission(submission)?;
         wait_error.map_or(Ok(()), |error| Err(error.into()))
     }

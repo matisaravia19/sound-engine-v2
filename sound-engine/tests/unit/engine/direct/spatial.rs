@@ -165,7 +165,6 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
             .unwrap();
             let old_ir = core.spatial_voices[&voice].acoustic_ir_buffer.clone();
             let updates = core.spatial_updates;
-            let cursor = core.last_spatial_voice;
             let baseline = core.gpu.memory().live_allocation_stats().unwrap();
             let mut invalid = vec![77.0; invalid_len];
             let error = if realtime {
@@ -185,11 +184,15 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
                 &core.spatial_voices[&voice].acoustic_ir_buffer
             ));
             assert_eq!(core.spatial_updates, updates);
-            assert_eq!(core.last_spatial_voice, cursor);
             assert_eq!(core.gpu.memory().live_allocation_stats().unwrap(), baseline);
 
             let mut valid = vec![0.0; 128];
             if realtime {
+                // The block posts the request; the build finishes in the
+                // background and the next block assigns it.
+                core.render_realtime_block(&mut valid, true).unwrap();
+                assert!(core.spatial_voices[&voice].refresh_requested_at.is_none());
+                core.wait_for_spatial_builds();
                 core.render_realtime_block(&mut valid, true).unwrap();
             } else {
                 core.render_block(&mut valid).unwrap();
@@ -229,6 +232,8 @@ fn returning_to_cached_pose_completes_refresh_without_replacing_the_voice_filter
         core.set_listener_pose(original_pose).unwrap();
         assert!(core.spatial_voices[&voice].refresh_requested_at.is_some());
         if realtime {
+            core.render_realtime_block(&mut output, true).unwrap();
+            core.wait_for_spatial_builds();
             core.render_realtime_block(&mut output, true).unwrap();
         } else {
             core.render_block(&mut output).unwrap();
@@ -405,6 +410,8 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     core.update_sound_source(source_id, moved_source).unwrap();
     let reference = core.build_impulse_response(moved_source, second).unwrap();
     core.render_realtime_block(&mut output, true).unwrap();
+    core.wait_for_spatial_builds();
+    core.render_realtime_block(&mut output, true).unwrap();
     assert!(core.spatial_voices[&voice].refresh_requested_at.is_none());
     assert_same_pressure(&samples(&core, voice), &reference);
 
@@ -417,6 +424,8 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     for step in 0..2 {
         let listener = ListenerPose::new(vec3(2.2 + step as f32 * 0.1, 0.0, 0.0), Vec3::Z, Vec3::Y);
         core.set_listener_pose(listener).unwrap();
+        core.render_realtime_block(&mut output, true).unwrap();
+        core.wait_for_spatial_builds();
         core.render_realtime_block(&mut output, true).unwrap();
         assert!(output.iter().all(|value| value.is_finite()));
     }
@@ -434,6 +443,8 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     let mut blocked = scene;
     blocked.diffraction_edges.clear();
     core.load_scene(blocked).unwrap();
+    core.render_realtime_block(&mut output, true).unwrap();
+    core.wait_for_spatial_builds();
     core.render_realtime_block(&mut output, true).unwrap();
     assert!(
         samples(&core, voice)

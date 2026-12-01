@@ -269,4 +269,8 @@ fn push_constants_match_shader_layout() {
         std::mem::offset_of!(ListenerTracePushConstants, max_ild_db),
         80
     );
+    assert_eq!(
+        std::mem::offset_of!(ListenerTracePushConstants, ray_offset),
+        84
+    );
 }

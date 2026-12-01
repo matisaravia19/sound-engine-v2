@@ -71,6 +71,9 @@ layout(push_constant) uniform PushConstants {
     layout(offset = 72) float minimum_throughput;
     layout(offset = 76) float head_radius_meters;
     layout(offset = 80) float max_ild_db;
+    // Index of the first listener ray in this dispatch: a trace is split
+    // into slices so other GPU work can run between them.
+    layout(offset = 84) uint ray_offset;
     // Energy absorption of air per meter, bands 0-3 and 4-7; pressure
     // decays at half this rate.
     layout(offset = 96) vec4 air_absorption_low;

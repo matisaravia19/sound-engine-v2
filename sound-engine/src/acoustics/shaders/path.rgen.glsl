@@ -15,7 +15,7 @@ void traceListenerPath(ListenerPath path, float normalization) {
 }
 
 void main() {
-    uint ray_index = gl_LaunchIDEXT.x;
+    uint ray_index = gl_LaunchIDEXT.x + pc.ray_offset;
 
     // Direct visibility contributes once, independently of the ray budget.
     if (ray_index == 0u) {

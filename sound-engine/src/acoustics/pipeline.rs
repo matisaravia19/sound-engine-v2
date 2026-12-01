@@ -20,6 +20,12 @@ use std::sync::Arc;
 
 const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/shaders");
 
+/// Listener rays per GPU submission. A trace is split into slices of this
+/// many rays so that other work on the single queue, such as the audio
+/// convolution, waits for one slice (a few milliseconds) rather than the
+/// whole trace.
+const RAYS_PER_SLICE: u32 = 65_536;
+
 /// Listener-originated acoustic path tracer that builds a pressure IR from
 /// traced complex band amplitudes.
 ///
@@ -54,8 +60,10 @@ struct ListenerTracePushConstants {
     minimum_throughput: f32,
     head_radius_meters: f32,
     max_ild_db: f32,
+    /// Index of the first listener ray in this dispatch (see `RAYS_PER_SLICE`).
+    ray_offset: u32,
     /// Aligns the following vec4 members to 16 bytes.
-    _pad: [f32; 3],
+    _pad: [f32; 2],
     /// Energy absorption of air per meter, bands 0-7; zero for lossless air.
     air_absorption: [f32; 8],
 }
@@ -219,7 +227,7 @@ impl AcousticPipeline {
 
         let allocation_ms = started.elapsed().as_secs_f64() * 1000.0;
 
-        let constants = ListenerTracePushConstants {
+        let mut constants = ListenerTracePushConstants {
             source_position: query.source.position.to_array(),
             _pad_source: 0.0,
             listener_position: query.listener.position.to_array(),
@@ -239,79 +247,92 @@ impl AcousticPipeline {
             minimum_throughput: self.config.tracing.minimum_throughput,
             head_radius_meters: self.config.head_model.head_radius_meters,
             max_ild_db: self.config.head_model.max_ild_db,
-            _pad: [0.0; 3],
+            ray_offset: 0,
+            _pad: [0.0; 2],
             air_absorption: self
                 .config
                 .tracing
                 .air
                 .map_or([0.0; 8], |air| air.energy_absorption_per_meter()),
         };
-        let mut record_ms = 0.0;
-        // Scene traversal data, pipeline and IR storage are retained until the wait below.
-        let submission = unsafe {
-            gpu.compute().submit_compute(|command_buffer| {
-                let record_started = profile.then(std::time::Instant::now);
-                gpu.memory()
-                    .record_clear_buffer(command_buffer, &ir_buffer)?;
-                // IR accumulation uses atomic read/modify/write after the transfer fill.
-                gpu.compute().record_buffer_barrier(
-                    command_buffer,
-                    &BufferBarrierSpec::transfer_write_to_ray_tracing_shader_read_write(
-                        ir_buffer.buffer,
-                    ),
-                );
-                gpu.rt().record_trace(
-                    command_buffer,
-                    &RtTraceSpec {
-                        pipeline_id: self.listener_pipeline.id,
-                        descriptor_writes: vec![
-                            RtDescriptorWrite::acceleration_structure(0, gpu_scene.tlas_id()),
-                            RtDescriptorWrite::storage_buffer(1, ir_buffer.buffer),
-                            RtDescriptorWrite::storage_buffer(2, gpu_scene.object_buffer().buffer),
-                            RtDescriptorWrite::storage_buffer(
-                                3,
-                                gpu_scene.material_buffer().buffer,
+        // The rays go out in slices, each submitted and awaited on its own:
+        // the GPU runs one queue in order, so between slices other work, such
+        // as the audio convolution, gets its turn instead of waiting for the
+        // whole trace. Every slice adds into the same histogram, so the result
+        // does not depend on the slicing.
+        let mut slices = 0;
+        let mut offset = 0;
+        while offset < ray_count {
+            let count = (ray_count - offset).min(RAYS_PER_SLICE);
+            constants.ray_offset = offset;
+            let first = offset == 0;
+            let last = offset + count == ray_count;
+            // Scene traversal data, pipeline and IR storage are retained until the wait below.
+            let submission = unsafe {
+                gpu.compute().submit_compute(|command_buffer| {
+                    if first {
+                        gpu.memory()
+                            .record_clear_buffer(command_buffer, &ir_buffer)?;
+                        // IR accumulation uses atomic read/modify/write after the transfer fill.
+                        gpu.compute().record_buffer_barrier(
+                            command_buffer,
+                            &BufferBarrierSpec::transfer_write_to_ray_tracing_shader_read_write(
+                                ir_buffer.buffer,
                             ),
-                            RtDescriptorWrite::storage_buffer(
-                                4,
-                                gpu_scene.diffraction_edge_buffer().buffer,
+                        );
+                    }
+                    gpu.rt().record_trace(
+                        command_buffer,
+                        &RtTraceSpec {
+                            pipeline_id: self.listener_pipeline.id,
+                            descriptor_writes: vec![
+                                RtDescriptorWrite::acceleration_structure(0, gpu_scene.tlas_id()),
+                                RtDescriptorWrite::storage_buffer(1, ir_buffer.buffer),
+                                RtDescriptorWrite::storage_buffer(
+                                    2,
+                                    gpu_scene.object_buffer().buffer,
+                                ),
+                                RtDescriptorWrite::storage_buffer(
+                                    3,
+                                    gpu_scene.material_buffer().buffer,
+                                ),
+                                RtDescriptorWrite::storage_buffer(
+                                    4,
+                                    gpu_scene.diffraction_edge_buffer().buffer,
+                                ),
+                            ],
+                            push_constants: bytemuck::bytes_of(&constants).to_vec(),
+                            push_constant_offset: 0,
+                            // Ray zero, in the first slice, owns direct
+                            // visibility. No other lane contributes when
+                            // vertex paths are disabled or silent.
+                            dimensions: [count, 1, 1],
+                        },
+                    )?;
+                    // Each submission starts with a full memory barrier, which
+                    // orders the slices' atomics. After the last one, make
+                    // them visible to the amplitude download.
+                    if last {
+                        gpu.compute().record_buffer_barrier(
+                            command_buffer,
+                            &BufferBarrierSpec::ray_tracing_shader_write_to_compute_or_transfer_read(
+                                ir_buffer.buffer,
                             ),
-                        ],
-                        push_constants: bytemuck::bytes_of(&constants).to_vec(),
-                        push_constant_offset: 0,
-                        // Invocation zero owns direct visibility. No other lane
-                        // contributes when vertex paths are disabled or silent.
-                        dimensions: [ray_count, 1, 1],
-                    },
-                )?;
-                // Ray-generation float atomics are shader writes. Make them
-                // visible to the amplitude download.
-                gpu.compute().record_buffer_barrier(
-                    command_buffer,
-                    &BufferBarrierSpec::ray_tracing_shader_write_to_compute_or_transfer_read(
-                        ir_buffer.buffer,
-                    ),
-                );
-                if let Some(record_started) = record_started {
-                    record_ms = record_started.elapsed().as_secs_f64() * 1000.0;
-                }
-                Ok(())
-            })?
-        };
-        let submitted_ms = if profile {
-            started.elapsed().as_secs_f64() * 1000.0
-        } else {
-            0.0
-        };
-        submission.wait()?;
-        let trace_ms = started.elapsed().as_secs_f64() * 1000.0;
+                        );
+                    }
+                    Ok(())
+                })?
+            };
+            submission.wait()?;
+            offset += count;
+            slices += 1;
+        }
         if profile {
+            let trace_ms = started.elapsed().as_secs_f64() * 1000.0;
             eprintln!(
-                "Trace stages: scene={scene_ms:.3}, allocation={:.3}, rays={:.3}, record={record_ms:.3}, submit={:.3}, wait={:.3}, count={ray_count}, query={}",
+                "Trace stages: scene={scene_ms:.3}, allocation={:.3}, rays={:.3}, slices={slices}, count={ray_count}, query={}",
                 allocation_ms - scene_ms,
                 trace_ms - allocation_ms,
-                submitted_ms - allocation_ms - record_ms,
-                trace_ms - submitted_ms,
                 query.query_id,
             );
         }

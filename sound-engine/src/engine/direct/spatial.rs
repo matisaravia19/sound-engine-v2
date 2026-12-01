@@ -17,8 +17,9 @@ pub(super) struct SpatialVoice {
     /// Shared ownership keeps pointer identity stable even if the acoustic LRU
     /// evicts the entry while this voice remains active.
     acoustic_ir_buffer: Arc<BufferHandle>,
-    /// Latest accepted endpoint/scene change awaiting an IR refresh.
-    /// `None` means the latest response has been prepared for the voice.
+    /// Latest accepted endpoint/scene change not yet handed to a refresh.
+    /// `None` means the latest response has been prepared for the voice or,
+    /// in realtime playback, requested from the background builder.
     refresh_requested_at: Option<std::time::Instant>,
 }
 
@@ -122,23 +123,86 @@ impl EngineCore {
         Ok(voice_id)
     }
 
-    /// Rebuilds one dirty voice IR per block, rotating fairly between active voices.
+    /// Realtime IR refresh that never builds on the calling (audio) thread:
+    /// posts the endpoints of every changed voice to the background builder,
+    /// which keeps only the newest per voice, then assigns the builds that
+    /// have finished. Returns the longest assigned build time and the time
+    /// spent assigning, in milliseconds.
     #[cfg(any(feature = "playback", test))]
     pub(super) fn advance_spatial_update(&mut self) -> SoundResult<(f64, f64)> {
-        let dirty = || {
-            self.spatial_voices
-                .iter()
-                .filter_map(|(&id, voice)| voice.refresh_requested_at.map(|_| id))
-        };
-        let Some(voice_id) = dirty()
-            .filter(|&id| self.last_spatial_voice.is_none_or(|previous| id > previous))
-            .min()
-            .or_else(|| dirty().min())
-        else {
-            return Ok((0.0, 0.0));
-        };
-        self.last_spatial_voice = Some(voice_id);
-        self.refresh_spatial_voice(voice_id)
+        if self.spatial_builder.is_none() {
+            self.spatial_builder = Some(super::builder::SpatialBuilder::start(
+                self.acoustics.clone(),
+                self.gpu.clone(),
+            )?);
+        }
+        let builder = self
+            .spatial_builder
+            .as_ref()
+            .expect("the builder was just started");
+
+        let mut changed = Vec::new();
+        for (&voice_id, voice) in &self.spatial_voices {
+            if let Some(requested_at) = voice.refresh_requested_at {
+                let source = self.sound_sources.get(&voice.source).copied().ok_or_else(|| {
+                    SoundError::not_found(format!("Sound source {} does not exist", voice.source))
+                })?;
+                changed.push((voice_id, source, requested_at));
+            }
+        }
+        for (voice_id, source, requested_at) in changed {
+            builder.request(
+                voice_id,
+                super::builder::BuildRequest {
+                    source,
+                    listener: self.listener,
+                    requested_at,
+                },
+            );
+            if let Some(voice) = self.spatial_voices.get_mut(&voice_id) {
+                voice.refresh_requested_at = None;
+            }
+        }
+
+        let started = std::time::Instant::now();
+        let mut build_ms: f64 = 0.0;
+        for (voice_id, built) in builder.take_ready() {
+            let built = built?;
+            // A build from before the latest scene change is outdated; the
+            // change already requested its replacement.
+            if self
+                .scene_version
+                .is_some_and(|version| built.snapshot.scene_version() != version)
+            {
+                continue;
+            }
+            let Some(voice) = self.spatial_voices.get_mut(&voice_id) else {
+                continue;
+            };
+            if !self.auralization.has_voice(voice_id) {
+                continue;
+            }
+            build_ms = build_ms.max(built.build_ms);
+            if !Arc::ptr_eq(&voice.acoustic_ir_buffer, built.snapshot.buffer()) {
+                let impulse_response = self
+                    .auralization
+                    .prepare_impulse_response_from_gpu(&built.snapshot)?;
+                self.auralization
+                    .update_voice_impulse_response(voice_id, impulse_response)?;
+                voice.acoustic_ir_buffer = built.snapshot.buffer().clone();
+                self.spatial_updates += 1;
+                self.spatial_update_age_ms = built.requested_at.elapsed().as_secs_f64() * 1000.0;
+            }
+        }
+        Ok((build_ms, started.elapsed().as_secs_f64() * 1000.0))
+    }
+
+    /// Blocks until the background builder has built every posted request.
+    #[cfg(test)]
+    pub(super) fn wait_for_spatial_builds(&self) {
+        if let Some(builder) = &self.spatial_builder {
+            builder.wait_until_idle();
+        }
     }
 
     fn gpu_impulse_response_for(
@@ -146,7 +210,7 @@ impl EngineCore {
         source: PointSource,
         listener: ListenerPose,
     ) -> SoundResult<GpuIrSnapshot> {
-        self.acoustics
+        self.acoustics()?
             .build_impulse_response_gpu(self.gpu.as_ref(), source, listener)
     }
 

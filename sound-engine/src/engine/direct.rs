@@ -1,32 +1,41 @@
 //! Direct, synchronous engine implementation.
 
+#[cfg(any(feature = "playback", test))]
+mod builder;
 mod spatial;
 
 use super::{ListenerPose, PointSource, SoundSourceId};
 use crate::acoustics::{AcousticsEngine, IrSnapshot};
 use crate::auralization::{AuralizationEngine, SoundAsset, SoundId, VoiceId};
 use crate::core::config::EngineConfig;
-use crate::core::error::SoundResult;
+use crate::core::error::{SoundError, SoundResult};
 use crate::gpu::backend::VkBackend;
 use crate::scene::{SceneDescription, SceneUpdates, SceneVersion};
 use spatial::SpatialVoice;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Private owner of GPU, scene, acoustic cache, assets, voices, and block rendering.
 pub(super) struct EngineCore {
-    /// Scene-backed acoustic IR builder and cache.
-    acoustics: AcousticsEngine,
+    /// Background builder for realtime IR updates, started on the first
+    /// realtime block. Declared first so it stops, and releases its share of
+    /// the acoustic engine and GPU, before the fields below drop.
+    #[cfg(any(feature = "playback", test))]
+    spatial_builder: Option<builder::SpatialBuilder>,
+    /// Scene-backed acoustic IR builder and cache, shared with the background
+    /// builder. Holding the lock for a whole build keeps scene edits from
+    /// landing in the middle of a trace.
+    acoustics: Arc<Mutex<AcousticsEngine>>,
+    /// Scene version of the latest load or edit; realtime builds from an
+    /// older scene are dropped instead of assigned.
+    scene_version: Option<SceneVersion>,
     /// Asset bank, active voices, and convolver used to render output blocks.
     auralization: AuralizationEngine,
     /// Movable acoustic sources addressable by public handles.
     sound_sources: HashMap<SoundSourceId, PointSource>,
     /// Spatial metadata for voices that should react to acoustic updates.
     spatial_voices: HashMap<VoiceId, SpatialVoice>,
-    /// Round-robin cursor prevents a moving voice from starving other dirty voices.
-    #[cfg(any(feature = "playback", test))]
-    last_spatial_voice: Option<VoiceId>,
     /// Number of prepared spatial IR updates assigned to active voices.
     spatial_updates: u64,
     /// Age of the latest endpoint request when its prepared filter is assigned.
@@ -44,7 +53,9 @@ pub(super) struct EngineCore {
 /// Timing and spatial-update counters captured after one realtime render.
 #[cfg(any(feature = "playback", test))]
 pub(super) struct RenderMetrics {
-    /// Synchronous acoustic trace time for this block, in milliseconds.
+    /// Background build time of the IRs assigned in this block, in
+    /// milliseconds (the longest, if several); the build itself ran on the
+    /// builder thread, not in this block.
     pub(super) trace_ms: f64,
     /// IR transform and voice assignment time for this block, in milliseconds.
     pub(super) ir_prepare_ms: f64,
@@ -75,12 +86,13 @@ impl EngineCore {
         let auralization = AuralizationEngine::new(gpu.clone(), config.sound, config.auralization)?;
 
         Ok(Self {
-            acoustics,
+            #[cfg(any(feature = "playback", test))]
+            spatial_builder: None,
+            acoustics: Arc::new(Mutex::new(acoustics)),
+            scene_version: None,
             auralization,
             sound_sources: HashMap::new(),
             spatial_voices: HashMap::new(),
-            #[cfg(any(feature = "playback", test))]
-            last_spatial_voice: None,
             spatial_updates: 0,
             spatial_update_age_ms: 0.0,
             listener: ListenerPose::default(),
@@ -91,7 +103,8 @@ impl EngineCore {
 
     /// Replaces the scene and clears IR cache entries tied to prior geometry.
     pub(super) fn load_scene(&mut self, scene: SceneDescription) -> SoundResult<SceneVersion> {
-        let version = self.acoustics.load_scene(scene)?;
+        let version = self.acoustics()?.load_scene(scene)?;
+        self.scene_version = Some(version);
         self.mark_all_spatial_voices_dirty();
         Ok(version)
     }
@@ -102,7 +115,8 @@ impl EngineCore {
         updates: SceneUpdates,
     ) -> SoundResult<SceneVersion> {
         let changed = !updates.updates.is_empty();
-        let version = self.acoustics.apply_scene_updates(updates)?;
+        let version = self.acoustics()?.apply_scene_updates(updates)?;
+        self.scene_version = Some(version);
         if changed {
             self.mark_all_spatial_voices_dirty();
         }
@@ -125,14 +139,25 @@ impl EngineCore {
         source: PointSource,
         listener: ListenerPose,
     ) -> SoundResult<IrSnapshot> {
-        self.acoustics
+        self.acoustics()?
             .build_impulse_response(self.gpu.as_ref(), source, listener)
+    }
+
+    /// Locks the acoustic engine. Waits for a background build in progress.
+    fn acoustics(&self) -> SoundResult<MutexGuard<'_, AcousticsEngine>> {
+        self.acoustics
+            .lock()
+            .map_err(|_| SoundError::poisoned_lock("Acoustic engine lock is poisoned"))
     }
 
     /// Stops an active voice if it exists.
     pub(super) fn stop_voice(&mut self, voice_id: VoiceId) {
         self.auralization.stop_voice(voice_id);
         self.spatial_voices.remove(&voice_id);
+        #[cfg(any(feature = "playback", test))]
+        if let Some(builder) = &self.spatial_builder {
+            builder.forget(voice_id);
+        }
     }
 
     /// Renders one interleaved block through the auralizer.
@@ -199,7 +224,16 @@ impl EngineCore {
 
     /// Releases spatial metadata as soon as the auralizer finishes its voice.
     fn cleanup_finished_spatial_voices(&mut self) {
-        self.spatial_voices
-            .retain(|voice_id, _| self.auralization.has_voice(*voice_id));
+        let auralization = &self.auralization;
+        #[cfg(any(feature = "playback", test))]
+        let builder = self.spatial_builder.as_ref();
+        self.spatial_voices.retain(|&voice_id, _| {
+            let alive = auralization.has_voice(voice_id);
+            #[cfg(any(feature = "playback", test))]
+            if !alive && let Some(builder) = builder {
+                builder.forget(voice_id);
+            }
+            alive
+        });
     }
 }
