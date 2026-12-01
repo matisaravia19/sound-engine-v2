@@ -24,6 +24,12 @@ struct ListenerPath {
     // straight strip crossings keep it, so `distance - spreading_start` is the unfolded
     // distance that Fresnel zones and edge sources are computed with.
     float spreading_start;
+    // Solid angle this path stands for at the point its sound last spread
+    // from: 4*PI/N at the listener, one over the picked direction's density
+    // after a diffuse reflection or an edge bend (one path leaves that point).
+    // Kept like `spreading_start`; it sizes the path's footprint for the
+    // mirror window (specularWeights).
+    float ray_solid_angle;
     uint random_state;
     // Interactions so far: surface reflections and strip crossings.
     uint reflections;
@@ -84,6 +90,7 @@ void connectSurfaceToSource(
         normal,
         path.direction,
         path.distance - path.spreading_start,
+        path.ray_solid_angle,
         weight_low,
         weight_high,
         mirror_length
@@ -178,6 +185,7 @@ bool crossStrip(inout ListenerPath path, HitPayload hit, float normalization) {
         float axial_origin;
         vec3 direction;
         float bend_weight;
+        float bend_density;
         if (to_origin <= RAY_EPSILON
             || !edgeCoordinates(edge, spreading_origin, theta_origin, radius_origin, axial_origin)
             || !sampleEdgeBend(
@@ -186,7 +194,8 @@ bool crossStrip(inout ListenerPath path, HitPayload hit, float normalization) {
                 (axial_origin - dot(edge_point - edge.start, edge.edge_dir)) / radius_origin,
                 path.random_state,
                 direction,
-                bend_weight
+                bend_weight,
+                bend_density
             )) {
             return false;
         }
@@ -201,6 +210,7 @@ bool crossStrip(inout ListenerPath path, HitPayload hit, float normalization) {
         );
         path.distance = path.spreading_start + to_origin;
         path.spreading_start = path.distance;
+        path.ray_solid_angle = 1.0 / bend_density;
         path.vertex = edge_point;
         path.direction = direction;
         path.origin = edge_point + direction * RAY_EPSILON;
@@ -274,6 +284,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     vec3 outgoing;
     bool diffuse;
     bool transmitted;
+    float direction_density;
     if (!interactAtSurface(
         material,
         path.direction,
@@ -282,7 +293,8 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
         path.amplitude,
         outgoing,
         diffuse,
-        transmitted
+        transmitted,
+        direction_density
     )) {
         return false;
     }
@@ -294,6 +306,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     }
     if (diffuse) {
         path.spreading_start = path.distance;
+        path.ray_solid_angle = 1.0 / direction_density;
     }
     path.direction = outgoing;
     path.origin = position + normal * RAY_EPSILON;

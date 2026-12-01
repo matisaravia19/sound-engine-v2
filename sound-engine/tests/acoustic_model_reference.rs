@@ -43,94 +43,116 @@ fn analytic_head_model_estimate(
     ([half_itd_samples, -half_itd_samples], gains)
 }
 
+/// Error function, Abramowitz and Stegun 7.1.26; mirrors `erfApprox`.
+fn erf_approx(x: f64) -> f64 {
+    let t = 1.0 / (1.0 + 0.3275911 * x.abs());
+    let poly = t
+        * (0.254829592
+            + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    x.signum() * (1.0 - poly * (-x * x).exp())
+}
+
 /// Specular weight of a hit at `hit` on the plane z = 0 for a path from
-/// `origin`, on the path's amplitude; mirrors `specularWeights`.
-fn specular_weight(origin: [f64; 3], source: [f64; 3], hit: [f64; 3], wavelength: f64) -> f64 {
+/// `origin` whose ray stands for `ray_solid_angle` steradians there, on the
+/// path's amplitude; mirrors `specularWeights` and `planeShareOfLobe`.
+fn specular_weight(
+    origin: [f64; 3],
+    source: [f64; 3],
+    hit: [f64; 3],
+    wavelength: f64,
+    ray_solid_angle: f64,
+) -> f64 {
     let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let norm = |a: [f64; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
     let incoming = sub(hit, origin);
     let spreading = norm(incoming);
-    let cos_in = origin[2] / spreading;
     let image = [source[0], source[1], -source[2]];
     let unfolded = sub(image, origin);
     let total = norm(unfolded);
-    let fraction = origin[2] / (origin[2] + source[2]);
-    let mirror = [
-        origin[0] + unfolded[0] * fraction,
-        origin[1] + unfolded[1] * fraction,
-        0.0,
-    ];
-    let cos_mirror = (origin[2] + source[2]) / total;
-    let offset = sub(hit, mirror);
-    let axis_length = unfolded[0].hypot(unfolded[1]);
-    let along = if axis_length > 0.0 {
-        (offset[0] * unfolded[0] + offset[1] * unfolded[1]) / axis_length
-    } else {
-        0.0
-    };
-    let offset_squared = (offset[0] * offset[0] + offset[1] * offset[1] - along * along)
-        + along * along * cos_mirror * cos_mirror;
-    let zone = wavelength * (total * fraction) * (total * (1.0 - fraction)) / total;
-    let window = cos_mirror * (-PI * offset_squared / zone).exp() / zone;
-    window * spreading * spreading / cos_in / total
+    let to_mirror = total * origin[2] / (origin[2] + source[2]);
+    let from_mirror = total - to_mirror;
+    let cos_angle =
+        (incoming[0] * unfolded[0] + incoming[1] * unfolded[1] + incoming[2] * unfolded[2])
+            / (spreading * total);
+    let cone = (wavelength * from_mirror / (to_mirror * total)).max(ray_solid_angle);
+    let kappa = (2.0 * PI / cone).max(1.0e-3);
+    let lobe =
+        kappa * (-kappa * (1.0 - cos_angle)).exp() / (2.0 * PI * (1.0 - (-2.0 * kappa).exp()));
+    let sin_elevation = (origin[2] + source[2]) / total;
+    let width = (0.5 * kappa * (1.0 - (-kappa / 3.0).exp())).sqrt();
+    let normal_share = 1.0 / (1.0 + (-kappa).exp());
+    let share = 0.5 + (normal_share - 0.5) * erf_approx(sin_elevation * width) / erf_approx(width);
+    lobe / (share * total)
 }
 
 #[test]
 fn fresnel_window_returns_the_image_amplitude_over_an_infinite_plane() {
     // Summing the specular weight over every listener direction that hits the
-    // plane, with the solid-angle measure cos / d^2 dA, gives exactly the
-    // image-source amplitude 1 / D, at grazing and normal incidence and for
-    // wavelengths from much smaller to larger than the geometry.
-    for (origin, source) in [
-        ([0.0, 0.0, 1.5], [0.0, 0.0, 1.5]),
-        ([0.0, 0.0, 1.5], [4.0, 1.0, 1.2]),
-        ([0.0, 0.0, 0.3], [12.0, -2.0, 0.4]),
-    ] {
-        let image: [f64; 3] = [source[0], source[1], -source[2]];
-        let total = ((image[0] - origin[0]).powi(2)
-            + (image[1] - origin[1]).powi(2)
-            + (image[2] - origin[2]).powi(2))
-        .sqrt();
-        for wavelength in [0.04, 0.343, 5.5] {
-            let extent = 400.0_f64;
-            let steps = 1500;
-            let mut amplitude = 0.0;
-            // Polar grid about the mirror point, finer near it.
-            let fraction = origin[2] / (origin[2] + source[2]);
-            let center = [
-                origin[0] + (image[0] - origin[0]) * fraction,
-                origin[1] + (image[1] - origin[1]) * fraction,
-            ];
-            let radii: Vec<f64> = (0..=steps)
-                .map(|step| 1.0e-4 * (extent / 1.0e-4_f64).powf(step as f64 / steps as f64))
-                .collect();
-            let angles = 720;
-            for ring in radii.windows(2) {
-                let radius = 0.5 * (ring[0] + ring[1]);
-                for sector in 0..angles {
-                    let angle = (sector as f64 + 0.5) / angles as f64 * 2.0 * PI;
-                    let hit = [
-                        center[0] + radius * angle.cos(),
-                        center[1] + radius * angle.sin(),
-                        0.0,
-                    ];
-                    let distance_squared = (hit[0] - origin[0]).powi(2)
-                        + (hit[1] - origin[1]).powi(2)
-                        + origin[2].powi(2);
-                    let solid_angle = origin[2] / distance_squared.sqrt() / distance_squared
-                        * radius
-                        * (ring[1] - ring[0])
-                        * 2.0
-                        * PI
-                        / angles as f64;
-                    amplitude += solid_angle * specular_weight(origin, source, hit, wavelength);
+    // plane, with the solid-angle measure cos / d^2 dA, gives the image-source
+    // amplitude 1 / D, at grazing and normal incidence, for wavelengths from
+    // much smaller to larger than the geometry, and whether the lobe is the
+    // Fresnel cone or widened to a wide ray's own cone: exactly at normal
+    // incidence, and within the 0.6% of the lobe's approximate share of
+    // directions that reach the plane otherwise.
+    for ray_solid_angle in [0.0, 0.05, 2.0] {
+        for (origin, source) in [
+            ([0.0, 0.0, 1.5], [0.0, 0.0, 1.5]),
+            ([0.0, 0.0, 1.5], [4.0, 1.0, 1.2]),
+            ([0.0, 0.0, 0.3], [12.0, -2.0, 0.4]),
+        ] {
+            let image: [f64; 3] = [source[0], source[1], -source[2]];
+            let total = ((image[0] - origin[0]).powi(2)
+                + (image[1] - origin[1]).powi(2)
+                + (image[2] - origin[2]).powi(2))
+            .sqrt();
+            for wavelength in [0.04, 0.343, 5.5] {
+                let extent = 400.0_f64;
+                let steps = 1500;
+                let mut amplitude = 0.0;
+                // Polar grid about the mirror point, finer near it.
+                let fraction = origin[2] / (origin[2] + source[2]);
+                let center = [
+                    origin[0] + (image[0] - origin[0]) * fraction,
+                    origin[1] + (image[1] - origin[1]) * fraction,
+                ];
+                let radii: Vec<f64> = (0..=steps)
+                    .map(|step| 1.0e-4 * (extent / 1.0e-4_f64).powf(step as f64 / steps as f64))
+                    .collect();
+                let angles = 720;
+                for ring in radii.windows(2) {
+                    let radius = 0.5 * (ring[0] + ring[1]);
+                    for sector in 0..angles {
+                        let angle = (sector as f64 + 0.5) / angles as f64 * 2.0 * PI;
+                        let hit = [
+                            center[0] + radius * angle.cos(),
+                            center[1] + radius * angle.sin(),
+                            0.0,
+                        ];
+                        let distance_squared = (hit[0] - origin[0]).powi(2)
+                            + (hit[1] - origin[1]).powi(2)
+                            + origin[2].powi(2);
+                        let solid_angle = origin[2] / distance_squared.sqrt() / distance_squared
+                            * radius
+                            * (ring[1] - ring[0])
+                            * 2.0
+                            * PI
+                            / angles as f64;
+                        amplitude += solid_angle
+                            * specular_weight(origin, source, hit, wavelength, ray_solid_angle);
+                    }
                 }
+                let ratio = amplitude * total;
+                let normal = origin[0] == source[0] && origin[1] == source[1];
+                let tolerance = if normal {
+                    2.0e-3
+                } else {
+                    8.0e-3
+                };
+                assert!(
+                    (ratio - 1.0).abs() < tolerance,
+                    "{origin:?} {source:?} lambda {wavelength} solid angle {ray_solid_angle}: {ratio}"
+                );
             }
-            let ratio = amplitude * total;
-            assert!(
-                (ratio - 1.0).abs() < 2.0e-3,
-                "{origin:?} {source:?} lambda {wavelength}: {ratio}"
-            );
         }
     }
 }

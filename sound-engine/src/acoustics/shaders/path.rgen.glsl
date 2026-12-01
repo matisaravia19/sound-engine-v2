@@ -44,5 +44,6 @@ void main() {
 
     // Keep the estimator's spherical measure separate from local path weights.
     float normalization = 4.0 * PI / float(pc.listener_ray_count);
+    path.ray_solid_angle = normalization;
     traceListenerPath(path, normalization);
 }

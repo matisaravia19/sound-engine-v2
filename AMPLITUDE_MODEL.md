@@ -25,18 +25,50 @@ reference for details.
   spread out (point P), flipping the source across the hit wall (point Q),
   and measuring P to Q. This is exact for any number of mirror bounces;
   diagrams are in `output/mirror-path-diagrams/`.
-- Each ray gets a share of the echo from a bell curve of how close it hit to
-  the perfect bounce point. The shares add up to exactly one echo, of
-  amplitude 1 / distance.
+- Each ray gets a share of the echo from a bell curve over directions: how
+  close the ray's direction (seen from where its sound last spread out) is
+  to the direction of the perfect bounce point. Seen from there, the Fresnel
+  zone is a cone of directions, the same on any wall, however tilted.
+- The bell only counts directions that can reach the wall's plane, so the
+  shares add up to exactly one echo, of amplitude 1 / distance, on an
+  infinite wall.
 - A diffuse bounce or continuing from an edge point restarts the walk-back
   point, because the sound really spreads out from there.
 
-Known approximation: when the perfect bounce point is near or past a wall's
-edge, the echo fades smoothly as part of the bell falls off the wall. At the
-edge it keeps half its energy (reality: half its pressure, so we are about
-3 dB too loud there), and past the edge the leftover arrives at the perfect
-path's time instead of from the edge. If the edge also has a diffraction
-strip, the two may partly count the same sound.
+**No spikes.** Every ray also carries how wide it is: the solid angle it
+stands for where its sound last spread out (its share of the sphere at the
+listener; after a diffuse bounce or an edge bend, one over how likely its
+picked direction was, since one ray leaves that point). The bell is never
+narrower than that, so no ray can claim more than about two echoes. Rays from
+the listener are always far thinner than the Fresnel cone, so this changes
+nothing for them. A ray from an edge point or a rough bounce stands for a
+wide cone, so it blurs the echo over that cone instead of rarely hitting a
+small high-frequency spot with a huge weight. Blur was chosen over spikes on
+purpose: it is far less noticeable.
+
+The bell lives in directions, not on the wall. A bell drawn on the wall gave
+a ray hitting at a grazing angle far from the bounce point a huge weight (it
+stands for a lot of wall), which spiked whenever the point the sound spread
+from was close to the wall, like an edge point near the floor.
+
+Known approximations:
+- Near or past a wall's edge, the echo fades smoothly as part of the bell
+  misses the wall. At the edge it keeps half its energy (reality: half its
+  pressure, so we are about 3 dB too loud there), and past the edge the
+  leftover arrives at the perfect path's time instead of from the edge. If
+  the edge also has a diffraction strip, the two may partly count the same
+  sound.
+- A bell wider than about a steradian (low frequencies close to a wall)
+  reaches farther toward grazing directions than the zone on the wall does,
+  so a large finite wall returns slightly less than an infinite one: about 3%
+  (0.3 dB) at 62.5 Hz for a 40 m wall a metre away.
+- The share of the bell that reaches the plane uses a fitted formula, within
+  0.6% of the exact share.
+
+BRAS (65,536 rays, 12 seeds, 3 bounces, 1.25 m strips), before → after:
+RS5 3.52 → 2.87 dB, RS5 with transmission 3.89 → 2.79 dB, RS6 6.73 → 6.87 dB.
+The seed spread at RS5_LS4_MP2 went from 594-fold to 1.1-fold, and the worst
+RS6 spread from 4660-fold to 9-fold.
 
 ## Transmission
 

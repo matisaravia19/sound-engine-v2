@@ -99,11 +99,15 @@ fn validate_reflection(gpu: &VkBackend) -> SoundResult<()> {
             let reflected_distance = vec3(-source.x, source.y, source.z).distance(listener);
             let expected_pressure = 0.75_f32.sqrt() / reflected_distance;
             let measured_pressure = signed_channel_sum(&ir) - source.distance(listener).recip();
+            // The sum is dominated by the lowest band, whose Fresnel cone seen
+            // from 1.1 m is wider than a steradian: it reaches toward grazing
+            // directions past the wall's 20 m half-width and returns about 3%
+            // less than an infinite plane (see specularWeights).
             require_relative_close(
                 measured_pressure,
                 expected_pressure,
-                0.03,
-                "smooth reflection pressure must agree with the planar reference within 3%",
+                0.04,
+                "smooth reflection pressure must agree with the planar reference within 4%",
             )?;
             let cutoff = ((source.distance(listener) + reflected_distance) * 0.5 / 343.0
                 * SAMPLE_RATE as f32) as usize;

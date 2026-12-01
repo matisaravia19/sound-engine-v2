@@ -128,8 +128,9 @@ float edgePartMass(float a) {
 // Picks a bend direction at the edge point in proportion to the size of the
 // edge's directivity there, with `theta_origin` and `axial_origin` the angle
 // around the edge and the axial offset over the radius of where the sound
-// arrives from. Returns the direction and nu / (4 PI) * beta over the
-// direction's density, which has the sign of beta and is bounded.
+// arrives from. Returns the direction, nu / (4 PI) * beta over the
+// direction's density, which has the sign of beta and is bounded, and that
+// density per steradian.
 //
 // Directions are written as their angle theta around the edge and b, with
 // sinh(b) = axial over radial component. Then cosh(eta) = cosh(b + b_o),
@@ -147,10 +148,12 @@ bool sampleEdgeBend(
     float axial_origin,
     inout uint random_state,
     out vec3 direction,
-    out float weight
+    out float weight,
+    out float density
 ) {
     direction = vec3(0.0);
     weight = 0.0;
+    density = 0.0;
     float angle = edge.edge_angle_radians;
     float nu = PI / angle;
     // Each part's angle sum runs linearly over theta through PI, so its
@@ -231,9 +234,12 @@ bool sampleEdgeBend(
     }
     float cosh_b = cosh(b);
     weight = total * beta / (TWO_PI * size * cosh_b * cosh_b);
+    // The same density, from weight = nu / (4 PI) * beta / density.
+    density = nu * size * cosh_b * cosh_b / (2.0 * total);
     vec3 side = cross(edge.edge_dir, edge.bisector_dir);
     float around = theta - 0.5 * angle;
     direction = tanh(b) * edge.edge_dir
         + (cos(around) * edge.bisector_dir + sin(around) * side) / cosh_b;
-    return finiteFloat(weight) && finiteVector(direction);
+    return finiteFloat(weight) && finiteFloat(density) && density > 0.0
+        && finiteVector(direction);
 }

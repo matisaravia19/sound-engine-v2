@@ -10,8 +10,9 @@
 //   `direction` always points away from the listener along the path.
 // - The direct path is one exact visibility test.
 // - At every surface hit the path is connected to the source with a visibility
-//   ray: the specular part through a Gaussian window over the mirror
-//   reflection's Fresnel zone, deposited at the mirror path's length, and the
+//   ray: the specular part through a lobe of directions over the mirror
+//   reflection's Fresnel zone, never narrower than the path itself, deposited
+//   at the mirror path's length, and the
 //   diffuse part through the Lambert lobe, at the length of its own route with
 //   a random sign. The path then continues by transmitting, or reflecting
 //   specularly or diffusely, and its amplitude takes that interaction's factor.
