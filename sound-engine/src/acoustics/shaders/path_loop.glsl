@@ -2,7 +2,7 @@
 // surface.glsl and diffraction.glsl; deposition in deposit.glsl.
 
 // Chance that a path crossing a strip bends at the edge point rather than
-// going straight on, when it may still interact.
+// going straight on.
 const float EDGE_SOURCE_PROBABILITY = 0.5;
 
 struct ListenerPath {
@@ -25,7 +25,7 @@ struct ListenerPath {
     // distance that Fresnel zones and edge sources are computed with.
     float spreading_start;
     uint random_state;
-    // Interactions so far: surface reflections and edge bends.
+    // Interactions so far: surface reflections and strip crossings.
     uint reflections;
 };
 
@@ -147,44 +147,58 @@ void connectEdgeToSource(
     );
 }
 
-// Handles a strip crossing, an interaction like a surface hit. The edge point
-// beside the crossing is connected to the source; then the path either goes
-// straight on, or, while it may still interact, bends at the edge point into
-// a uniformly sampled direction, as the sound that edge source sends that
-// way. Each choice is made with its probability, divided out. The bend's
-// factor depends only on the directions the sound arrives from and leaves in.
+// Handles a strip crossing, an interaction like a surface hit: it counts
+// toward the bounce limit, and a path past the limit stops there. The edge
+// point beside the crossing is connected to the source; then the path either
+// goes straight on, or bends at the edge point into a direction picked in
+// proportion to the edge's directivity (sampleEdgeBend), as the sound that
+// edge source sends that way. Each choice is made with its probability,
+// divided out.
 bool crossStrip(inout ListenerPath path, HitPayload hit, float normalization) {
     DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
     float spreading_distance = path.distance - path.spreading_start;
     float sample_length = edgeSampleLength(edge, path.direction, spreading_distance);
+    if (sample_length <= 0.0) {
+        // Parallel to the strip: it covers no edge, so the path passes.
+        path.origin = path.vertex + path.direction * RAY_EPSILON;
+        return true;
+    }
+    if (path.reflections >= pc.max_bounces) {
+        return false;
+    }
+    ++path.reflections;
     vec3 spreading_origin = path.vertex - path.direction * spreading_distance;
     vec3 edge_point = edge.start + edge.edge_dir * hit.edge_coordinates.y;
-    if (sample_length > 0.0) {
-        connectEdgeToSource(
-            path, edge, edge_point, spreading_origin, sample_length, normalization
-        );
-    }
+    connectEdgeToSource(path, edge, edge_point, spreading_origin, sample_length, normalization);
 
-    bool may_bend = sample_length > 0.0 && path.reflections < pc.max_bounces;
-    if (may_bend && randomFloat(path.random_state) < EDGE_SOURCE_PROBABILITY) {
-        vec3 direction = uniformSphereDirection(path.random_state);
+    if (randomFloat(path.random_state) < EDGE_SOURCE_PROBABILITY) {
         float to_origin = length(edge_point - spreading_origin);
-        // The directivity depends only on the direction the sound leaves in,
-        // so any point along it stands for the receiver. Zero inside the wedge.
-        float directivity =
-            edgeDirectivity(edge, spreading_origin, edge_point, edge_point + direction);
-        if (to_origin <= RAY_EPSILON || directivity == 0.0) {
+        float theta_origin;
+        float radius_origin;
+        float axial_origin;
+        vec3 direction;
+        float bend_weight;
+        if (to_origin <= RAY_EPSILON
+            || !edgeCoordinates(edge, spreading_origin, theta_origin, radius_origin, axial_origin)
+            || !sampleEdgeBend(
+                edge,
+                theta_origin,
+                (axial_origin - dot(edge_point - edge.start, edge.edge_dir)) / radius_origin,
+                path.random_state,
+                direction,
+                bend_weight
+            )) {
             return false;
         }
-        ++path.reflections;
-        // -nu / (4 PI) beta / m of the edge source per meter, times the edge
-        // length this crossing stands for, over the 1 / (4 PI) density of the
-        // new direction and the chance of taking it. The 1 / l of the next
-        // leg comes from the spreading of the paths leaving the edge point.
-        float nu = PI / edge.edge_angle_radians;
-        float factor = -nu * directivity * sample_length
-            / (to_origin * EDGE_SOURCE_PROBABILITY);
-        path.amplitude = scaled(path.amplitude, factor);
+        // -nu / (4 PI) beta / m of the edge source per meter (beta over the
+        // direction's density in bend_weight), times the edge length this
+        // crossing stands for, over the chance of bending. The 1 / l of the
+        // next leg comes from the spreading of the paths leaving the edge
+        // point.
+        path.amplitude = scaled(
+            path.amplitude,
+            -bend_weight * sample_length / (to_origin * EDGE_SOURCE_PROBABILITY)
+        );
         path.distance = path.spreading_start + to_origin;
         path.spreading_start = path.distance;
         path.vertex = edge_point;
@@ -192,9 +206,7 @@ bool crossStrip(inout ListenerPath path, HitPayload hit, float normalization) {
         path.origin = edge_point + direction * RAY_EPSILON;
         return true;
     }
-    if (may_bend) {
-        path.amplitude = scaled(path.amplitude, 1.0 / (1.0 - EDGE_SOURCE_PROBABILITY));
-    }
+    path.amplitude = scaled(path.amplitude, 1.0 / (1.0 - EDGE_SOURCE_PROBABILITY));
     path.origin = path.vertex + path.direction * RAY_EPSILON;
     return true;
 }

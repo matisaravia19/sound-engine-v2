@@ -61,6 +61,10 @@ fn edge() -> DiffractionEdge {
 }
 
 fn pipeline(gpu: &VkBackend) -> SoundResult<AcousticPipeline> {
+    seeded_pipeline(gpu, 51)
+}
+
+fn seeded_pipeline(gpu: &VkBackend, sampling_seed: u32) -> SoundResult<AcousticPipeline> {
     AcousticPipeline::new(
         gpu,
         AcousticPipelineConfig {
@@ -71,9 +75,10 @@ fn pipeline(gpu: &VkBackend) -> SoundResult<AcousticPipeline> {
             },
             tracing: AcousticsConfig {
                 listener_ray_count: 4_194_304,
-                max_bounces: 1,
+                // Each strip crossing counts, so two edges in a row take two.
+                max_bounces: 2,
                 minimum_throughput: 0.0,
-                sampling_seed: 51,
+                sampling_seed,
                 air: None,
             },
             head_model: HeadModelConfig::default(),
@@ -220,6 +225,10 @@ fn thick_barrier() -> SceneDescription {
     scene
 }
 
+/// Corner edges of the 1 m thick barrier. Their strips are narrow, since a
+/// path bending at one corner takes its direction toward the crossing of the
+/// other's strip rather than toward the edge point beside it; that error
+/// grows with the strip width.
 fn barrier_edges() -> [DiffractionEdge; 2] {
     let corner = |id, x: f32, outward: f32| DiffractionEdge {
         id,
@@ -227,7 +236,7 @@ fn barrier_edges() -> [DiffractionEdge; 2] {
         end: vec3(x, -40.0, 0.0),
         bisector_dir: vec3(outward, 0.0, 1.0).normalize(),
         edge_angle_radians: 1.5 * std::f32::consts::PI,
-        diffraction_radius: 4.0,
+        diffraction_radius: 0.1,
     };
     [corner(1, 0.0, -1.0), corner(2, 1.0, 1.0)]
 }
@@ -254,9 +263,9 @@ fn sound_bends_over_both_edges_of_a_thick_barrier() -> SoundResult<()> {
     // Source and listener sit below the top on either side, so the only sound
     // goes listener, near corner, far corner, source. Paths reach it by
     // bending at the near corner's edge points; their sum must match the
-    // double integral of the two edges' sources.
+    // double integral of the two edges' sources. Few paths cross the narrow
+    // strips, so the result is averaged over several seeds.
     let gpu = VkBackend::new()?;
-    let pipeline = pipeline(&gpu)?;
     let source = vec3(-2.0, 0.0, -1.0);
     let listener_position = vec3(3.0, 0.0, -1.5);
     let mut manager = SceneManager::new();
@@ -267,10 +276,16 @@ fn sound_bends_over_both_edges_of_a_thick_barrier() -> SoundResult<()> {
         listener: ListenerPose::new(listener_position, -Vec3::Z, Vec3::Y),
     }
     .canonicalized()?;
-    let amplitude = pipeline.trace_band_amplitude(&gpu, &mut manager, &query)?;
-    let traced: f64 = (0..IR_SAMPLES as usize)
-        .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, 0)]))
-        .sum();
+    const SEEDS: u32 = 8;
+    let mut traced = 0.0;
+    for seed in 0..SEEDS {
+        let pipeline = seeded_pipeline(&gpu, 51 + seed)?;
+        let amplitude = pipeline.trace_band_amplitude(&gpu, &mut manager, &query)?;
+        traced += (0..IR_SAMPLES as usize)
+            .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, 0)]))
+            .sum::<f64>()
+            / f64::from(SEEDS);
+    }
 
     let [far, near] = barrier_edges();
     let (s, r) = (source.as_dvec3(), listener_position.as_dvec3());
