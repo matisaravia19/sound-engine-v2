@@ -27,3 +27,7 @@ mod reflection_tests;
 #[cfg(test)]
 #[path = "../../tests/unit/acoustics/transmission.rs"]
 mod transmission_tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/acoustics/exact_solutions.rs"]
+mod exact_solution_tests;
