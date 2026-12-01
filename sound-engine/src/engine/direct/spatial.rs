@@ -2,7 +2,7 @@
 
 use super::EngineCore;
 use crate::acoustics::{GpuIrSnapshot, ListenerPose, PointSource, validate_source};
-use crate::auralization::{PlaySoundRequest, SoundId, VoiceId};
+use crate::auralization::{SoundId, VoiceId};
 use crate::core::error::{SoundError, SoundResult};
 use crate::engine::SoundSourceId;
 use crate::gpu::memory::BufferHandle;
@@ -12,11 +12,12 @@ use std::sync::Arc;
 pub(super) struct SpatialVoice {
     /// Source the voice follows; it must stay registered while the voice exists.
     source: SoundSourceId,
-    /// Time-domain acoustic buffer whose filter was most recently assigned to the voice.
+    /// Time-domain acoustic buffer whose filter was most recently assigned to
+    /// the voice; `None` until its first filter, while the voice waits.
     ///
     /// Shared ownership keeps pointer identity stable even if the acoustic LRU
     /// evicts the entry while this voice remains active.
-    acoustic_ir_buffer: Arc<BufferHandle>,
+    acoustic_ir_buffer: Option<Arc<BufferHandle>>,
     /// Latest accepted endpoint/scene change not yet handed to a refresh.
     /// `None` means the latest response has been prepared for the voice or,
     /// in realtime playback, requested from the background builder.
@@ -90,7 +91,9 @@ impl EngineCore {
     }
 
     /// Starts a voice that follows `source_id`, checking the source, asset and
-    /// volume before allocating GPU IRs.
+    /// volume. Builds nothing: the voice waits, silent and at the start of
+    /// its sound, until the next refresh gives it its first filter (built in
+    /// the background during realtime playback), then plays from the start.
     pub(in crate::engine) fn play_sound(
         &mut self,
         sound_id: SoundId,
@@ -100,24 +103,14 @@ impl EngineCore {
         if !volume.is_finite() {
             return Err(SoundError::invalid_argument("sound volume must be finite"));
         }
-        let source = self.resolve_source(source_id)?;
-        self.auralization.playable_sound(sound_id)?;
-        let snapshot = self.gpu_impulse_response_for(source, self.listener)?;
-        let acoustic_ir_buffer = snapshot.buffer().clone();
-        let impulse_response = self
-            .auralization
-            .prepare_impulse_response_from_gpu(&snapshot)?;
-        let voice_id = self.auralization.play_sound(PlaySoundRequest {
-            sound_id,
-            impulse_response,
-            gain: volume,
-        })?;
+        self.resolve_source(source_id)?;
+        let voice_id = self.auralization.reserve_voice(sound_id, volume)?;
         self.spatial_voices.insert(
             voice_id,
             SpatialVoice {
                 source: source_id,
-                acoustic_ir_buffer,
-                refresh_requested_at: None,
+                acoustic_ir_buffer: None,
+                refresh_requested_at: Some(std::time::Instant::now()),
             },
         );
         Ok(voice_id)
@@ -170,10 +163,7 @@ impl EngineCore {
             let built = built?;
             // A build from before the latest scene change is outdated; the
             // change already requested its replacement.
-            if self
-                .scene_version
-                .is_some_and(|version| built.snapshot.scene_version() != version)
-            {
+            if built.snapshot.scene_version() != self.scene.version() {
                 continue;
             }
             let Some(voice) = self.spatial_voices.get_mut(&voice_id) else {
@@ -183,15 +173,26 @@ impl EngineCore {
                 continue;
             }
             build_ms = build_ms.max(built.build_ms);
-            if !Arc::ptr_eq(&voice.acoustic_ir_buffer, built.snapshot.buffer()) {
+            if voice
+                .acoustic_ir_buffer
+                .as_ref()
+                .is_none_or(|current| !Arc::ptr_eq(current, built.snapshot.buffer()))
+            {
                 let impulse_response = self
                     .auralization
                     .prepare_impulse_response_from_gpu(&built.snapshot)?;
                 self.auralization
                     .update_voice_impulse_response(voice_id, impulse_response)?;
-                voice.acoustic_ir_buffer = built.snapshot.buffer().clone();
-                self.spatial_updates += 1;
-                self.spatial_update_age_ms = built.requested_at.elapsed().as_secs_f64() * 1000.0;
+                // A voice's first filter starts it; only later ones are updates.
+                if voice
+                    .acoustic_ir_buffer
+                    .replace(built.snapshot.buffer().clone())
+                    .is_some()
+                {
+                    self.spatial_updates += 1;
+                    self.spatial_update_age_ms =
+                        built.requested_at.elapsed().as_secs_f64() * 1000.0;
+                }
             }
         }
         Ok((build_ms, started.elapsed().as_secs_f64() * 1000.0))
@@ -274,15 +275,25 @@ impl EngineCore {
             .spatial_voices
             .get_mut(&voice_id)
             .expect("Spatial voice remains owned during synchronous refresh");
-        if !Arc::ptr_eq(&voice.acoustic_ir_buffer, snapshot.buffer()) {
+        if voice
+            .acoustic_ir_buffer
+            .as_ref()
+            .is_none_or(|current| !Arc::ptr_eq(current, snapshot.buffer()))
+        {
             let impulse_response = self
                 .auralization
                 .prepare_impulse_response_from_gpu(&snapshot)?;
             self.auralization
                 .update_voice_impulse_response(voice_id, impulse_response)?;
-            voice.acoustic_ir_buffer = snapshot.buffer().clone();
-            self.spatial_updates += 1;
-            self.spatial_update_age_ms = requested_at.elapsed().as_secs_f64() * 1000.0;
+            // A voice's first filter starts it; only later ones are updates.
+            if voice
+                .acoustic_ir_buffer
+                .replace(snapshot.buffer().clone())
+                .is_some()
+            {
+                self.spatial_updates += 1;
+                self.spatial_update_age_ms = requested_at.elapsed().as_secs_f64() * 1000.0;
+            }
         }
         voice.refresh_requested_at = None;
         Ok((trace_ms, started.elapsed().as_secs_f64() * 1000.0))

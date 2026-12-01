@@ -6,7 +6,8 @@
 //! and picks up finished builds; this thread builds them one at a time,
 //! always from the newest endpoints of a voice, rotating between voices.
 
-use crate::acoustics::{AcousticsEngine, GpuIrSnapshot, ListenerPose, PointSource};
+use super::SharedAcoustics;
+use crate::acoustics::{GpuIrSnapshot, ListenerPose, PointSource};
 use crate::auralization::VoiceId;
 use crate::core::error::{SoundError, SoundResult};
 use crate::gpu::backend::VkBackend;
@@ -76,10 +77,7 @@ pub(super) struct SpatialBuilder {
 
 impl SpatialBuilder {
     /// Starts the builder thread on the shared acoustic engine.
-    pub(super) fn start(
-        acoustics: Arc<Mutex<AcousticsEngine>>,
-        gpu: Arc<VkBackend>,
-    ) -> SoundResult<Self> {
+    pub(super) fn start(acoustics: Arc<SharedAcoustics>, gpu: Arc<VkBackend>) -> SoundResult<Self> {
         let shared = Arc::new(Shared {
             queue: Mutex::new(BuildQueue::default()),
             changed: Condvar::new(),
@@ -139,9 +137,10 @@ impl Drop for SpatialBuilder {
     }
 }
 
-/// Builds requests until stopped. Holding the acoustic engine's lock for a
-/// whole build keeps scene edits from landing in the middle of a trace.
-fn build_loop(shared: &Shared, acoustics: &Mutex<AcousticsEngine>, gpu: &VkBackend) {
+/// Builds requests until stopped. Each build locks the acoustic engine, which
+/// first applies the newest scene; holding the lock for the whole build keeps
+/// the scene fixed during a trace.
+fn build_loop(shared: &Shared, acoustics: &SharedAcoustics, gpu: &VkBackend) {
     loop {
         let (voice, request) = {
             let mut queue = shared.lock();
@@ -170,7 +169,6 @@ fn build_loop(shared: &Shared, acoustics: &Mutex<AcousticsEngine>, gpu: &VkBacke
         let started = Instant::now();
         let result = acoustics
             .lock()
-            .map_err(|_| SoundError::poisoned_lock("Acoustic engine lock is poisoned"))
             .and_then(|mut engine| {
                 engine.build_impulse_response_gpu(gpu, request.source, request.listener)
             })

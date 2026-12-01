@@ -54,6 +54,15 @@ impl AcousticsEngine {
         Ok(version)
     }
 
+    /// Replaces the scene with one validated elsewhere, clearing cached IRs
+    /// if it is a different version.
+    pub(crate) fn replace_scene(&mut self, store: crate::scene::SceneStore) {
+        if store.version() != self.scene.version() {
+            self.scene.replace_store(store);
+            self.cache.clear();
+        }
+    }
+
     /// Builds or reuses an acoustic impulse response for a source/listener pair.
     pub fn build_impulse_response(
         &mut self,

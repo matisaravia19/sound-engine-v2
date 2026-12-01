@@ -119,7 +119,9 @@ impl SoundEngine {
 
     /// Plays a sound from a source created with `create_sound_source`. The
     /// voice's IR follows later moves of the source and the listener; `volume`
-    /// is its linear gain.
+    /// is its linear gain. Returns at once: the voice starts from the
+    /// beginning of the sound once its first IR is built, in the background
+    /// during playback.
     pub fn play_sound(
         &mut self,
         sound_id: SoundId,

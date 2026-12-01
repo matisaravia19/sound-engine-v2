@@ -53,6 +53,8 @@ pub struct AuralizationEngine {
     sound: SoundConfig,
     sound_bank: SoundBank,
     active_voices: HashMap<VoiceId, ActiveVoice>,
+    /// Voices reserved without a filter yet; they start when they get one.
+    waiting_voices: HashMap<VoiceId, WaitingVoice>,
     next_voice_id: u64,
     dry_block: Vec<f32>,
     wet_block: Vec<f32>,
@@ -60,6 +62,15 @@ pub struct AuralizationEngine {
     // Drop voices before the convolver, whose backend Arc retains the device
     // through teardown of its plans, scratch buffers, and pipelines.
     convolver: FftConvolver,
+}
+
+/// A reserved voice that has not started: its dry cursor stays at the start
+/// until its first impulse response arrives.
+struct WaitingVoice {
+    /// Dry samples retained even after removal from the sound bank.
+    asset: SoundAsset,
+    /// Linear gain applied before convolution.
+    gain: f32,
 }
 
 /// Retains immutable dry samples even if the application's sound bank removes them.
@@ -89,6 +100,7 @@ impl AuralizationEngine {
             sound,
             sound_bank: SoundBank::new(),
             active_voices: HashMap::new(),
+            waiting_voices: HashMap::new(),
             next_voice_id: 1,
             dry_block: vec![0.0; block_size],
             wet_block: vec![0.0; block_size * output_channels],
@@ -178,12 +190,30 @@ impl AuralizationEngine {
     /// Replaces the impulse response used by an active voice.
     ///
     /// The voice keeps its dry cursor and crossfades from the outgoing filter,
-    /// including its overlap tail, to the new uploaded IR spectrum.
+    /// including its overlap tail, to the new uploaded IR spectrum. A
+    /// reserved voice starts from its first sample with this filter.
     pub fn update_voice_impulse_response(
         &mut self,
         voice_id: VoiceId,
         impulse_response: Arc<ImpulseResponse>,
     ) -> SoundResult<()> {
+        if self.waiting_voices.contains_key(&voice_id) {
+            let convolution = self.convolver.create_stream(impulse_response)?;
+            let waiting = self
+                .waiting_voices
+                .remove(&voice_id)
+                .unwrap_or_else(|| unreachable!("the voice was just found"));
+            self.active_voices.insert(
+                voice_id,
+                ActiveVoice {
+                    asset: waiting.asset,
+                    cursor: 0,
+                    gain: waiting.gain,
+                    convolution,
+                },
+            );
+            return Ok(());
+        }
         let voice = self
             .active_voices
             .get_mut(&voice_id)
@@ -220,14 +250,34 @@ impl AuralizationEngine {
         Ok(voice_id)
     }
 
-    /// Stops an active voice and releases its convolution state.
-    pub fn stop_voice(&mut self, voice_id: VoiceId) {
-        self.active_voices.remove(&voice_id);
+    /// Reserves a voice for a sound without a filter yet. It renders nothing
+    /// and keeps its place in the sound until
+    /// [`Self::update_voice_impulse_response`] gives it one, then starts from
+    /// the first sample, so a late filter delays the sound instead of cutting
+    /// its start.
+    pub fn reserve_voice(&mut self, sound_id: SoundId, gain: f32) -> SoundResult<VoiceId> {
+        if !gain.is_finite() {
+            return Err(SoundError::invalid_argument("sound gain must be finite"));
+        }
+        let asset = self.playable_sound(sound_id)?.clone();
+        let voice_id = VoiceId(crate::core::id::allocate_id(
+            &mut self.next_voice_id,
+            "Voice",
+        )?);
+        self.waiting_voices
+            .insert(voice_id, WaitingVoice { asset, gain });
+        Ok(voice_id)
     }
 
-    /// Returns whether the given voice is still active or flushing its tail.
+    /// Stops a voice, waiting or active, and releases its convolution state.
+    pub fn stop_voice(&mut self, voice_id: VoiceId) {
+        self.active_voices.remove(&voice_id);
+        self.waiting_voices.remove(&voice_id);
+    }
+
+    /// Returns whether the given voice is waiting, active or flushing its tail.
     pub fn has_voice(&self, voice_id: VoiceId) -> bool {
-        self.active_voices.contains_key(&voice_id)
+        self.active_voices.contains_key(&voice_id) || self.waiting_voices.contains_key(&voice_id)
     }
 
     /// Checks the output shape before spatial updates or voice cursors can advance.
@@ -285,14 +335,16 @@ impl AuralizationEngine {
         Ok(())
     }
 
-    /// Returns whether the engine currently has active or tail-flushing voices.
+    /// Returns whether the engine has waiting, active or tail-flushing
+    /// voices. A waiting voice counts: playback must keep running blocks
+    /// until its filter arrives.
     pub fn has_active_voices(&self) -> bool {
-        !self.active_voices.is_empty()
+        !self.active_voices.is_empty() || !self.waiting_voices.is_empty()
     }
 
-    /// Returns the number of active or tail-flushing voices.
+    /// Returns the number of waiting, active or tail-flushing voices.
     pub fn active_voice_count(&self) -> usize {
-        self.active_voices.len()
+        self.active_voices.len() + self.waiting_voices.len()
     }
 }
 

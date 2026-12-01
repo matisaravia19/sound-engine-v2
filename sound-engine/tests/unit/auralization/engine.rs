@@ -217,3 +217,77 @@ fn renders_asset_block_with_gain_and_padding() {
     assert_eq!(block, vec![1.0, -0.5, 0.0, 0.0]);
     assert_eq!(cursor, 2);
 }
+
+#[test]
+#[ignore = "requires Vulkan; run hardware tests serially"]
+fn a_reserved_voice_stays_silent_then_starts_from_its_first_sample() {
+    // A voice without a filter renders nothing and keeps its place; its first
+    // filter starts it from the beginning of the sound, exactly as playing it
+    // with that filter would have, so a late filter delays the sound instead
+    // of cutting its start.
+    let gpu = Arc::new(VkBackend::new().unwrap());
+    let config = SoundConfig {
+        output_channels: crate::core::config::OutputChannels::Mono,
+        sample_rate: 48_000,
+        ir_num_samples: 8,
+    };
+    let mut engine = AuralizationEngine::new(
+        gpu,
+        config,
+        AuralizationConfig {
+            block_size: 4,
+        },
+    )
+    .unwrap();
+    let sound = engine
+        .insert_sound(
+            SoundAsset::from_mono_samples(48_000, vec![0.5, -0.25, 0.125, 1.0, 0.75, -0.5])
+                .unwrap(),
+        )
+        .unwrap();
+    let filter = engine
+        .prepare_impulse_response(&[IrSample::new(0.8, 0.8), IrSample::new(0.3, 0.3)])
+        .unwrap();
+
+    let reference = engine
+        .play_sound(PlaySoundRequest {
+            sound_id: sound,
+            impulse_response: filter.clone(),
+            gain: 0.7,
+        })
+        .unwrap();
+    let mut expected = Vec::new();
+    let mut block = [0.0; 4];
+    while engine.has_voice(reference) {
+        engine.render_block(&mut block).unwrap();
+        expected.extend_from_slice(&block);
+    }
+
+    let waiting = engine.reserve_voice(sound, 0.7).unwrap();
+    assert!(engine.has_voice(waiting) && engine.has_active_voices());
+    assert_eq!(engine.active_voice_count(), 1);
+    for _ in 0..3 {
+        engine.render_block(&mut block).unwrap();
+        assert!(block.iter().all(|sample| *sample == 0.0));
+    }
+    engine
+        .update_voice_impulse_response(waiting, filter)
+        .unwrap();
+    let mut started = Vec::new();
+    while engine.has_voice(waiting) {
+        engine.render_block(&mut block).unwrap();
+        started.extend_from_slice(&block);
+    }
+    assert_eq!(started.len(), expected.len());
+    for (actual, wanted) in started.iter().zip(&expected) {
+        assert!(
+            (actual - wanted).abs() < 1e-6,
+            "{started:?} vs {expected:?}"
+        );
+    }
+
+    let stopped = engine.reserve_voice(sound, 1.0).unwrap();
+    engine.stop_voice(stopped);
+    assert!(!engine.has_voice(stopped) && !engine.has_active_voices());
+    assert!(engine.reserve_voice(sound, f32::NAN).is_err());
+}

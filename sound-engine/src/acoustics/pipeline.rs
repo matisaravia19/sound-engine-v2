@@ -21,10 +21,12 @@ use std::sync::Arc;
 const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/shaders");
 
 /// Listener rays per GPU submission. A trace is split into slices of this
-/// many rays so that other work on the single queue, such as the audio
-/// convolution, waits for one slice (a few milliseconds) rather than the
-/// whole trace.
-const RAYS_PER_SLICE: u32 = 65_536;
+/// many rays so that other work on the single queue waits for one slice
+/// (about a millisecond) rather than the whole trace. The audio convolution
+/// submits a few times per voice and block, so each wait counts: in CR4 with
+/// five voices, slices of 65,536 rays let a block take 62 ms of its 64 ms
+/// queue, 16,384 rays 42 ms, for builds about 12 ms longer (86 ms).
+const RAYS_PER_SLICE: u32 = 16_384;
 
 /// Listener-originated acoustic path tracer that builds a pressure IR from
 /// traced complex band amplitudes.

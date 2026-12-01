@@ -10,11 +10,53 @@ use crate::auralization::{AuralizationEngine, SoundAsset, SoundId, VoiceId};
 use crate::core::config::EngineConfig;
 use crate::core::error::{SoundError, SoundResult};
 use crate::gpu::backend::VkBackend;
-use crate::scene::{SceneDescription, SceneUpdates, SceneVersion};
+use crate::scene::{SceneDescription, SceneStore, SceneUpdates, SceneVersion};
 use spatial::SpatialVoice;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
+
+/// The acoustic engine, shared between the engine core and the background
+/// builder, with the newest scene waiting to be applied to it.
+///
+/// Scene changes never wait for a build: they are validated on the engine
+/// core's own copy of the scene and handed over here as the newest scene.
+/// Whoever locks the engine next applies it first, so no build sees a scene
+/// older than the latest change made before it started, and none sees the
+/// scene change while it runs.
+pub(super) struct SharedAcoustics {
+    engine: Mutex<AcousticsEngine>,
+    /// Newest validated scene not yet applied; a newer one replaces it.
+    next_scene: Mutex<Option<SceneStore>>,
+}
+
+impl SharedAcoustics {
+    /// Hands over a validated scene. Never waits for a build.
+    fn publish_scene(&self, scene: SceneStore) {
+        *self
+            .next_scene
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(scene);
+    }
+
+    /// Locks the engine, waiting for a build in progress, and applies the
+    /// newest scene first.
+    pub(super) fn lock(&self) -> SoundResult<MutexGuard<'_, AcousticsEngine>> {
+        let mut engine = self
+            .engine
+            .lock()
+            .map_err(|_| SoundError::poisoned_lock("Acoustic engine lock is poisoned"))?;
+        let next = self
+            .next_scene
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        if let Some(scene) = next {
+            engine.replace_scene(scene);
+        }
+        Ok(engine)
+    }
+}
 
 /// Private owner of GPU, scene, acoustic cache, assets, voices, and block rendering.
 pub(super) struct EngineCore {
@@ -24,12 +66,12 @@ pub(super) struct EngineCore {
     #[cfg(any(feature = "playback", test))]
     spatial_builder: Option<builder::SpatialBuilder>,
     /// Scene-backed acoustic IR builder and cache, shared with the background
-    /// builder. Holding the lock for a whole build keeps scene edits from
-    /// landing in the middle of a trace.
-    acoustics: Arc<Mutex<AcousticsEngine>>,
-    /// Scene version of the latest load or edit; realtime builds from an
-    /// older scene are dropped instead of assigned.
-    scene_version: Option<SceneVersion>,
+    /// builder.
+    acoustics: Arc<SharedAcoustics>,
+    /// The engine's own copy of the CPU scene: changes are validated and
+    /// versioned here at once, then handed to `acoustics`. Realtime builds
+    /// from an older version are dropped instead of assigned.
+    scene: SceneStore,
     /// Asset bank, active voices, and convolver used to render output blocks.
     auralization: AuralizationEngine,
     /// Movable acoustic sources addressable by public handles.
@@ -88,8 +130,11 @@ impl EngineCore {
         Ok(Self {
             #[cfg(any(feature = "playback", test))]
             spatial_builder: None,
-            acoustics: Arc::new(Mutex::new(acoustics)),
-            scene_version: None,
+            acoustics: Arc::new(SharedAcoustics {
+                engine: Mutex::new(acoustics),
+                next_scene: Mutex::new(None),
+            }),
+            scene: SceneStore::new(),
             auralization,
             sound_sources: HashMap::new(),
             spatial_voices: HashMap::new(),
@@ -102,25 +147,27 @@ impl EngineCore {
     }
 
     /// Replaces the scene and clears IR cache entries tied to prior geometry.
+    /// Validates at once; never waits for a background build.
     pub(super) fn load_scene(&mut self, scene: SceneDescription) -> SoundResult<SceneVersion> {
-        let version = self.acoustics()?.load_scene(scene)?;
-        self.scene_version = Some(version);
+        self.scene.load(scene)?;
+        self.acoustics.publish_scene(self.scene.clone());
         self.mark_all_spatial_voices_dirty();
-        Ok(version)
+        Ok(self.scene.version())
     }
 
     /// Applies scene edits and clears cached IRs when scene contents changed.
+    /// Validates at once; never waits for a background build.
     pub(super) fn apply_scene_updates(
         &mut self,
         updates: SceneUpdates,
     ) -> SoundResult<SceneVersion> {
         let changed = !updates.updates.is_empty();
-        let version = self.acoustics()?.apply_scene_updates(updates)?;
-        self.scene_version = Some(version);
+        self.scene.apply_updates(updates)?;
         if changed {
+            self.acoustics.publish_scene(self.scene.clone());
             self.mark_all_spatial_voices_dirty();
         }
-        Ok(version)
+        Ok(self.scene.version())
     }
 
     /// Loads a WAV asset into the auralizer.
@@ -143,11 +190,10 @@ impl EngineCore {
             .build_impulse_response(self.gpu.as_ref(), source, listener)
     }
 
-    /// Locks the acoustic engine. Waits for a background build in progress.
+    /// Locks the acoustic engine with the latest scene. Waits for a
+    /// background build in progress, so realtime playback never calls it.
     fn acoustics(&self) -> SoundResult<MutexGuard<'_, AcousticsEngine>> {
-        self.acoustics
-            .lock()
-            .map_err(|_| SoundError::poisoned_lock("Acoustic engine lock is poisoned"))
+        self.acoustics.lock()
     }
 
     /// Stops an active voice if it exists.

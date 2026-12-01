@@ -35,6 +35,13 @@ impl SceneManager {
         Ok(self.store.version())
     }
 
+    /// Replaces the CPU scene with one validated elsewhere. GPU resources
+    /// are rebuilt on the next sync, reusing only what the store's revisions
+    /// show unchanged.
+    pub(crate) fn replace_store(&mut self, store: SceneStore) {
+        self.store = store;
+    }
+
     /// Returns the canonical CPU scene store.
     pub fn store(&self) -> &SceneStore {
         &self.store

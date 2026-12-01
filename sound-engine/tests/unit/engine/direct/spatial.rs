@@ -42,6 +42,8 @@ fn sources_refresh_their_own_voices_and_outlive_them() {
     let tracked = core.play_sound(sound, source_id, 1.0).unwrap();
     let fixed = core.play_sound(sound, still_id, 1.0).unwrap();
     assert!(core.remove_sound_source(source_id).is_err());
+    assert!(core.spatial_voices[&tracked].refresh_requested_at.is_some());
+    core.refresh_dirty_spatial_voices().unwrap();
 
     core.update_sound_source(source_id, source).unwrap();
     assert!(core.spatial_voices[&tracked].refresh_requested_at.is_none());
@@ -153,6 +155,7 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
         .create_sound_source(PointSource::new(vec3(-2.0, 0.0, 0.0)))
         .and_then(|source| core.play_sound(sound, source, 1.0))
         .unwrap();
+    core.refresh_dirty_spatial_voices().unwrap();
     let mut step = 0;
     for realtime in [false, true] {
         for invalid_len in [0, 127, 129] {
@@ -163,7 +166,7 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
                 Vec3::Y,
             ))
             .unwrap();
-            let old_ir = core.spatial_voices[&voice].acoustic_ir_buffer.clone();
+            let old_ir = ir(&core, voice);
             let updates = core.spatial_updates;
             let baseline = core.gpu.memory().live_allocation_stats().unwrap();
             let mut invalid = vec![77.0; invalid_len];
@@ -181,7 +184,7 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
             );
             assert!(Arc::ptr_eq(
                 &old_ir,
-                &core.spatial_voices[&voice].acoustic_ir_buffer
+                &ir(&core, voice)
             ));
             assert_eq!(core.spatial_updates, updates);
             assert_eq!(core.gpu.memory().live_allocation_stats().unwrap(), baseline);
@@ -200,7 +203,7 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
             assert!(valid.iter().all(|sample| sample.is_finite()));
             assert!(core.spatial_voices[&voice].refresh_requested_at.is_none());
             assert!(!Arc::ptr_eq(
-                &core.spatial_voices[&voice].acoustic_ir_buffer,
+                &ir(&core, voice),
                 &old_ir
             ));
         }
@@ -219,8 +222,9 @@ fn returning_to_cached_pose_completes_refresh_without_replacing_the_voice_filter
         .create_sound_source(PointSource::new(Vec3::X))
         .and_then(|source| core.play_sound(sound, source, 1.0))
         .unwrap();
+    core.refresh_dirty_spatial_voices().unwrap();
     let original_pose = core.listener;
-    let original_buffer = core.spatial_voices[&voice].acoustic_ir_buffer.clone();
+    let original_buffer = ir(&core, voice);
     let mut output = vec![0.0; 128];
 
     for realtime in [false, true] {
@@ -240,7 +244,7 @@ fn returning_to_cached_pose_completes_refresh_without_replacing_the_voice_filter
         }
         assert!(core.spatial_voices[&voice].refresh_requested_at.is_none());
         assert!(Arc::ptr_eq(
-            &core.spatial_voices[&voice].acoustic_ir_buffer,
+            &ir(&core, voice),
             &original_buffer
         ));
         assert_eq!(core.spatial_updates, 0);
@@ -313,8 +317,16 @@ fn box_scene() -> SceneDescription {
     }
 }
 
+/// The time-domain filter currently assigned to a started voice.
+fn ir(core: &EngineCore, voice: VoiceId) -> Arc<BufferHandle> {
+    core.spatial_voices[&voice]
+        .acoustic_ir_buffer
+        .clone()
+        .expect("the voice has its first filter")
+}
+
 fn samples(core: &EngineCore, voice: VoiceId) -> Vec<IrSample> {
-    let buffer = &core.spatial_voices[&voice].acoustic_ir_buffer;
+    let buffer = &ir(core, voice);
     let mut result = vec![IrSample::zero(); buffer.size as usize / 8];
     core.gpu
         .memory()
@@ -388,7 +400,8 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
         .unwrap();
     let source_id = core.create_sound_source(source).unwrap();
     let voice = core.play_sound(asset, source_id, 1.0).unwrap();
-    let original = core.spatial_voices[&voice].acoustic_ir_buffer.clone();
+    core.refresh_dirty_spatial_voices().unwrap();
+    let original = ir(&core, voice);
     let mut output = vec![0.0; 2048];
 
     core.set_listener_pose(second).unwrap();
@@ -402,7 +415,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     assert!(core.spatial_voices[&voice].refresh_requested_at.is_some());
     assert!(Arc::ptr_eq(
         &original,
-        &core.spatial_voices[&voice].acoustic_ir_buffer
+        &ir(&core, voice)
     ));
 
     let mut moved_source = source;
@@ -416,9 +429,10 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     assert_same_pressure(&samples(&core, voice), &reference);
 
     let other = core.play_sound(asset, source_id, 1.0).unwrap();
+    core.refresh_dirty_spatial_voices().unwrap();
     let previous = [
-        core.spatial_voices[&voice].acoustic_ir_buffer.clone(),
-        core.spatial_voices[&other].acoustic_ir_buffer.clone(),
+        ir(&core, voice),
+        ir(&core, other),
     ];
 
     for step in 0..2 {
@@ -431,11 +445,11 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     }
 
     assert!(!Arc::ptr_eq(
-        &core.spatial_voices[&voice].acoustic_ir_buffer,
+        &ir(&core, voice),
         &previous[0]
     ));
     assert!(!Arc::ptr_eq(
-        &core.spatial_voices[&other].acoustic_ir_buffer,
+        &ir(&core, other),
         &previous[1]
     ));
     core.stop_voice(other);
@@ -463,4 +477,38 @@ impl EngineCore {
     ) -> std::sync::Weak<crate::gpu::backend::VkDeviceContext> {
         Arc::downgrade(&self.gpu.device_context())
     }
+}
+
+#[test]
+#[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
+fn scene_changes_never_wait_for_a_build_and_reach_the_next_one() {
+    // While a build holds the acoustic engine, loading a scene validates it
+    // and returns at once; the next build sees it. An invalid scene is still
+    // rejected at once and changes nothing.
+    let mut core = EngineCore::new(preflight_config()).unwrap();
+    let source = PointSource::new(vec3(-2.0, 0.0, 0.0));
+    let listener = ListenerPose::new(vec3(2.0, 0.0, 0.0), Vec3::Z, Vec3::Y);
+    let open = core.build_impulse_response(source, listener).unwrap();
+    assert!(open.samples.iter().any(|sample| sample.left != 0.0));
+
+    let shared = core.acoustics.clone();
+    let building = shared.engine.lock().unwrap();
+    let mut blocked = box_scene();
+    blocked.diffraction_edges.clear();
+    let version = core.load_scene(blocked).unwrap();
+    let mut invalid = box_scene();
+    invalid.objects[0].mesh_id = 999;
+    assert!(core.load_scene(invalid).is_err());
+    assert_eq!(core.scene.version(), version);
+    drop(building);
+
+    let walled = core.build_impulse_response(source, listener).unwrap();
+    assert_eq!(walled.scene_version, version);
+    assert!(
+        walled
+            .samples
+            .iter()
+            .all(|sample| sample.left == 0.0 && sample.right == 0.0),
+        "the wall between the ends must block every path"
+    );
 }
