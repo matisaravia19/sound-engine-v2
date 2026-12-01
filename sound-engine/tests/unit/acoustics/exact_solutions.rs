@@ -697,13 +697,11 @@ fn arrival_sample(length: f64) -> usize {
     (length / f64::from(SPEED_OF_SOUND_METERS_PER_SECOND) * f64::from(SAMPLE_RATE)).round() as usize
 }
 
-/// Traces the case once per pipeline (one per seed) and returns a line per
-/// failed check. With several seeds an arrival is checked by its mean, allowed
-/// `case.tolerance` of bias plus four standard errors of the mean, measured
-/// from the spread between seeds.
+/// Traces the case once and returns a line per failed check. A listener hears
+/// one trace, so every trace must hold on its own; nothing is averaged.
 fn run(
     gpu: &VkBackend,
-    pipelines: &[AcousticPipeline],
+    pipeline: &AcousticPipeline,
     bounces: u32,
     case: &Case,
 ) -> SoundResult<Vec<String>> {
@@ -715,22 +713,10 @@ fn run(
         listener: ListenerPose::new(case.listener.as_vec3(), Vec3::X, Vec3::Z),
     }
     .canonicalized()?;
-    let mut histograms = Vec::new();
-    for pipeline in pipelines {
-        histograms.push(pipeline.trace_band_amplitude(gpu, &mut manager, &query)?);
-    }
-    let seeds = histograms.len() as f64;
-    let value = |histogram: &[f32], sample: usize, band: usize| Complex {
+    let histogram = pipeline.trace_band_amplitude(gpu, &mut manager, &query)?;
+    let traced = |sample: usize, band: usize| Complex {
         re: f64::from(histogram[amplitude_index(sample, 0, AMPLITUDE_REAL, band)]),
         im: f64::from(histogram[amplitude_index(sample, 0, AMPLITUDE_IMAGINARY, band)]),
-    };
-    let traced = |sample: usize, band: usize| {
-        histograms
-            .iter()
-            .fold(Complex::default(), |sum, histogram| {
-                sum + value(histogram, sample, band)
-            })
-            * (1.0 / seeds)
     };
 
     let reference = reference(&case.layout, case.source, case.listener, bounces);
@@ -781,28 +767,11 @@ fn run(
             format!("{:?}", cluster.reflections)
         );
         for band in 0..BAND_COUNT {
-            let per_seed: Vec<Complex> = histograms
-                .iter()
-                .map(|histogram| {
-                    range.clone().fold(Complex::default(), |sum, sample| {
-                        sum + value(histogram, sample, band)
-                    })
-                })
-                .collect();
-            let sum = per_seed.iter().fold(Complex::default(), |sum, &x| sum + x) * (1.0 / seeds);
-            let standard_error = if per_seed.len() > 1 {
-                (per_seed
-                    .iter()
-                    .map(|&x| (x - sum).abs().powi(2))
-                    .sum::<f64>()
-                    / (seeds * (seeds - 1.0)))
-                    .sqrt()
-            } else {
-                0.0
-            };
+            let sum = range
+                .clone()
+                .fold(Complex::default(), |sum, sample| sum + traced(sample, band));
             let expected = cluster.expected[band];
-            let error = ((sum - expected).abs() - 4.0 * standard_error).max(0.0)
-                / expected.abs().max(1.0e-12);
+            let error = (sum - expected).abs() / expected.abs().max(1.0e-12);
             let phase = (sum.arg() - expected.arg() + std::f64::consts::PI)
                 .rem_euclid(std::f64::consts::TAU)
                 - std::f64::consts::PI;
@@ -886,25 +855,31 @@ fn run(
 }
 
 fn run_all(gpu: &VkBackend, rays: u32, bounces: u32, cases: &[Case]) -> SoundResult<()> {
-    run_averaged(gpu, rays, bounces, 1, cases)
+    run_seeds(gpu, rays, bounces, 1, cases)
 }
 
-/// Runs every case averaged over `seeds` traces. Paths that pick between
-/// passing through and reflecting at random are exact on average only; a
-/// mirror path is exact in every trace.
-fn run_averaged(
+/// Runs every case with `seeds` different random streams, checking each
+/// trace on its own: a case whose paths make random choices must hold for
+/// every seed, not just on average.
+fn run_seeds(
     gpu: &VkBackend,
     rays: u32,
     bounces: u32,
     seeds: u32,
     cases: &[Case],
 ) -> SoundResult<()> {
-    let pipelines = (0..seeds)
-        .map(|seed| pipeline(gpu, rays, bounces, 29 + seed))
-        .collect::<SoundResult<Vec<_>>>()?;
     let mut failures = Vec::new();
-    for case in cases {
-        failures.extend(run(gpu, &pipelines, bounces, case)?);
+    for seed in 0..seeds {
+        let pipeline = pipeline(gpu, rays, bounces, 29 + seed)?;
+        for case in cases {
+            let label = format!("{} [seed {}]", case.label, 29 + seed);
+            let seeded = Case {
+                label,
+                layout: case.layout.clone(),
+                ..*case
+            };
+            failures.extend(run(gpu, &pipeline, bounces, &seeded)?);
+        }
     }
     assert!(
         failures.is_empty(),
@@ -1220,10 +1195,6 @@ fn reflections_through_and_off_partly_transmissive_walls() -> SoundResult<()> {
             DVec3::Y * 80.0,
             mirror,
         );
-        // A path picks passing through or reflecting at random, and a high
-        // band's Fresnel cone holds only a few hundred paths, so one trace
-        // scatters by 10-20% around the exact arrival. The mean of 16 traces
-        // is checked, with that scatter measured and allowed for (see run).
         cases.push(Case::new(
             format!("{label}, both ends in front of the wall"),
             &layout,
@@ -1239,7 +1210,37 @@ fn reflections_through_and_off_partly_transmissive_walls() -> SoundResult<()> {
         cases.push(behind.swapped());
         cases.push(behind);
     }
-    run_averaged(&VkBackend::new()?, RAYS, 4, 16, &cases)
+    // Paths make random choices at the wall, so every one of several traces
+    // must hold, not just one lucky one.
+    run_seeds(&VkBackend::new()?, RAYS, 4, 4, &cases)
+}
+
+#[test]
+#[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
+fn mirror_echoes_after_a_rough_bounce_hold_in_every_trace() -> SoundResult<()> {
+    // A partly rough floor and ceiling: every image up to third order still
+    // arrives with sqrt((1 - a)(1 - s)) per reflection. Paths continuing
+    // past a rough wall pick mirror or scattered at random, so every trace
+    // is checked on its own. The scattered part has random signs, so it only
+    // adds noise around the arrivals and the stray check is off.
+    let frame = Frame::plane(DVec3::new(-0.4, 0.2, 0.0), DVec3::new(-0.1, 0.25, 1.0));
+    let mut layout = Layout::default();
+    let mut floor = banded_mirror();
+    floor.scattering = [0.1, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4];
+    let mut ceiling = other_mirror();
+    ceiling.scattering = [0.05, 0.1, 0.1, 0.15, 0.2, 0.2, 0.25, 0.3];
+    let floor = layout.surface(floor);
+    let ceiling = layout.surface(ceiling);
+    layout.plane(frame, 0.0, 150.0, floor);
+    layout.plane(frame, 3.1, 150.0, ceiling);
+    let case = Case::new(
+        "rough floor and ceiling",
+        &layout,
+        frame.at(0.0, 0.0, 1.0),
+        frame.at(2.3, 0.7, 2.2),
+    )
+    .stray(None);
+    run_seeds(&VkBackend::new()?, RAYS, 3, 4, &[case])
 }
 
 #[test]
