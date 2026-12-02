@@ -66,13 +66,11 @@ float edgeDirectivity(DiffractionEdge edge, vec3 origin, vec3 edge_point, vec3 r
     }
     float axial = dot(edge_point - edge.start, edge.edge_dir);
     float nu = PI / edge.edge_angle_radians;
-    // Angular size of the strip seen from the nearer end: closer to a
-    // boundary than that, the denominator is not resolved (it vanishes only
-    // at the stationary point exactly on a shadow or reflection boundary).
-    float strip = max(edge.diffraction_radius, RAY_EPSILON);
-    float resolution = strip
-        / max(min(length(edge_point - origin), length(edge_point - receiver)), strip);
-    float denominator_floor = 0.5 * nu * nu * resolution * resolution;
+    // The denominator vanishes only at the stationary point exactly on a
+    // shadow or reflection boundary; a tiny clamp keeps it finite there
+    // without blurring the boundary (a floor tied to the strip's angular size
+    // cost up to 29 dB on boundary walks with wide strips).
+    float denominator_floor = 1.0e-6;
     // cosh(eta) from the geometry; cosh(nu eta) = (y^nu + y^-nu) / 2 with
     // y = e^eta = x + sqrt(x^2 - 1).
     float x = max(
