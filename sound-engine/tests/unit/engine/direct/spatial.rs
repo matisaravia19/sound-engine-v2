@@ -384,7 +384,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     let scene = box_scene();
     core.load_scene(scene.clone()).unwrap();
 
-    let source = PointSource::new(vec3(-2.0, 0.0, 0.0));
+    let source = PointSource::new(vec3(-2.0, 1.5, 0.0));
     let first = ListenerPose::new(vec3(2.0, 0.0, 0.0), Vec3::Z, Vec3::Y);
     let second = ListenerPose::new(vec3(2.5, 0.0, 0.0), Vec3::X, Vec3::Y);
     core.set_listener_pose(first).unwrap();

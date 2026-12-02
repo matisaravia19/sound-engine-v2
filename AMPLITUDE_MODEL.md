@@ -113,9 +113,6 @@ Cost in CR4 (3 bounces, 1,401 inferred edges): GPU trace 30.8 → 48.8 ms at
 1M rays, 6.8 → 12.5 ms at 262k. Mirror echoes no longer need many rays to
 average out luck, so fewer rays may now do.
 
-Edge strips still pick between going straight and bending at random; that is
-left for the diffraction redesign.
-
 ## Diffuse scattering
 
 - A diffuse hit is treated like any other arrival: connect the hit point to
@@ -131,7 +128,7 @@ left for the diffraction redesign.
 - Materials give a reflection phase per band, applied to mirror echoes. Zero
   for rigid walls. A limp panel reflects with a small positive phase.
 
-## Diffraction: edges as rows of tiny sources
+## Diffraction: edges as rows of tiny sources (first order)
 
 The exact edge physics (Biot-Tolstoy-Medwin) treats an edge as a row of tiny
 sources:
@@ -146,39 +143,25 @@ sources:
   direct sound being cut at the shadow boundary. No phase is needed.
 - How much edge a crossing stands for: (4 PI / N) d^2 / (cos W), with d the
   distance from where the ray's sound last spread out, cos how head-on it
-  crosses the strip and W the strip width. It undoes the thinning of rays
-  with distance and tilt, so every metre of edge counts the same; the edge
-  formula then applies the real fading, 1/m and 1/l.
-- Crossing a strip is an interaction like a wall bounce: it counts toward
-  the bounce limit, and a ray past the limit stops there without connecting.
-- After the connection, the ray either goes straight on, or (half the time)
-  bends at the edge point, as the sound that edge point sends on. That lets
-  sound bend over two edges in a row (over a thick object) or reach a wall
-  after an edge. The bend's factor depends only on the directions the sound
-  arrives from and leaves in.
-- The bend direction is picked in proportion to how loud the edge is in each
-  direction, like a rough wall picks its bounce direction. The edge formula
-  is four bell-shaped parts, each with a closed-form shape, so a part is
-  picked by its size, then a direction from its shape. A bent ray then keeps
-  only beta's sign and a factor between -1 and 1 times a fixed amount, so no
-  single ray blows up near the shadow and mirror lines.
+  crosses the strip and W the strip width.
+- The model is first order: after the connection the ray goes straight on,
+  unchanged. Sound that bends at an edge and then reflects or bends over a
+  second edge is not followed. Crossing a strip changes nothing about the
+  path, so it is free: it does not count toward the bounce limit.
 
-Approximation: the second edge's point is the one beside where the ray
-crossed its strip, but the bend's factor uses the direction the ray went. The
-error grows with the strip width compared to the object: over a 1 m thick
-block, 17% too quiet with 4 m strips, 8% too loud at 0.25 m, within noise at
-0.1 m (how big it gets depends on how bend directions are picked).
+Every factor is bounded by the strip's size, so a ray cannot add many times
+the right amount:
+- Distances from an edge point shorter than the strip width are taken as the
+  strip width (the 1 / (m l) of the edge formula).
+- A crossing never stands for more edge than its footprint covers: cos is
+  floored where the ray's footprint (d times the square root of its solid
+  angle) already spans the strip width.
+- Near a shadow or reflection boundary the directivity's denominator is
+  floored by the strip's angular size seen from the nearer end, so directions
+  closer to the boundary than that are blurred instead of spiking.
 
-Remaining noise: a ray skimming a strip stands for a lot of edge, and two
-edges close together (a door frame) give a large 1/m. These were what made
-the old spikes worse; on their own they are much milder. In the sandbox room
-the peaks went from 3.6 to 0.02-0.11 (old edge model: 0.025).
-
-Checks: traced edge sound matches integrating the edge formula along the
-whole edge (within 0.01% for one edge; within 1% for two edges over a thick
-barrier with 0.1 m strips, averaged over 8 seeds); the total sound stays
-continuous across the shadow boundary; the analytical diffraction cases
-match the exact reference within 0.5 dB.
+Consequence: the strip width is part of the model. Wide strips blur the
+shadow boundary (the walk through it is rounder and too quiet inside it).
 
 ## What phase means in this model
 

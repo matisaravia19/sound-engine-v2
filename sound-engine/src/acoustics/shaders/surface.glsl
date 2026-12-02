@@ -101,7 +101,7 @@ float planeShareOfLobe(float kappa, float sin_elevation) {
 // image amplitude (3.5% at 62.5 Hz for a 40 m wall about a metre away).
 //
 // `spreading_distance` is the unfolded distance back to the point the sound
-// spreads from: the listener, or the last diffuse vertex or edge bend. The
+// spreads from: the listener, or the last diffuse vertex. The
 // mirror point is found from the plane through `position` alone, reflecting
 // the source once; no earlier vertex is revisited. `mirror_length` returns the
 // unfolded length from that point to the source through the mirror point: the
