@@ -337,7 +337,7 @@ pub(super) fn draw_overlay(d: &mut RaylibDrawHandle, camera: &Camera3D, state: &
     );
     d.draw_text(
         &format!(
-            "7 red spin: {} | L listener: {} | bisector planes: {}",
+            "7 red spin: {} | L listener: {} | bisector planes: {} | P: debug snapshot",
             on_off(state.listener.is_spinning()),
             state.listener.mode().label(),
             on_off(state.ui.show_bisector_planes)

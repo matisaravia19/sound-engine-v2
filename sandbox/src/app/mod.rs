@@ -8,6 +8,7 @@ mod listener;
 mod poses;
 mod render;
 mod scene;
+mod snapshot;
 
 use crate::scenes;
 use audio::AudioSession;
@@ -21,6 +22,7 @@ use listener::{ListenerController, ListenerMode};
 use raylib::prelude::*;
 use render::{draw_overlay, draw_scene, draw_scene_menu};
 use scene::SceneState;
+use snapshot::{SnapshotSettings, write_snapshot};
 use sound_engine::core::error::SoundResult;
 use sound_engine::playback::SoundPlayer;
 use sound_engine::{ListenerPose, PointSource, SoundEngine};
@@ -113,6 +115,14 @@ pub(crate) fn run() -> SoundResult<()> {
         config.sound.ir_num_samples,
         config.acoustics.max_bounces
     );
+    let snapshot_settings = SnapshotSettings {
+        sample_rate,
+        rays: config.acoustics.listener_ray_count,
+        bounces: config.acoustics.max_bounces,
+        sampling_seed: config.acoustics.sampling_seed,
+        ir_samples: config.sound.ir_num_samples,
+        diffraction_radius,
+    };
     let mut engine = SoundEngine::new(config)?;
     engine.load_scene(state.scene.description())?;
     engine.set_listener_pose(state.red_sphere_listener_pose())?;
@@ -192,6 +202,17 @@ pub(crate) fn run() -> SoundResult<()> {
                     state.ui.status = format!("Audio error: {error}");
                 }
             }
+        }
+
+        if !state.scene_menu && rl.is_key_pressed(KeyboardKey::KEY_P) {
+            state.ui.status =
+                match write_snapshot(&mut audio, &state, &camera, &snapshot_settings) {
+                    Ok(folder) => {
+                        println!("Debug snapshot written to {}", folder.display());
+                        format!("Debug snapshot: {}", folder.display())
+                    }
+                    Err(error) => format!("Debug snapshot failed: {error}"),
+                };
         }
 
         let mut d = rl.begin_drawing(&thread);
