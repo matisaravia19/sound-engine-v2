@@ -211,8 +211,17 @@ void connectEdgeToSource(
 ) {
     float to_origin;
     float to_source;
+    // The meters of edge this crossing's tube covers, over which the edge's
+    // directivity is averaged.
+    float window = sample_length * path.ray_solid_angle;
     float weight = edgeSourceWeight(
-        edge, spreading_origin, edge_point, pc.source_position, to_origin, to_source
+        edge,
+        spreading_origin,
+        edge_point,
+        pc.source_position,
+        window,
+        to_origin,
+        to_source
     );
     if (weight == 0.0) {
         return;

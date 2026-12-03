@@ -122,6 +122,8 @@ pub(crate) fn run() -> SoundResult<()> {
         sampling_seed: config.acoustics.sampling_seed,
         ir_samples: config.sound.ir_num_samples,
         diffraction_radius,
+        cache_reuse_meters: config.cache.reuse_distance_meters,
+        cache_orientation_dot: config.cache.listener_orientation_dot_threshold,
     };
     let mut engine = SoundEngine::new(config)?;
     engine.load_scene(state.scene.description())?;

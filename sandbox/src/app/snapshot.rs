@@ -28,11 +28,18 @@ pub(super) struct SnapshotSettings {
     pub ir_samples: u32,
     /// Width of the diffraction strips in meters.
     pub diffraction_radius: f32,
+    /// The engine reuses a cached IR for a listener within this distance of
+    /// the pose it was built for, so the IR a snapshot saves may belong to a
+    /// nearby pose (snapshot_replay --scan searches for it).
+    pub cache_reuse_meters: f32,
+    /// Smallest dot product between orientation axes for that reuse.
+    pub cache_orientation_dot: f32,
 }
 
 /// Writes `snapshot.json` (scene, poses, settings) and `ir.csv` (the
-/// impulse response built for the active listener and the source) into a new
-/// folder, and returns that folder. Building the IR waits for any background
+/// impulse response for the active listener and the source, the one the
+/// voices play: possibly a cached one built within the cache's reuse distance)
+/// into a new folder, and returns that folder. Building the IR waits for any background
 /// build, so the frame may stall briefly.
 pub(super) fn write_snapshot(
     audio: &mut AudioSession,
@@ -101,7 +108,13 @@ pub(super) fn write_snapshot(
     let _ = writeln!(json, "    \"bounces\": {},", settings.bounces);
     let _ = writeln!(json, "    \"sampling_seed\": {},", settings.sampling_seed);
     let _ = writeln!(json, "    \"ir_samples\": {},", settings.ir_samples);
-    let _ = writeln!(json, "    \"diffraction_radius\": {}", settings.diffraction_radius);
+    let _ = writeln!(json, "    \"diffraction_radius\": {},", settings.diffraction_radius);
+    let _ = writeln!(json, "    \"cache_reuse_meters\": {},", settings.cache_reuse_meters);
+    let _ = writeln!(
+        json,
+        "    \"cache_orientation_dot\": {}",
+        settings.cache_orientation_dot
+    );
     let _ = writeln!(json, "  }},");
     let _ = writeln!(json, "  \"ir\": {{");
     let _ = writeln!(json, "    \"file\": \"ir.csv\",");

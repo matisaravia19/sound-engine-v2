@@ -163,6 +163,16 @@ A grazing crossing never stands for more edge than its own footprint width
 edge point shorter than the strip width are taken as the strip width (the
 1 / (m l) of the edge formula).
 
+A crossing stands for a piece of edge, so it uses the edge formula's
+directivity averaged over that piece, not its value at one point. Next to a
+shadow or reflection boundary the directivity peaks sharply at the apex; a
+single point there can be far larger than the piece's average, and a wide
+tube (a bent piece, or any sparse ray) standing for a long piece of edge
+then spiked to many times the direct sound. Each directivity term has an
+exact closed-form integral, (2 / nu) atan(tanh(nu eta / 2) / tan(a / 2)),
+finite across the peak, so the average over the piece costs no more than the
+point value.
+
 ## Diffraction: bending (sound that bends and then reflects or bends again)
 
 A ray is a piece of one wavefront and stands only for itself: nothing it

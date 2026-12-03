@@ -64,9 +64,56 @@ bool edgeCoordinates(
     return theta >= 0.0 && theta <= edge.edge_angle_radians;
 }
 
-// Directivity beta of the edge element at `edge_point` between `origin` and
-// `receiver`. Zero when either end is inside the wedge.
-float edgeDirectivity(DiffractionEdge edge, vec3 origin, vec3 edge_point, vec3 receiver) {
+// eta of the edge point `axial` meters along the edge, between an origin and
+// a receiver with the given radial and axial edge coordinates, signed by the
+// side of the apex (the point of the edge on the shortest path between them)
+// the edge point is on. cosh(eta) comes from the geometry.
+float edgeEta(
+    DiffractionEdge edge,
+    vec3 origin,
+    vec3 receiver,
+    float axial,
+    float radius_origin,
+    float axial_origin,
+    float radius_receiver,
+    float axial_receiver
+) {
+    vec3 point = edge.start + edge.edge_dir * axial;
+    float x = max(
+        (length(point - origin) * length(point - receiver)
+            + (axial - axial_origin) * (axial - axial_receiver))
+            / (radius_origin * radius_receiver),
+        1.0
+    );
+    float eta = log(x + sqrt(x * x - 1.0));
+    float apex = axial_origin
+        + (axial_receiver - axial_origin) * radius_origin / (radius_origin + radius_receiver);
+    return axial < apex ? -eta : eta;
+}
+
+// Directivity beta of the edge between `origin` and `receiver`, averaged
+// over the `window` meters of edge centred on `edge_point` that a strip
+// crossing stands for. Zero when either end is inside the wedge.
+//
+// Each of beta's four terms, sin(a) / (cosh(nu eta) - cos(a)), peaks sharply
+// at the apex when the ends lie near a shadow or reflection boundary (a near
+// 0 or 2 PI): one point of the window can then stand for far more than the
+// window holds, and a crossing standing for a long piece of edge (a sparse,
+// wide tube) would spike. Its average over the window is exact in closed
+// form instead: with u = nu eta, the term integrates to
+//     (2 / nu) atan(tanh(u / 2) / tan(a / 2)),
+// which stays finite across the peak. Along the window eta is taken as
+// linear in the edge position (it is, near the apex, where the peak is), so
+// the average over the window is the difference of that integral at its two
+// ends over their eta difference. A window too short to tell its ends apart
+// uses the value at its centre.
+float edgeDirectivity(
+    DiffractionEdge edge,
+    vec3 origin,
+    vec3 edge_point,
+    vec3 receiver,
+    float window
+) {
     float theta_origin;
     float radius_origin;
     float axial_origin;
@@ -79,40 +126,54 @@ float edgeDirectivity(DiffractionEdge edge, vec3 origin, vec3 edge_point, vec3 r
     }
     float axial = dot(edge_point - edge.start, edge.edge_dir);
     float nu = PI / edge.edge_angle_radians;
-    // The denominator vanishes only at the stationary point exactly on a
-    // shadow or reflection boundary; a tiny clamp keeps it finite there
-    // without blurring the boundary (a floor tied to the strip's angular size
-    // cost up to 29 dB on boundary walks with wide strips).
-    float denominator_floor = 1.0e-6;
-    // cosh(eta) from the geometry; cosh(nu eta) = (y^nu + y^-nu) / 2 with
-    // y = e^eta = x + sqrt(x^2 - 1).
-    float x = max(
-        (length(edge_point - origin) * length(edge_point - receiver)
-            + (axial - axial_origin) * (axial - axial_receiver))
-            / (radius_origin * radius_receiver),
-        1.0
+    float half_window = 0.5 * max(window, 0.0);
+    float eta_low = edgeEta(
+        edge, origin, receiver, axial - half_window,
+        radius_origin, axial_origin, radius_receiver, axial_receiver
     );
-    float y = x + sqrt(x * x - 1.0);
-    float y_nu = pow(y, nu);
-    float cosh_nu_eta = 0.5 * (y_nu + 1.0 / y_nu);
+    float eta_high = edgeEta(
+        edge, origin, receiver, axial + half_window,
+        radius_origin, axial_origin, radius_receiver, axial_receiver
+    );
+    float eta_span = eta_high - eta_low;
+    bool averaged = abs(eta_span) > 1.0e-4;
+    float eta_centre = edgeEta(
+        edge, origin, receiver, axial,
+        radius_origin, axial_origin, radius_receiver, axial_receiver
+    );
+    // Only for a window too short to average: the denominator vanishes only
+    // at the apex exactly on a boundary, and a tiny clamp keeps it finite.
+    float denominator_floor = 1.0e-6;
     float beta = 0.0;
     for (int a = -1; a <= 1; a += 2) {
         for (int b = -1; b <= 1; b += 2) {
             float phi = nu * (PI + float(a) * theta_origin + float(b) * theta_receiver);
-            beta += sin(phi) / max(cosh_nu_eta - cos(phi), denominator_floor);
+            if (abs(sin(phi)) < 1.0e-7) {
+                // Exactly on a boundary the term vanishes identically.
+                continue;
+            }
+            if (averaged) {
+                float tan_half = tan(0.5 * phi);
+                float upper = atan(tanh(0.5 * nu * eta_high) / tan_half);
+                float lower = atan(tanh(0.5 * nu * eta_low) / tan_half);
+                beta += 2.0 / nu * (upper - lower) / eta_span;
+            } else {
+                beta += sin(phi) / max(cosh(nu * eta_centre) - cos(phi), denominator_floor);
+            }
         }
     }
     return beta;
 }
 
-// Pressure that the edge element at `edge_point` sends from `source` to
-// `origin` per meter of edge, -nu / (4 PI) beta / (m l), with the two leg
-// lengths.
+// Pressure that the edge sends from `source` to `origin` per meter of edge
+// around `edge_point`, -nu / (4 PI) beta / (m l), with beta averaged over the
+// `window` meters a crossing stands for, and the two leg lengths.
 float edgeSourceWeight(
     DiffractionEdge edge,
     vec3 origin,
     vec3 edge_point,
     vec3 source,
+    float window,
     out float to_origin,
     out float to_source
 ) {
@@ -122,7 +183,7 @@ float edgeSourceWeight(
     // Distances shorter than the strip are not resolved (they blow up 1 / (m l)
     // where edges meet); the delay still uses the real lengths.
     float strip = max(edge.diffraction_radius, RAY_EPSILON);
-    return -nu / (4.0 * PI) * edgeDirectivity(edge, origin, edge_point, source)
+    return -nu / (4.0 * PI) * edgeDirectivity(edge, origin, edge_point, source, window)
         / (max(to_origin, strip) * max(to_source, strip));
 }
 
