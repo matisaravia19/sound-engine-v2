@@ -45,10 +45,9 @@ void main() {
     path.spreading_start = 0.0;
     path.random_state = hashState(ray_index ^ pc.sampling_seed ^ 0xa511e9b3u);
     path.reflections = 0u;
-    path.lit_from = pc.listener_position;
     path.bend_to_edge = 0.0;
     path.bend_passing = 0.0;
-    path.bend_wavenumber = 0.0;
+    path.bend_point = vec3(0.0);
     path.bend_side = vec3(0.0);
 
     // Keep the estimator's spherical measure separate from local path weights.

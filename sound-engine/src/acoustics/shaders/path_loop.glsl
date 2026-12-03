@@ -30,10 +30,6 @@ struct ListenerPath {
     // Interactions so far: surface reflections and bends (going straight
     // through a strip is free).
     uint reflections;
-    // Last point the path's sound really passed: the listener, a surface hit
-    // or the edge point it bent at (going straight through a strip keeps
-    // it). An edge point is heard only if visible from here.
-    vec3 lit_from;
     // Pending bend: unfolded length from the spreading origin to the edge
     // point the path bent at, zero if it has not bent since its last
     // interaction. The bent piece's size and pressure depend on how far past
@@ -42,21 +38,20 @@ struct ListenerPath {
     float bend_to_edge;
     // The pending bend's distance between the path's line and the edge line.
     float bend_passing;
-    // The pending bend's group wavenumber k_g.
-    float bend_wavenumber;
-    // Normal of the shadow boundary plane of the edge the path last bent
-    // at (the plane through the edge and the unbent direction), pointing to
-    // the side the path turned to.
+    // The edge point the path last bent at, and the normal of that edge's
+    // shadow boundary plane (through the edge and the unbent direction),
+    // pointing to the side the path turned to.
+    vec3 bend_point;
     vec3 bend_side;
 };
 
 // Capacity of the list of branches waiting to be traced, set by the host to
 // twice the bounce limit: branches run newest first, and each interaction
 // (a surface reflection or a bend) sets aside at most two (passing through
-// and diffuse at a surface; going straight and the second bent piece at a
-// strip), so the list holds at most two per interaction of the chain being
-// traced and never fills up. A path going straight through a strip is resumed
-// only after both bent pieces of that strip are done.
+// and diffuse at a surface; going straight at a strip), so the list holds at
+// most two per interaction of the chain being traced and never fills up. A
+// path going straight through a strip is resumed only after its bent piece
+// is done.
 layout(constant_id = 0) const uint BRANCH_CAPACITY = 2u;
 
 // Branches this invocation has set aside, newest last. Shader globals are
@@ -131,7 +126,6 @@ void settleBend(inout ListenerPath path) {
     float widening;
     edgeBendSettle(
         path.bend_passing,
-        path.bend_wavenumber,
         path.bend_to_edge,
         path.distance - path.spreading_start - path.bend_to_edge,
         path.ray_solid_angle,
@@ -236,9 +230,9 @@ void connectEdgeToSource(
 // Handles a strip crossing. The edge point beside it is connected to the
 // source (the first-order edge sound), then the path splits: it goes
 // straight on with factor 1, and its piece of wavefront also bends around the
-// edge (diffraction.glsl): two bent pieces, one per bend group, each turned by
-// the angle for how close the path passed the edge, toward the edge or away
-// from it with even chance, starting from the edge point. Going straight is
+// edge (diffraction.glsl), turned by the angle for how close the path passed
+// the edge, toward the edge or away from it with even chance, starting from
+// the edge point, carrying every band with its own share. Going straight is
 // free: it neither counts toward the bounce limit nor stops at it; a bend
 // counts as an interaction.
 bool crossStrip(
@@ -259,26 +253,12 @@ bool crossStrip(
     );
     vec3 spreading_origin = path.vertex - path.direction * spreading_distance;
     vec3 edge_point = edge.start + edge.edge_dir * hit.edge_coordinates.y;
-    // The edge point is a source of the incoming sound only if that sound
-    // reaches it: the path passed beside it, but the straight line from where
-    // its sound last really was may be blocked (over one screen and past a
-    // second, the second's edge point is hidden behind the first). The
-    // bending below needs no such test: it is the path's own piece.
-    vec3 to_edge_point = edge_point + edge.bisector_dir * RAY_EPSILON - path.lit_from;
-    float to_edge_point_length = length(to_edge_point);
-    BandAmplitude edge_transmittance;
     // A piece that just bent stands for the bent wave on its own side of the
     // previous edge's shadow boundary (where the bent wave has its sign); an
     // edge point beyond that boundary hears the other side, which other
     // pieces carry.
-    bool same_side = !just_bent || dot(edge_point - path.lit_from, path.bend_side) > 0.0;
-    if (sample_length > 0.0 && same_side && (to_edge_point_length <= 2.0 * RAY_EPSILON
-        || traceVisibility(
-            path.lit_from,
-            to_edge_point / to_edge_point_length,
-            to_edge_point_length,
-            edge_transmittance
-        ))) {
+    bool same_side = !just_bent || dot(edge_point - path.bend_point, path.bend_side) > 0.0;
+    if (sample_length > 0.0 && same_side) {
         connectEdgeToSource(path, edge, edge_point, spreading_origin, sample_length, normalization);
     }
 
@@ -293,62 +273,45 @@ bool crossStrip(
         return true;
     }
     float passing = abs(dot(path.vertex - edge_point, across_both)) / across_length;
+    float angle = edgeBendAngle(passing);
+    // Pieces passing so close that they would turn half a turn or more only
+    // reach into the wedge.
+    if (!(angle < PI)) {
+        return true;
+    }
     vec3 toward_edge = edge_point - path.vertex;
     toward_edge -= dot(toward_edge, path.direction) * path.direction;
     vec3 across = path.direction - dot(path.direction, edge.edge_dir) * edge.edge_dir;
     float toward = dot(cross(edge.edge_dir, across), toward_edge) >= 0.0 ? 1.0 : -1.0;
-    float to_edge = length(edge_point - spreading_origin);
-
-    ListenerPath bent[2];
-    uint bent_count = 0u;
-    for (uint group = 0u; group < 2u; ++group) {
-        float angle = edgeBendAngle(group, passing);
-        // Pieces passing so close that they would turn half a turn or more
-        // only reach into the wedge.
-        if (!(angle < PI)) {
-            continue;
-        }
-        // Even chance, no reweighting: half the pieces turn toward the edge
-        // into its shadow (adding sound), half away from it (taking from the
-        // lit side), so the bent sound is continuous at the shadow boundary.
-        float side = randomFloat(path.random_state) < 0.5 ? 1.0 : -1.0;
-        vec3 direction = turnedAroundEdge(path.direction, edge.edge_dir, side * toward * angle);
-        if (!finiteVector(direction) || !foldedIntoAir(edge, direction)) {
-            continue;
-        }
-        vec4 band_low;
-        vec4 band_high;
-        edgeBendBands(group, band_low, band_high);
-        ListenerPath piece = path;
-        piece.amplitude = scaled(scaled(path.amplitude, band_low, band_high), side);
-        piece.direction = direction;
-        // Bent sound leaves from the edge itself. The spreading origin and
-        // the piece's solid angle are kept until its next interaction, where
-        // edgeBendSettle gives the size and pressure of its slice of the
-        // bent wave.
-        piece.vertex = edge_point;
-        piece.lit_from = edge_point + edge.bisector_dir * RAY_EPSILON;
-        vec3 boundary_normal = normalizeOrZero(cross(edge.edge_dir, path.direction));
-        piece.bend_side = dot(boundary_normal, direction) >= 0.0 ? boundary_normal : -boundary_normal;
-        piece.origin = edge_point + (edge.bisector_dir + direction) * RAY_EPSILON;
-        piece.distance = path.spreading_start + to_edge;
-        piece.bend_to_edge = max(to_edge, RAY_EPSILON);
-        piece.bend_passing = passing;
-        piece.bend_wavenumber = bandWavenumber(group * EDGE_BEND_GROUP_BANDS);
-        piece.reflections = path.reflections + 1u;
-        piece.random_state = hashState(path.random_state ^ (BEND_STREAM + group));
-        bent[bent_count] = piece;
-        ++bent_count;
-    }
-    if (bent_count == 0u) {
+    // Even chance, no reweighting: half the pieces turn toward the edge into
+    // its shadow (adding sound), half away from it (taking from the lit side),
+    // so the bent sound is continuous at the shadow boundary.
+    float side = randomFloat(path.random_state) < 0.5 ? 1.0 : -1.0;
+    vec3 direction = turnedAroundEdge(path.direction, edge.edge_dir, side * toward * angle);
+    if (!finiteVector(direction) || !foldedIntoAir(edge, direction)) {
         return true;
     }
-    // Straight first, so it is taken after both bent pieces are done.
+    float to_edge = length(edge_point - spreading_origin);
+    ListenerPath piece = path;
+    piece.amplitude = scaled(path.amplitude, side);
+    piece.direction = direction;
+    // Bent sound leaves from the edge itself. The spreading origin and the
+    // piece's solid angle are kept until its next interaction, where
+    // edgeBendSettle gives the size and pressure of its slice of the bent
+    // wave.
+    piece.vertex = edge_point;
+    piece.origin = edge_point + (edge.bisector_dir + direction) * RAY_EPSILON;
+    piece.distance = path.spreading_start + to_edge;
+    piece.bend_to_edge = max(to_edge, RAY_EPSILON);
+    piece.bend_passing = passing;
+    piece.bend_point = edge_point;
+    vec3 boundary_normal = normalizeOrZero(cross(edge.edge_dir, path.direction));
+    piece.bend_side = dot(boundary_normal, direction) >= 0.0 ? boundary_normal : -boundary_normal;
+    piece.reflections = path.reflections + 1u;
+    piece.random_state = hashState(path.random_state ^ BEND_STREAM);
+    // Straight is taken after the bent piece is done.
     setAside(path);
-    if (bent_count == 2u) {
-        setAside(bent[1]);
-    }
-    path = bent[0];
+    path = piece;
     return true;
 }
 
@@ -465,7 +428,6 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
         return false;
     }
     ++path.reflections;
-    path.lit_from = position;
     // The local response works on the incident side.
     if (!entering) {
         normal = -normal;

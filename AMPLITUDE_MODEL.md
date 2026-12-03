@@ -150,11 +150,11 @@ sources:
   strip width W). A ray crossing farther out would stand for the sound at its
   own position, not at the edge point, and the two can differ completely when
   a shadow boundary of the incoming sound crosses the strip.
-- The edge point must also be reachable by the incoming sound: a visibility
-  ray from the last point the path's sound really passed (listener, surface
-  hit or the edge it last bent at) to the edge point. Without it, sound that
-  passed over one screen would feed the edge of a second screen hidden behind
-  the first.
+- No visibility test is needed between the incoming sound and the edge
+  point: the ray's own tube reaches it. (Sound passing over one screen does
+  not feed the edge of a second screen hidden behind it, because the rays
+  that pass over the first screen cross the second's strip far from its edge,
+  outside their own footprint.)
 - After the connection the ray goes straight on, unchanged, and going
   straight is free: it does not count toward the bounce limit.
 
@@ -170,7 +170,8 @@ carries is divided by the chance of what it did. At an edge, the piece of
 wavefront bends like a wave bends around an edge:
 
 - How far a piece turns depends only on how close it passed the edge, p (the
-  distance between the ray's line and the edge line): psi = 1 / (PI k p).
+  distance between the ray's line and the edge line): psi = 1 / (PI k p),
+  with k the wavenumber of 250 Hz (see below).
   Pieces close to the edge turn far, distant pieces barely. The turn keeps the
   angle to the edge (Keller's cone), and the bent piece leaves from the edge
   point.
@@ -183,15 +184,19 @@ wavefront bends like a wave bends around an edge:
   their sum spreads the sound like the exact edge-diffracted wave next to the
   shadow boundary, |D|^2 = 1 / (2 PI k psi^2). The constant is derived, not
   fitted.
-- One ray goes one way, but low bands bend wider than high ones. A crossing
-  sends two bent pieces: one turned for 62.5 Hz carrying bands 62.5-500 Hz,
-  one turned for 1 kHz carrying 1-8 kHz. Within a group, a band of wavenumber
-  k bends a share k_group / k of the piece (all of it for the group's lowest
-  band, less above, which bends less), so every band's sum is right.
+- One bent ray carries every band, but low bands bend wider than high ones.
+  The ray turns as 250 Hz would, and a band of wavenumber k carries a share
+  min(1, k_250 / k) of the piece: higher bands bend less, so they carry
+  less. Near the shadow boundary this makes every band's sum right; farther
+  from it, bands far from 250 Hz come out a few dB too quiet. Bands below
+  250 Hz would need more than the whole piece; they carry all of it. 250 Hz
+  is the measured best compromise (the turning band was compared on the
+  exact two-screen and screen-on-floor tests; tying it to 62.5 Hz or 1 kHz
+  loses 5-10 dB at the other end of the spectrum).
 - Size and loudness: the bent piece keeps its own sound, only spread
   differently. At its next interaction, l past the edge, its slice of the bent
   wave is wider than its old tube by
-  widening = 2 (m l / (m + l)) / (PI k_group p^2)
+  widening = 2 (m l / (m + l)) / (PI k_250 p^2)
   (m from the spreading origin to the edge point; the 2 because on its side
   the next piece is, on average, two crossings away). From there it is an
   ordinary ray with that wider solid angle. Keeping its sound, the slice's
@@ -215,15 +220,13 @@ Approximations: the bent sound has no extra phase (Keller's -45 degrees far
 from the boundary); diffraction near a face's reflection boundary is left to
 the mirror's window; after its first interaction a bent piece spreads as if
 from its spreading origin. Strips cut off pieces that pass farther than the
-strip width, so turns smaller than 1 / (PI k_group W) are missing: with
-W = 1.25 m, below about 13 degrees for 62.5-500 Hz and 0.8 degrees for
-1-8 kHz; with W = 0.2 m, below 80 degrees for the low group, which then
-barely bends at all. On a single wedge the bent pieces never reach the source
+strip width, so turns smaller than 1 / (PI k_250 W) are missing: below
+about 3 degrees with W = 1.25 m and 20 degrees with W = 0.2 m. On a single wedge the bent pieces never reach the source
 again (they leave the edge into open air), so the single-wedge result is the
 first-order edge sound.
 
 Consequence: the strip width is part of the model. It must be wide enough
-for the low bands to bend (about a meter); wide strips cost nothing in
+for small turns (about a meter); wide strips cost nothing in
 accuracy for the first-order edge sound, since only crossings within their
 own footprint of the edge count.
 

@@ -26,8 +26,8 @@
 //   source of the Biot-Tolstoy-Medwin edge model (diffraction.glsl). It then
 //   splits: it goes straight on unchanged (free: it does not count toward
 //   the bounce limit), and its piece of wavefront bends around the edge by an
-//   angle set by how close it passed, as two bent pieces (low and high
-//   bands) that each carry at most half of the path's sound.
+//   angle set by how close it passed, as one bent piece that carries every
+//   band with its own share and at most half of the path's sound.
 // - Deposits go to a complex amplitude histogram; synthesis.rs turns it into
 //   a pressure IR.
 
