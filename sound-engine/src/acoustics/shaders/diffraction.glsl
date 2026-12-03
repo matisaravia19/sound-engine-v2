@@ -18,15 +18,28 @@
 //
 // Paths sample the edge: a path crossing an edge's strip picks the edge point
 // beside the crossing, and stands for the edge length its strip crossing
-// covers (edgeSampleLength). From there it connects to the source and goes
-// straight on: the model is first order, sound that bends at an edge and then
-// reflects or bends again is not followed.
+// covers (edgeSampleLength). From there it connects to the source: that is
+// the exact first-order edge sound.
 //
 // Every factor is bounded by the strip's size: distances shorter than the
-// strip width are not resolved (edgeSourceWeight), a crossing never covers
-// more edge than its footprint (edgeSampleLength), and directions closer to a
-// shadow or reflection boundary than the strip's angular size are not
-// resolved (edgeDirectivity).
+// strip width are not resolved (edgeSourceWeight) and a crossing never covers
+// more edge than its footprint (edgeSampleLength).
+//
+// Bending (sound that bends at an edge and then reflects or bends again): a
+// path is a piece of one wavefront, and the piece that passes an edge at
+// distance p turns around it by an angle that depends only on p, like a lens:
+//     psi = 1 / (PI k p),
+// half the pieces toward the edge (into its shadow, positive pressure) and
+// half away from it (negative), on Keller's cone. Pieces close to the edge
+// turn far, distant ones barely. Summed over all pieces this spreads each
+// band's sound like Keller's edge-diffracted wave near the shadow boundary,
+// |D|^2 = 1 / (2 PI k psi^2): rays crossing between p and p + dp fill the
+// angles between psi and psi + d psi, and half go each way. Nothing is
+// divided by a chance: each bent piece carries at most its own sound
+// (edgeBendSettle), so a chain of bends can never grow louder than the piece
+// it started from. One ray goes one way, but low bands turn wider than high
+// ones, so a crossing sends two bent pieces, one turned for the lowest band of
+// each half of the spectrum, each carrying its own half (edgeBendBands).
 
 // Angle of `point` around the edge, from the face at -angle/2 of the exterior
 // bisector through the air, with its radial and axial edge coordinates.
@@ -113,28 +126,152 @@ float edgeSourceWeight(
         / (max(to_origin, strip) * max(to_source, strip));
 }
 
-// Edge length one strip crossing stands for. Rays leaving the spreading
-// origin cross the strip with area density cos / d^2 per unit solid angle, so
-// a crossing covers d^2 / cos of strip area per steradian (the caller applies
-// the 4*PI/N measure), and the strip is `diffraction_radius` wide, so that
-// area covers d^2 / (cos * radius) meters of edge.
+// Edge length one strip crossing stands for (per steradian; the caller
+// applies the 4*PI/N measure), or zero if the crossing does not stand for an
+// edge point.
 //
-// A crossing never stands for more edge than its own footprint covers: below
-// the angle where the ray's footprint (d * sqrt(ray_solid_angle)) already
-// spans the strip width, cos is floored, which bounds grazing crossings.
+// A ray stands for its own tube only: it is a source for the edge point
+// beside it only if its tube reaches that point, and then for the edge length
+// its tube covers. Rays leaving the spreading origin cross the strip with
+// area density cos / d^2 per unit solid angle, so a crossing covers d^2 / cos
+// of strip area per steradian; across the edge its tube reaches
+// d * sqrt(ray_solid_angle) / cos. The crossings within that reach of the
+// edge (at most the strip width) share the edge between them, each
+// d^2 / (cos * reach) meters, which is the tube's own width along the edge.
+// Farther crossings would stand for the sound at their own position, not at
+// the edge point, which may differ completely (a shadow boundary of the
+// incoming sound can cross the strip).
+//
+// A grazing tube's footprint is long across the edge: cos is floored where
+// the footprint already spans the strip width, so a crossing never stands
+// for more edge than its own width.
 float edgeSampleLength(
     DiffractionEdge edge,
     vec3 direction,
     float spreading_distance,
-    float ray_solid_angle
+    float ray_solid_angle,
+    float crossing_distance
 ) {
     float cos_crossing = abs(dot(direction, edge.positive_plane_normal));
     if (cos_crossing <= DIRECTION_EPSILON || edge.diffraction_radius <= 0.0) {
         return 0.0;
     }
-    float footprint_cos = min(
-        1.0, spreading_distance * sqrt(ray_solid_angle) / edge.diffraction_radius
-    );
-    cos_crossing = max(cos_crossing, footprint_cos);
-    return spreading_distance * spreading_distance / (cos_crossing * edge.diffraction_radius);
+    float footprint = spreading_distance * sqrt(ray_solid_angle);
+    cos_crossing = max(cos_crossing, min(1.0, footprint / edge.diffraction_radius));
+    float reach = min(edge.diffraction_radius, footprint / cos_crossing);
+    if (crossing_distance >= reach || reach <= 0.0) {
+        return 0.0;
+    }
+    return spreading_distance * spreading_distance / (cos_crossing * reach);
+}
+
+// Lowest band of each bend group: bands 0-3 turn as band 0 does, bands 4-7 as
+// band 4. Within a group every band's share is at most one (edgeBendSettle).
+const uint EDGE_BEND_GROUP_BANDS = 4u;
+
+float bandWavenumber(uint band) {
+    return 2.0 * PI * BAND_CENTER_HZ[band] / pc.speed_of_sound;
+}
+
+// Bands a bent piece of `group` carries: one in its own half, zero elsewhere.
+void edgeBendBands(uint group, out vec4 low, out vec4 high) {
+    low = vec4(group == 0u ? 1.0 : 0.0);
+    high = vec4(group == 0u ? 0.0 : 1.0);
+}
+
+// Angle a piece of wavefront passing the edge at distance `passing` turns by,
+// for the bend group's wavenumber: 1 / (PI k p).
+float edgeBendAngle(uint group, float passing) {
+    return 1.0 / (PI * bandWavenumber(group * EDGE_BEND_GROUP_BANDS) * passing);
+}
+
+// Turns `direction` around the edge axis by `angle`, keeping its angle to the
+// edge (Keller's cone).
+vec3 turnedAroundEdge(vec3 direction, vec3 edge_dir, float angle) {
+    vec3 axial = dot(direction, edge_dir) * edge_dir;
+    vec3 across = direction - axial;
+    return normalize(axial + cos(angle) * across + sin(angle) * cross(edge_dir, across));
+}
+
+// A bent direction leaving the edge point that turned past one of the wedge's
+// faces is reflected off that face back into the air: the part of the bent
+// wave heading into the face comes back from it, so along a face (where sound
+// runs from one edge of a block to the next) the bent wave and its
+// reflection add up. False if it is still inside the wedge after that (it
+// turned past both faces) or runs along the edge.
+bool foldedIntoAir(DiffractionEdge edge, inout vec3 direction) {
+    vec3 axial = dot(direction, edge.edge_dir) * edge.edge_dir;
+    vec3 radial = direction - axial;
+    float radial_length = length(radial);
+    if (radial_length <= DIRECTION_EPSILON) {
+        return false;
+    }
+    vec3 side = cross(edge.edge_dir, edge.bisector_dir);
+    float half_angle = 0.5 * edge.edge_angle_radians;
+    // Angle around the edge as in edgeCoordinates: faces at 0 and edge_angle.
+    float theta = atan(dot(radial, side), dot(radial, edge.bisector_dir)) + half_angle;
+    if (theta < 0.0) {
+        theta = -theta;
+    } else if (theta > edge.edge_angle_radians) {
+        theta = 2.0 * edge.edge_angle_radians - theta;
+    }
+    if (theta < 0.0 || theta > edge.edge_angle_radians) {
+        return false;
+    }
+    float around = theta - half_angle;
+    direction = axial
+        + radial_length * (cos(around) * edge.bisector_dir + sin(around) * side);
+    return true;
+}
+
+// Fixes a bent piece at its first interaction, `beyond` meters (unfolded)
+// past the edge point that is `to_edge` meters from its spreading origin. The
+// piece passed the edge at distance `passing` and turned with wavenumber
+// `wavenumber` (k_g, its group's lowest band).
+//
+// The piece keeps its own sound, only spread differently. Across the edge it
+// spanned dp; turned, it spans l d psi at l = beyond past the edge (along the
+// edge it still widens as from the spreading origin). So its slice of the
+// bent wave is `widening` = (m l / (m + l)) |d psi / dp| times the solid angle
+// it had, with m = to_edge and |d psi / dp| = 1 / (PI k_g p^2) (pieces near the
+// edge spread widely, distant ones barely). From here on it is an ordinary
+// ray standing for that wider (or narrower) slice: arrivals weigh it by its
+// solid angle, so its pressure factor is the slice's pressure times the
+// widening. A band of wavenumber k turns as 1 / (PI k p), not as its group's,
+// so only a share s = k_g / k of the piece turns with it (all of it for the
+// group's lowest band, less above, which bend less); the slice's pressure,
+// by keeping the sound, is sqrt(s / widening), and the factor
+// sqrt(s * widening). Summed over all pieces this is Keller's edge-diffracted
+// wave next to the shadow boundary.
+//
+// Bound: next to the shadow boundary Keller's wave grows without limit while
+// the exact edge field is half the incoming sound, so the slice's pressure is
+// capped at one half: the factor is at most widening / 2, and since arrivals
+// weigh the ray by a solid angle `widening` times larger, no arrival of a bent
+// piece is ever louder than half of what the same arrival of the unbent piece
+// would be.
+void edgeBendSettle(
+    float passing,
+    float wavenumber,
+    float to_edge,
+    float beyond,
+    float solid_angle,
+    out vec4 low,
+    out vec4 high,
+    out float widening
+) {
+    float m = max(to_edge, RAY_EPSILON);
+    float l = max(beyond, RAY_EPSILON);
+    float p = max(passing, RAY_EPSILON);
+    // Half the pieces turn each way, so on its side a piece's slice reaches
+    // halfway to the next piece on the same side: twice what its own dp maps to.
+    widening = 2.0 * m * l / (m + l) / (PI * wavenumber * p * p);
+    // A slice never covers more than every direction.
+    widening = min(widening, 4.0 * PI / max(solid_angle, RAY_EPSILON));
+    for (uint band = 0u; band < 4u; ++band) {
+        float share_low = min(1.0, wavenumber / bandWavenumber(band));
+        float share_high = min(1.0, wavenumber / bandWavenumber(band + 4u));
+        low[band] = min(sqrt(share_low * widening), 0.5 * widening);
+        high[band] = min(sqrt(share_high * widening), 0.5 * widening);
+    }
 }

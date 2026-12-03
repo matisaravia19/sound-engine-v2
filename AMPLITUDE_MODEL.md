@@ -141,27 +141,91 @@ sources:
   weight. The weight has its own sign: the edge fills the shadow, slightly
   reduces the direct sound on the lit side, and makes up exactly for the
   direct sound being cut at the shadow boundary. No phase is needed.
-- How much edge a crossing stands for: (4 PI / N) d^2 / (cos W), with d the
+- How much edge a crossing stands for: a ray stands only for its own tube.
+  It is a source for the edge point beside it only if its tube reaches that
+  point (it crosses the strip within its own footprint of the edge), and then
+  for the edge length its tube covers: (4 PI / N) d^2 / (cos w), with d the
   distance from where the ray's sound last spread out, cos how head-on it
-  crosses the strip and W the strip width.
-- The model is first order: after the connection the ray goes straight on,
-  unchanged. Sound that bends at an edge and then reflects or bends over a
-  second edge is not followed. Crossing a strip changes nothing about the
-  path, so it is free: it does not count toward the bounce limit.
+  crosses the strip and w its footprint's reach across the edge (at most the
+  strip width W). A ray crossing farther out would stand for the sound at its
+  own position, not at the edge point, and the two can differ completely when
+  a shadow boundary of the incoming sound crosses the strip.
+- The edge point must also be reachable by the incoming sound: a visibility
+  ray from the last point the path's sound really passed (listener, surface
+  hit or the edge it last bent at) to the edge point. Without it, sound that
+  passed over one screen would feed the edge of a second screen hidden behind
+  the first.
+- After the connection the ray goes straight on, unchanged, and going
+  straight is free: it does not count toward the bounce limit.
 
-Every factor is bounded by the strip's size, so a ray cannot add many times
-the right amount:
-- Distances from an edge point shorter than the strip width are taken as the
-  strip width (the 1 / (m l) of the edge formula).
-- A crossing never stands for more edge than its footprint covers: cos is
-  floored where the ray's footprint (d times the square root of its solid
-  angle) already spans the strip width.
-- Near a shadow or reflection boundary the directivity's denominator is
-  floored by the strip's angular size seen from the nearer end, so directions
-  closer to the boundary than that are blurred instead of spiking.
+A grazing crossing never stands for more edge than its own footprint width
+(cos is floored where the footprint spans the strip), and distances from an
+edge point shorter than the strip width are taken as the strip width (the
+1 / (m l) of the edge formula).
 
-Consequence: the strip width is part of the model. Wide strips blur the
-shadow boundary (the walk through it is rounder and too quiet inside it).
+## Diffraction: bending (sound that bends and then reflects or bends again)
+
+A ray is a piece of one wavefront and stands only for itself: nothing it
+carries is divided by the chance of what it did. At an edge, the piece of
+wavefront bends like a wave bends around an edge:
+
+- How far a piece turns depends only on how close it passed the edge, p (the
+  distance between the ray's line and the edge line): psi = 1 / (PI k p).
+  Pieces close to the edge turn far, distant pieces barely. The turn keeps the
+  angle to the edge (Keller's cone), and the bent piece leaves from the edge
+  point.
+- With even chance a piece turns toward the edge, into its shadow, and adds
+  sound, or away from it, into the lit side, and takes sound away (the edge
+  field is +1/2 and -1/2 of the incoming sound on each side of the shadow
+  boundary). No reweighting.
+- Why this angle: the pieces crossing between p and p + dp fill the angles
+  between psi and psi + d psi, half on each side. With psi = 1 / (PI k p),
+  their sum spreads the sound like the exact edge-diffracted wave next to the
+  shadow boundary, |D|^2 = 1 / (2 PI k psi^2). The constant is derived, not
+  fitted.
+- One ray goes one way, but low bands bend wider than high ones. A crossing
+  sends two bent pieces: one turned for 62.5 Hz carrying bands 62.5-500 Hz,
+  one turned for 1 kHz carrying 1-8 kHz. Within a group, a band of wavenumber
+  k bends a share k_group / k of the piece (all of it for the group's lowest
+  band, less above, which bends less), so every band's sum is right.
+- Size and loudness: the bent piece keeps its own sound, only spread
+  differently. At its next interaction, l past the edge, its slice of the bent
+  wave is wider than its old tube by
+  widening = 2 (m l / (m + l)) / (PI k_group p^2)
+  (m from the spreading origin to the edge point; the 2 because on its side
+  the next piece is, on average, two crossings away). From there it is an
+  ordinary ray with that wider solid angle. Keeping its sound, the slice's
+  pressure is sqrt(share / widening) of the unbent sound: Keller's
+  edge-diffracted wave. Arrivals weigh a ray by its solid angle, so its
+  factor is sqrt(share * widening).
+- Bound: next to the shadow boundary Keller's wave grows without limit while
+  the exact edge field there is half the incoming sound, so the slice's
+  pressure is capped at one half. No arrival of a bent piece is ever louder
+  than half of the same arrival of the unbent piece, so a chain of bends can
+  never grow louder than the ray it came from, and nothing can blow up at
+  corners or grazing crossings. A slice never covers more than every
+  direction.
+- A piece that just bent stands for the bent wave on its own side of the
+  edge's shadow boundary. At the next strip it is a source only for an edge
+  point on that same side.
+- A bend counts as an interaction toward the bounce limit; going straight
+  does not.
+
+Approximations: the bent sound has no extra phase (Keller's -45 degrees far
+from the boundary); diffraction near a face's reflection boundary is left to
+the mirror's window; after its first interaction a bent piece spreads as if
+from its spreading origin. Strips cut off pieces that pass farther than the
+strip width, so turns smaller than 1 / (PI k_group W) are missing: with
+W = 1.25 m, below about 13 degrees for 62.5-500 Hz and 0.8 degrees for
+1-8 kHz; with W = 0.2 m, below 80 degrees for the low group, which then
+barely bends at all. On a single wedge the bent pieces never reach the source
+again (they leave the edge into open air), so the single-wedge result is the
+first-order edge sound.
+
+Consequence: the strip width is part of the model. It must be wide enough
+for the low bands to bend (about a meter); wide strips cost nothing in
+accuracy for the first-order edge sound, since only crossings within their
+own footprint of the edge count.
 
 ## What phase means in this model
 
