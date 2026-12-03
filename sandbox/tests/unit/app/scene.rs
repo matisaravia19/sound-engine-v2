@@ -55,13 +55,13 @@ fn selection_keeps_pairs_with_their_geometry_and_restores_editable_presets() {
 fn rejected_room_edits_preserve_display_geometry_and_settings() {
     let mut state = new_state(None);
     let original_blocks = state.room().geometry.blocks.len();
-    let original_vertices = state.description().meshes[0].vertices.len();
+    let original_vertices = state.description().meshes[1].vertices.len();
     let mut config = state.room().config;
     config.door_open = false;
     let error = state
         .update_room(config, |candidate| {
             assert!(candidate.diffraction_edges.is_empty());
-            assert!(candidate.meshes[0].vertices.len() > original_vertices);
+            assert!(candidate.meshes[1].vertices.len() > original_vertices);
             reject_audio(candidate)
         })
         .unwrap_err();
@@ -70,7 +70,7 @@ fn rejected_room_edits_preserve_display_geometry_and_settings() {
     assert_eq!(state.room().geometry.blocks.len(), original_blocks);
     assert!(!state.room().geometry.diffraction_edges.is_empty());
     assert_eq!(
-        state.description().meshes[0].vertices.len(),
+        state.description().meshes[1].vertices.len(),
         original_vertices
     );
 

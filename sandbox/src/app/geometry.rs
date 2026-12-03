@@ -1,7 +1,9 @@
 //! Editable room geometry and coordinate conversion.
 use glam::{Mat4, Vec3, vec3};
 use raylib::prelude::{Color, Vector3};
-use sound_engine::scene::{DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject};
+use sound_engine::scene::{
+    BAND_CENTERS_HZ, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject,
+};
 
 /// Half-width shared by room construction and floor rendering, in meters.
 pub(super) const ROOM_HALF_X: f32 = 8.0;
@@ -11,11 +13,21 @@ const WALL_HEIGHT: f32 = 3.0;
 const WALL_THICKNESS: f32 = 0.25;
 const DOOR_HALF_WIDTH: f32 = 1.0;
 const ROOF_THICKNESS: f32 = 0.2;
+/// Surface density of the divider wall, in kg/m^2: a single light partition
+/// sheet, so the wall leaks bass but blocks treble.
+const PARTITION_SURFACE_DENSITY: f32 = 10.0;
+/// Absorption shared by all room surfaces, including the divider.
+const WALL_ABSORPTION: f32 = 0.18;
+/// Characteristic impedance of air, in kg/(m^2 s).
+const AIR_IMPEDANCE: f32 = 413.0;
 
 /// Display geometry and acoustic edge definitions for the editable room.
 pub(super) struct PlaygroundScene {
-    /// Owned triangle data submitted to acoustic scene construction.
+    /// Opaque room triangles submitted to acoustic scene construction.
     pub(super) acoustic_mesh: AcousticMesh,
+    /// Divider wall triangles, a separate transmissive object made of closed
+    /// outward-wound boxes as transmission requires.
+    pub(super) partition_mesh: AcousticMesh,
     /// Visible walls and roof, also used to construct acoustic triangles.
     pub(super) blocks: Vec<Block>,
     /// Authored doorway edges in world coordinates.
@@ -38,6 +50,8 @@ pub(super) struct Block {
     pub(super) size: Vector3,
     /// Base display color before directional lighting.
     pub(super) color: Color,
+    /// Belongs to the transmissive divider wall rather than the opaque room.
+    pub(super) partition: bool,
 }
 
 /// Editable room geometry settings.
@@ -64,21 +78,25 @@ pub(super) fn build_scene(config: SceneConfig) -> PlaygroundScene {
                 center: Vector3::new(0.0, WALL_HEIGHT * 0.5, -ROOM_HALF_Z),
                 size: Vector3::new(ROOM_HALF_X * 2.0, WALL_HEIGHT, WALL_THICKNESS),
                 color: wall_color,
+                partition: false,
             },
             Block {
                 center: Vector3::new(0.0, WALL_HEIGHT * 0.5, ROOM_HALF_Z),
                 size: Vector3::new(ROOM_HALF_X * 2.0, WALL_HEIGHT, WALL_THICKNESS),
                 color: wall_color,
+                partition: false,
             },
             Block {
                 center: Vector3::new(-ROOM_HALF_X, WALL_HEIGHT * 0.5, 0.0),
                 size: Vector3::new(WALL_THICKNESS, WALL_HEIGHT, ROOM_HALF_Z * 2.0),
                 color: wall_color,
+                partition: false,
             },
             Block {
                 center: Vector3::new(ROOM_HALF_X, WALL_HEIGHT * 0.5, 0.0),
                 size: Vector3::new(WALL_THICKNESS, WALL_HEIGHT, ROOM_HALF_Z * 2.0),
                 color: wall_color,
+                partition: false,
             },
         ]);
     }
@@ -92,6 +110,7 @@ pub(super) fn build_scene(config: SceneConfig) -> PlaygroundScene {
             ),
             size: Vector3::new(WALL_THICKNESS, WALL_HEIGHT, ROOM_HALF_Z - DOOR_HALF_WIDTH),
             color: Color::new(125, 132, 138, 255),
+            partition: true,
         },
         Block {
             center: Vector3::new(
@@ -101,6 +120,7 @@ pub(super) fn build_scene(config: SceneConfig) -> PlaygroundScene {
             ),
             size: Vector3::new(WALL_THICKNESS, WALL_HEIGHT, ROOM_HALF_Z - DOOR_HALF_WIDTH),
             color: Color::new(125, 132, 138, 255),
+            partition: true,
         },
     ]);
 
@@ -109,6 +129,7 @@ pub(super) fn build_scene(config: SceneConfig) -> PlaygroundScene {
             center: Vector3::new(0.0, WALL_HEIGHT * 0.5, 0.0),
             size: Vector3::new(WALL_THICKNESS, WALL_HEIGHT, DOOR_HALF_WIDTH * 2.0),
             color: Color::new(116, 124, 130, 255),
+            partition: true,
         });
     }
 
@@ -117,17 +138,25 @@ pub(super) fn build_scene(config: SceneConfig) -> PlaygroundScene {
             center: Vector3::new(0.0, WALL_HEIGHT + ROOF_THICKNESS * 0.5, 0.0),
             size: Vector3::new(ROOM_HALF_X * 2.0, ROOF_THICKNESS, ROOM_HALF_Z * 2.0),
             color: Color::new(92, 99, 106, 255),
+            partition: false,
         });
     }
 
     let mut acoustic_mesh = AcousticMesh::new();
+    let mut partition_mesh = AcousticMesh::new();
     acoustic_mesh.add_floor(ROOM_HALF_X * 2.0, ROOM_HALF_Z * 2.0);
     for block in &blocks {
-        acoustic_mesh.add_box(block.center, block.size);
+        let mesh = if block.partition {
+            &mut partition_mesh
+        } else {
+            &mut acoustic_mesh
+        };
+        mesh.add_box(block.center, block.size);
     }
 
     PlaygroundScene {
         acoustic_mesh,
+        partition_mesh,
         blocks,
         diffraction_edges: if config.door_open {
             doorway_diffraction_edges(config.diffraction_radius)
@@ -176,44 +205,74 @@ fn doorway_diffraction_edges(radius: f32) -> Vec<DiffractionEdge> {
     ]
 }
 
-/// Copies the displayed room into an owned acoustic scene.
+/// Copies the displayed room into an owned acoustic scene: the opaque room
+/// and the transmissive divider as two objects with their own materials.
 pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
-    let indices = scene
-        .acoustic_mesh
-        .triangles
-        .iter()
-        .flat_map(|triangle| triangle.iter().copied())
-        .collect::<Vec<_>>();
-
     SceneDescription {
-        meshes: vec![MeshAsset {
-            id: 1,
-            vertices: scene
-                .acoustic_mesh
-                .vertices
-                .iter()
-                .copied()
-                .map(to_glam)
-                .collect(),
-            indices,
-        }],
-        materials: vec![Material {
-            id: 1,
-            absorption: [0.18; 8],
-            scattering: [0.12; 8],
-            transmission: [0.0; 8],
-            transmission_phase: [0.0; 8],
-            reflection_phase: [0.0; 8],
-            roughness: 0.15,
-        }],
-        objects: vec![SceneObject {
-            id: 1,
-            mesh_id: 1,
-            material_id: 1,
-            transform: Mat4::IDENTITY,
-            active: true,
-        }],
+        meshes: vec![
+            scene.acoustic_mesh.asset(1),
+            scene.partition_mesh.asset(2),
+        ],
+        materials: vec![
+            Material {
+                id: 1,
+                absorption: [WALL_ABSORPTION; 8],
+                scattering: [0.12; 8],
+                transmission: [0.0; 8],
+                transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
+                roughness: 0.15,
+            },
+            partition_material(2),
+        ],
+        objects: vec![
+            SceneObject {
+                id: 1,
+                mesh_id: 1,
+                material_id: 1,
+                transform: Mat4::IDENTITY,
+                active: true,
+            },
+            SceneObject {
+                id: 2,
+                mesh_id: 2,
+                material_id: 2,
+                transform: Mat4::IDENTITY,
+                active: true,
+            },
+        ],
         diffraction_edges: scene.diffraction_edges.clone(),
+    }
+}
+
+/// Divider wall as a limp panel of [`PARTITION_SURFACE_DENSITY`].
+///
+/// The transmitted energy follows the field-incidence mass law,
+/// `TL = 20 log10(m f) - 47` dB, which loses 6 dB per octave: about 9 dB at
+/// 62.5 Hz and 51 dB at 8 kHz, an audible low pass. The coincidence dip of a
+/// stiff sheet is left out so the filter stays monotonic. The phase is that
+/// of a limp panel, `-atan(omega m / 2 rho c)`: the mass lags the incident
+/// pressure, by nearly a quarter period above the lowest bands.
+fn partition_material(id: u32) -> Material {
+    let mass = PARTITION_SURFACE_DENSITY;
+    let transmission = BAND_CENTERS_HZ.map(|frequency| {
+        let loss_db = 20.0 * (mass * frequency).log10() - 47.0;
+        10f32.powf(-loss_db / 10.0)
+    });
+    let transmission_phase = BAND_CENTERS_HZ.map(|frequency| {
+        let omega = std::f32::consts::TAU * frequency;
+        -(omega * mass / (2.0 * AIR_IMPEDANCE)).atan()
+    });
+    Material {
+        id,
+        // Transmission is part of absorption; the mass law stays far below
+        // the shared wall absorption in every band.
+        absorption: transmission.map(|value| value.max(WALL_ABSORPTION)),
+        scattering: [0.12; 8],
+        transmission,
+        transmission_phase,
+        reflection_phase: [0.0; 8],
+        roughness: 0.15,
     }
 }
 
@@ -232,6 +291,19 @@ impl AcousticMesh {
         Self {
             vertices: Vec::new(),
             triangles: Vec::new(),
+        }
+    }
+
+    /// Copies the triangles into an engine mesh asset with the given id.
+    fn asset(&self, id: u32) -> MeshAsset {
+        MeshAsset {
+            id,
+            vertices: self.vertices.iter().copied().map(to_glam).collect(),
+            indices: self
+                .triangles
+                .iter()
+                .flat_map(|triangle| triangle.iter().copied())
+                .collect(),
         }
     }
 
