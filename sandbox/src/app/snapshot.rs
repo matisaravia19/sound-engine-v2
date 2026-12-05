@@ -30,7 +30,7 @@ pub(super) struct SnapshotSettings {
     pub diffraction_radius: f32,
     /// The engine reuses a cached IR for a listener within this distance of
     /// the pose it was built for, so the IR a snapshot saves may belong to a
-    /// nearby pose (snapshot_replay --scan searches for it).
+    /// nearby pose.
     pub cache_reuse_meters: f32,
     /// Smallest dot product between orientation axes for that reuse.
     pub cache_orientation_dot: f32,
