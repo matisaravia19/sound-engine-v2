@@ -5,6 +5,7 @@
 //! known exactly. Every case holds its own tolerances: they state how close
 //! the engine must be at the default settings.
 
+mod arrivals;
 mod convolution;
 mod diffraction;
 mod direct;
@@ -21,6 +22,7 @@ use std::cell::OnceCell;
 pub fn all() -> Vec<Case> {
     let mut cases = Vec::new();
     cases.extend(direct::cases());
+    cases.extend(arrivals::cases());
     cases.extend(reflection::cases());
     cases.extend(diffraction::cases());
     cases.extend(double_diffraction::cases());

@@ -446,3 +446,25 @@ fn overflowing_edge_directions_cannot_enter_or_replace_scene_state() {
         assert_eq!(store.diffraction_edges[&1].end, edge(1).end);
     }
 }
+
+#[test]
+fn load_rejects_transmission_above_absorption() {
+    // Transmitted energy is part of what a surface does not reflect.
+    let error = SceneStore::new()
+        .load(SceneDescription {
+            meshes: vec![mesh(1)],
+            materials: vec![Material {
+                id: 1,
+                absorption: [0.3; 8],
+                scattering: [0.0; 8],
+                transmission: [0.5; 8],
+                transmission_phase: [0.0; 8],
+                reflection_phase: [0.0; 8],
+                roughness: 0.0,
+            }],
+            objects: vec![object(10, 1)],
+            diffraction_edges: Vec::new(),
+        })
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::InvalidArgument);
+}

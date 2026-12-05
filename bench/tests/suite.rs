@@ -35,6 +35,12 @@ fn direct() {
 
 #[test]
 #[ignore = "requires a ray-tracing GPU"]
+fn arrivals() {
+    check("arrivals");
+}
+
+#[test]
+#[ignore = "requires a ray-tracing GPU"]
 fn reflection() {
     check("reflection");
 }

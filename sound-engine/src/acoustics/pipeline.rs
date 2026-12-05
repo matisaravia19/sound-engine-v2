@@ -1,6 +1,4 @@
-#[cfg(test)]
-use super::bands::BandHistogram;
-use super::bands::{BandRows, TracedBands};
+use super::bands::{BandResponse, BandRows, TracedBands};
 use super::spatial::ValidatedAcousticQuery;
 use super::synthesis::GpuSynthesis;
 use crate::acoustics::{AcousticPipelineConfig, AcousticQuery, GpuIrSnapshot, IrSnapshot};
@@ -230,22 +228,26 @@ impl AcousticPipeline {
         )
     }
 
-    /// Traces a validated query and downloads its band table, for tests.
-    #[cfg(test)]
-    pub(super) fn trace_band_amplitude(
+    /// Traces one query and returns its band amplitudes instead of an IR.
+    ///
+    /// A diagnostic: it shows what each arrival carried in each band before
+    /// synthesis blends the bands, so the tracer can be checked against
+    /// exact solutions arrival by arrival.
+    pub fn trace_bands(
         &self,
         gpu: &VkBackend,
         scene: &mut SceneManager,
-        validated_query: &ValidatedAcousticQuery,
-    ) -> SoundResult<BandHistogram> {
+        query: AcousticQuery,
+    ) -> SoundResult<BandResponse> {
+        let query = query.canonicalized()?;
         self.validate_backend(gpu)?;
         let synthesis = self.lock_synthesis()?;
         let rows = synthesis.rows();
-        self.trace_into(gpu, scene, validated_query, synthesis.band_table(), rows)?;
+        self.trace_into(gpu, scene, &query, synthesis.band_table(), rows)?;
         let mut values = vec![0.0_f32; rows.value_count()];
         gpu.memory()
             .download_typed(synthesis.band_table(), &mut values)?;
-        Ok(BandHistogram::from_values(rows, values))
+        Ok(BandResponse::from_values(rows, values))
     }
 
     fn lock_synthesis(&self) -> SoundResult<std::sync::MutexGuard<'_, GpuSynthesis>> {

@@ -1,7 +1,7 @@
 //! What a benchmark case is and what it can ask of the engine.
 
 use glam::Vec3;
-use sound_engine::acoustics::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
+use sound_engine::acoustics::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery, BandResponse};
 use sound_engine::core::config::{AcousticsConfig, AirConditions, OutputChannels, SoundConfig};
 use sound_engine::core::error::{SoundError, SoundResult};
 use sound_engine::gpu::backend::VkBackend;
@@ -182,6 +182,37 @@ impl<'a> Context<'a> {
 
     /// Mono impulse responses of several source/listener pairs in one scene.
     pub fn trace_all(&self, trace: &Trace, poses: &[(Vec3, Vec3)]) -> SoundResult<Vec<Vec<f32>>> {
+        self.with_pipeline(trace, |pipeline, scene| {
+            poses
+                .iter()
+                .enumerate()
+                .map(|(index, &(source, listener))| {
+                    let started = Instant::now();
+                    let ir = pipeline.build_ir(self.gpu, scene, query(index, source, listener))?;
+                    let (total, count) = self.traced.get();
+                    self.traced.set((total + started.elapsed(), count + 1));
+                    let samples: Vec<f32> = ir.samples.iter().map(|sample| sample.left).collect();
+                    if samples.iter().any(|v| !v.is_finite()) {
+                        return Err(SoundError::invalid_state("the traced IR is not finite"));
+                    }
+                    Ok(samples)
+                })
+                .collect()
+        })
+    }
+
+    /// Band amplitudes of one trace before synthesis, arrival by arrival.
+    pub fn trace_bands(&self, trace: &Trace, source: Vec3, listener: Vec3) -> SoundResult<BandResponse> {
+        self.with_pipeline(trace, |pipeline, scene| pipeline.trace_bands(self.gpu, scene, query(0, source, listener)))
+    }
+
+    /// Loads the scene with the settings applied and runs `body` with the
+    /// pipeline for this trace, built on first use.
+    fn with_pipeline<T>(
+        &self,
+        trace: &Trace,
+        body: impl FnOnce(&AcousticPipeline, &mut SceneManager) -> SoundResult<T>,
+    ) -> SoundResult<T> {
         let settings = self.settings;
         let mut scene_description = trace.scene.clone();
         if let Some(radius) = settings.radius {
@@ -214,32 +245,21 @@ impl<'a> Context<'a> {
             };
             pipelines.insert(key, AcousticPipeline::new(self.gpu, config)?);
         }
-        let pipeline = &pipelines[&key];
-        poses
-            .iter()
-            .enumerate()
-            .map(|(index, &(source, listener))| {
-                let query = AcousticQuery {
-                    query_id: index as u32,
-                    source: PointSource::new(source),
-                    listener: ListenerPose::new(listener, -Vec3::Z, Vec3::Y),
-                };
-                let started = Instant::now();
-                let ir = pipeline.build_ir(self.gpu, &mut scene, query)?;
-                let (total, count) = self.traced.get();
-                self.traced.set((total + started.elapsed(), count + 1));
-                let samples: Vec<f32> = ir.samples.iter().map(|sample| sample.left).collect();
-                if samples.iter().any(|v| !v.is_finite()) {
-                    return Err(SoundError::invalid_state("the traced IR is not finite"));
-                }
-                Ok(samples)
-            })
-            .collect()
+        body(&pipelines[&key], &mut scene)
     }
 
     /// Mean wall time per trace so far, and the number of traces.
     pub fn trace_time(&self) -> (Duration, u32) {
         let (total, count) = self.traced.get();
         (total / count.max(1), count)
+    }
+}
+
+/// A query from `source` to a mono listener at `listener`.
+fn query(index: usize, source: Vec3, listener: Vec3) -> AcousticQuery {
+    AcousticQuery {
+        query_id: index as u32,
+        source: PointSource::new(source),
+        listener: ListenerPose::new(listener, -Vec3::Z, Vec3::Y),
     }
 }

@@ -5,11 +5,12 @@
 //! at the tracer, not at shared code.
 
 pub mod btm;
+pub mod geometric;
 pub mod images;
 pub mod wedge;
 
 use sound_engine::scene::BAND_COUNT;
-use std::ops::{Add, AddAssign, Mul};
+use std::ops::{Add, AddAssign, Mul, Sub};
 
 /// Speed of sound in m/s that every reference assumes, the engine's value.
 pub const SPEED_OF_SOUND: f64 = 343.0;
@@ -48,6 +49,16 @@ impl Complex {
     pub fn power(self) -> f64 {
         self.re * self.re + self.im * self.im
     }
+
+    /// Magnitude.
+    pub fn abs(self) -> f64 {
+        self.re.hypot(self.im)
+    }
+
+    /// Phase in radians, in `[-pi, pi]`.
+    pub fn arg(self) -> f64 {
+        self.im.atan2(self.re)
+    }
 }
 
 impl Add for Complex {
@@ -63,6 +74,16 @@ impl Add for Complex {
 impl AddAssign for Complex {
     fn add_assign(&mut self, rhs: Self) {
         *self = *self + rhs;
+    }
+}
+
+impl Sub for Complex {
+    type Output = Self;
+    fn sub(self, rhs: Self) -> Self {
+        Self {
+            re: self.re - rhs.re,
+            im: self.im - rhs.im,
+        }
     }
 }
 

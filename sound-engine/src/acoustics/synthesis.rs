@@ -240,7 +240,7 @@ impl GpuSynthesis {
     pub(crate) fn synthesize_histogram(
         &mut self,
         gpu: &VkBackend,
-        histogram: &super::bands::BandHistogram,
+        histogram: &super::bands::BandResponse,
     ) -> SoundResult<Vec<IrSample>> {
         assert_eq!(histogram.rows(), self.rows);
         gpu.memory()

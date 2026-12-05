@@ -131,30 +131,24 @@ impl BandRows {
     }
 
     /// Index of one float, matching `amplitudeIndex` in the shaders.
-    #[cfg(test)]
     pub(crate) fn index(self, sample: usize, channel: usize, part: usize, band: usize) -> usize {
         ((channel * self.bands.count + band) * self.row_length + sample) * 2 + part
     }
 }
 
-/// Host copy of a band table, for tests.
-#[cfg(test)]
+/// Band amplitudes of one trace, before synthesis turns them into an IR.
+///
+/// For every IR sample, output channel and traced band it holds the complex
+/// pressure that arrived in that sample, so single arrivals can be compared
+/// with exact solutions band by band. It is a host copy, independent of the
+/// pipeline that traced it.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct BandHistogram {
+pub struct BandResponse {
     rows: BandRows,
     values: Vec<f32>,
 }
 
-#[cfg(test)]
-impl BandHistogram {
-    /// An empty table.
-    pub(crate) fn zeroed(rows: BandRows) -> Self {
-        Self {
-            rows,
-            values: vec![0.0; rows.value_count()],
-        }
-    }
-
+impl BandResponse {
     /// Wraps values downloaded from a table laid out as `rows`.
     pub(crate) fn from_values(rows: BandRows, values: Vec<f32>) -> Self {
         assert_eq!(values.len(), rows.value_count());
@@ -162,6 +156,33 @@ impl BandHistogram {
             rows,
             values,
         }
+    }
+
+    /// Bands the trace carried; band `b` of `n` covers octaves `8b / n` up
+    /// to `8(b + 1) / n` of [`crate::scene::BAND_CENTERS_HZ`].
+    pub fn band_count(&self) -> usize {
+        self.rows.bands().count()
+    }
+
+    /// Samples of the response.
+    pub fn sample_count(&self) -> usize {
+        self.rows.sample_count()
+    }
+
+    /// Real and imaginary pressure that arrived in `sample` on `channel`
+    /// (0 is left or mono, 1 right) in `band`.
+    pub fn amplitude(&self, sample: usize, channel: usize, band: usize) -> (f32, f32) {
+        assert!(sample < self.sample_count() && channel < AMPLITUDE_CHANNELS && band < self.band_count());
+        let index = self.rows.index(sample, channel, 0, band);
+        (self.values[index], self.values[index + 1])
+    }
+}
+
+#[cfg(test)]
+impl BandResponse {
+    /// An empty table.
+    pub(crate) fn zeroed(rows: BandRows) -> Self {
+        Self::from_values(rows, vec![0.0; rows.value_count()])
     }
 
     /// Layout of the table.
@@ -172,11 +193,6 @@ impl BandHistogram {
     /// All floats, laid out as [`BandRows::index`] describes.
     pub(crate) fn values(&self) -> &[f32] {
         &self.values
-    }
-
-    /// One part of one band value.
-    pub(crate) fn value(&self, sample: usize, channel: usize, part: usize, band: usize) -> f32 {
-        self.values[self.rows.index(sample, channel, part, band)]
     }
 
     /// Adds `value` to one part of one band value.

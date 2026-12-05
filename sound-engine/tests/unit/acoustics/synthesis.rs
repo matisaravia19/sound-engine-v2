@@ -1,4 +1,4 @@
-use super::super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, BandHistogram, TracedBands};
+use super::super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, BandResponse, TracedBands};
 use super::*;
 
 const RATE: u32 = 48_000;
@@ -11,7 +11,7 @@ fn synthesis(gpu: &VkBackend, band_count: u32, samples: usize) -> GpuSynthesis {
 /// Adds a complex amplitude of the given magnitude and phase to `bands` of
 /// one ear.
 fn deposit(
-    histogram: &mut BandHistogram,
+    histogram: &mut BandResponse,
     sample: usize,
     channel: usize,
     bands: &[usize],
@@ -40,7 +40,7 @@ fn all_bands(synthesis: &GpuSynthesis) -> Vec<usize> {
     (0..synthesis.rows().bands().count()).collect()
 }
 
-fn left(gpu: &VkBackend, synthesis: &mut GpuSynthesis, histogram: &BandHistogram) -> Vec<f32> {
+fn left(gpu: &VkBackend, synthesis: &mut GpuSynthesis, histogram: &BandResponse) -> Vec<f32> {
     synthesis
         .synthesize_histogram(gpu, histogram)
         .unwrap()
@@ -76,7 +76,7 @@ fn equal_band_amplitudes_become_a_single_impulse() {
     let gpu = VkBackend::new().unwrap();
     for count in [8, 5, 3, 1] {
         let mut synthesis = synthesis(&gpu, count, 256);
-        let mut histogram = BandHistogram::zeroed(synthesis.rows());
+        let mut histogram = BandResponse::zeroed(synthesis.rows());
         deposit(&mut histogram, 100, 0, &all_bands(&synthesis), 0.5, 0.0);
         let ir = synthesis.synthesize_histogram(&gpu, &histogram).unwrap();
         for (index, sample) in ir.iter().enumerate() {
@@ -102,7 +102,7 @@ fn arrivals_add_up_linearly() {
     let gpu = VkBackend::new().unwrap();
     let mut synthesis = synthesis(&gpu, 8, 4_096);
     let bands = all_bands(&synthesis);
-    let mut histogram = BandHistogram::zeroed(synthesis.rows());
+    let mut histogram = BandResponse::zeroed(synthesis.rows());
     deposit(&mut histogram, 100, 0, &bands, 0.3, 0.0);
     deposit(&mut histogram, 100, 0, &bands, 0.2, 0.0);
     deposit(&mut histogram, 3_000, 0, &bands, 0.25, std::f32::consts::PI);
@@ -116,7 +116,7 @@ fn arrivals_add_up_linearly() {
 fn single_band_amplitude_stays_in_its_band() {
     let gpu = VkBackend::new().unwrap();
     let mut synthesis = synthesis(&gpu, 8, 8_192);
-    let mut histogram = BandHistogram::zeroed(synthesis.rows());
+    let mut histogram = BandResponse::zeroed(synthesis.rows());
     deposit(&mut histogram, 4_000, 0, &[4], 1.0, 0.0);
     let ir = left(&gpu, &mut synthesis, &histogram);
     // The band filters sum to one but overlap, so they interpolate amplitude
@@ -138,7 +138,7 @@ fn a_quarter_cycle_phase_keeps_band_magnitude_in_quadrature() {
     let gpu = VkBackend::new().unwrap();
     let mut synthesis = synthesis(&gpu, 8, 8_192);
     let mut run = |phase: f32| {
-        let mut histogram = BandHistogram::zeroed(synthesis.rows());
+        let mut histogram = BandResponse::zeroed(synthesis.rows());
         deposit(&mut histogram, 4_000, 0, &[4], 1.0, phase);
         left(&gpu, &mut synthesis, &histogram)
     };
@@ -161,7 +161,7 @@ fn a_quarter_cycle_phase_keeps_band_magnitude_in_quadrature() {
 fn empty_table_is_silent() {
     let gpu = VkBackend::new().unwrap();
     let mut synthesis = synthesis(&gpu, 8, 64);
-    let histogram = BandHistogram::zeroed(synthesis.rows());
+    let histogram = BandResponse::zeroed(synthesis.rows());
     let ir = synthesis.synthesize_histogram(&gpu, &histogram).unwrap();
     assert!(
         ir.iter()
@@ -177,7 +177,7 @@ fn ears_are_synthesized_independently() {
     let gpu = VkBackend::new().unwrap();
     let mut synthesis = synthesis(&gpu, 4, 2_048);
     let mut one_ear = |channel: usize| {
-        let mut histogram = BandHistogram::zeroed(synthesis.rows());
+        let mut histogram = BandResponse::zeroed(synthesis.rows());
         deposit(&mut histogram, 500, channel, &[0, 2], 0.7, 1.0);
         deposit(&mut histogram, 900, channel, &[1, 3], 0.4, -2.0);
         synthesis.synthesize_histogram(&gpu, &histogram).unwrap()
@@ -212,7 +212,7 @@ fn arrivals_at_the_end_do_not_wrap_to_the_start() {
     let samples = 4_096;
     let head = |row_samples: usize| {
         let mut synthesis = synthesis(&gpu, 8, row_samples);
-        let mut histogram = BandHistogram::zeroed(synthesis.rows());
+        let mut histogram = BandResponse::zeroed(synthesis.rows());
         deposit(
             &mut histogram,
             samples - 1,
@@ -239,7 +239,7 @@ fn ir_lengths_that_are_not_powers_of_two_keep_late_arrivals() {
     let gpu = VkBackend::new().unwrap();
     let samples = 3_001;
     let mut synthesis = synthesis(&gpu, 8, samples);
-    let mut histogram = BandHistogram::zeroed(synthesis.rows());
+    let mut histogram = BandResponse::zeroed(synthesis.rows());
     deposit(
         &mut histogram,
         samples - 1,
