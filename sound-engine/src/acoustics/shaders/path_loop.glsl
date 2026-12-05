@@ -43,6 +43,11 @@ struct ListenerPath {
     // pointing to the side the path turned to.
     vec3 bend_point;
     vec3 bend_side;
+    // Whether a diffuse reflection gave the path a random sign. Pieces with
+    // random signs cancel each other's cross terms, so they add in energy:
+    // each must carry its share of the listener's directions in energy, the
+    // square root of 4*PI/N on pressure (depositWeight).
+    bool incoherent;
 };
 
 // Capacity of the list of branches waiting to be traced, set by the host to
@@ -81,6 +86,13 @@ bool takeWaiting(out ListenerPath branch) {
     --waiting_count;
     branch = waiting_branches[waiting_count];
     return true;
+}
+
+// Weight on pressure of a deposit for the listener directions the path
+// stands for: their measure, 4*PI/N, while its pressure adds coherently, and
+// the square root of it once it carries a random sign (see `incoherent`).
+float depositWeight(ListenerPath path, float normalization) {
+    return path.incoherent ? sqrt(normalization) : normalization;
 }
 
 bool canTracePath(ListenerPath path) {
@@ -137,7 +149,8 @@ void settleBend(inout ListenerPath path) {
 // Connects a surface hit to the source through both parts of its response:
 // the specular Fresnel window, at the mirror path's length and phase, and the
 // Lambert lobe, sqrt(R s cos / PI) / d, at its own route's length with a
-// random sign.
+// random sign. The lobe is an energy law, so the measure it takes is the
+// square root of the listener's 4*PI/N, whatever the path was before.
 void connectSurfaceToSource(
     inout ListenerPath path,
     SceneMaterial material,
@@ -167,7 +180,10 @@ void connectSurfaceToSource(
             path,
             origin,
             path.spreading_start + mirror_length,
-            scaled(scaled(multiplied(path.amplitude, specularAmplitude(material)), weights), normalization)
+            scaled(
+                scaled(multiplied(path.amplitude, specularAmplitude(material)), weights),
+                depositWeight(path, normalization)
+            )
         );
     }
 
@@ -176,7 +192,7 @@ void connectSurfaceToSource(
     if (anyPositive(diffuse)) {
         float cos_out = dot(to_source, normal) / source_distance;
         float lambert = sqrt(cos_out / PI) / source_distance;
-        float weight = randomSign(path.random_state) * lambert * normalization;
+        float weight = randomSign(path.random_state) * lambert * sqrt(normalization);
         connectToSource(
             path,
             origin,
@@ -222,7 +238,7 @@ void connectEdgeToSource(
         path,
         edge_point + edge.bisector_dir * RAY_EPSILON,
         path.spreading_start + to_origin + to_source,
-        scaled(path.amplitude, weight * sample_length * normalization)
+        scaled(path.amplitude, weight * sample_length * depositWeight(path, normalization))
     );
 }
 
@@ -318,7 +334,8 @@ bool crossStrip(
 // splitting it: the part passing through (on a transmissive object) and the
 // mirror part always go on, each with exactly its own factor; the diffuse
 // part is set aside with a chance equal to its share (diffuseShare), its
-// factor over that chance and a random sign. The path itself goes on as the
+// factor over the square root of that chance and a random sign: it adds in
+// energy, which one pick at chance p must carry 1 / p of. The path itself goes on as the
 // mirror part, and stops if the surface has none.
 bool continueFromSurface(
     inout ListenerPath path,
@@ -347,8 +364,9 @@ bool continueFromSurface(
             diffuseAmplitude(material, factors);
             diffuse.amplitude = scaled(
                 scaled(diffuse.amplitude, factors),
-                randomSign(diffuse.random_state) / diffuse_share
+                randomSign(diffuse.random_state) / sqrt(diffuse_share)
             );
+            diffuse.incoherent = true;
             diffuse.direction = direction;
             diffuse.origin = position + normal * RAY_EPSILON;
             // The sound spreads anew from here, and this one branch stands

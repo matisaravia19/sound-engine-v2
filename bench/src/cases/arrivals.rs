@@ -31,6 +31,12 @@ const FRESNEL_MARGIN: f64 = 2.0;
 /// relative to all exact arrivals, for a typical case.
 const TOLERANCE: f64 = 0.03;
 const STRAY: f64 = 0.02;
+/// Where diffuse sound arrives too, samples on each side of an arrival's
+/// window whose energy measures the diffuse sound around it, and how many
+/// times its typical pressure over the window an arrival may be off by
+/// before its own error counts.
+const NOISE_RING: usize = 8;
+const NOISE_SPREAD: f64 = 3.0;
 /// The same for paths that cross no surface: only rounding remains.
 const EXACT_TOLERANCE: f64 = 1.0e-4;
 const EXACT_STRAY: f64 = 1.0e-6;
@@ -65,7 +71,8 @@ struct ArrivalCase {
     tolerance: f64,
     /// Largest pressure, relative to all exact arrivals, outside every
     /// arrival's window in a checked band; `None` skips the check (diffuse
-    /// sound arrives everywhere).
+    /// sound arrives everywhere) and lets each arrival be off by the
+    /// diffuse sound expected in its window.
     stray: Option<f64>,
     air: Option<AirConditions>,
 }
@@ -210,7 +217,9 @@ pub(super) fn in_arrival_windows(images: &Images, sample_rate: u32, samples: usi
 }
 
 /// Worst arrival error and stray pressure per band, checked where the
-/// Fresnel margin allows and reported elsewhere.
+/// Fresnel margin allows and reported elsewhere. Without a stray limit the
+/// scene scatters, and an arrival's error counts only beyond
+/// `NOISE_SPREAD` times the diffuse pressure expected in its window.
 pub(super) fn compare(
     traced: &BandResponse,
     images: &Images,
@@ -241,7 +250,25 @@ pub(super) fn compare(
                     .clone()
                     .fold(Complex::ZERO, |sum, sample| sum + at(sample, band));
                 let expected = cluster.expected[band];
-                (sum - expected).abs() / expected.abs().max(1.0e-12)
+                // Diffuse sound, with its random signs, adds its own pressure
+                // to the window. Its typical size follows from the energy per
+                // sample beside the window (the larger side, since a surface
+                // scatters only from its mirror path's length on).
+                let noise = if stray_limit.is_none() {
+                    let density = |range: std::ops::Range<usize>| {
+                        let outside: Vec<usize> =
+                            range.filter(|&s| s < samples && !in_window[s]).collect();
+                        let energy: f64 = outside.iter().map(|&s| at(s, band).abs().powi(2)).sum();
+                        energy / outside.len().max(1) as f64
+                    };
+                    let (first, last) = (*window.start(), *window.end());
+                    let beside = density(first.saturating_sub(NOISE_RING)..first)
+                        .max(density(last + 1..last + 1 + NOISE_RING));
+                    NOISE_SPREAD * (beside * (last - first + 1) as f64).sqrt()
+                } else {
+                    0.0
+                };
+                ((sum - expected).abs() - noise).max(0.0) / expected.abs().max(1.0e-12)
             })
             .fold(0.0, f64::max);
         let exact_total: f64 = images

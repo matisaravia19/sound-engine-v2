@@ -49,6 +49,7 @@ void main() {
     path.bend_passing = 0.0;
     path.bend_point = vec3(0.0);
     path.bend_side = vec3(0.0);
+    path.incoherent = false;
 
     // Keep the estimator's spherical measure separate from local path weights.
     float normalization = 4.0 * PI / float(pc.listener_ray_count);
