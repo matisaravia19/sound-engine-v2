@@ -1,15 +1,17 @@
 //! The benchmark cases, by group.
 //!
-//! Acoustic cases trace one scene and compare octave-band levels with an
-//! exact response; signal cases run the convolver on inputs whose output is
-//! known exactly. Every case holds its own tolerances: they state how close
-//! the engine must be at the default settings.
+//! Acoustic cases trace one scene and compare octave-band levels, or single
+//! arrivals, with an exact response; signal cases run the convolver on
+//! inputs whose output is known exactly; perf cases time the real-time
+//! paths. Every case holds its own tolerances: they state how close the
+//! engine must be at the default settings.
 
 mod arrivals;
 mod convolution;
 mod diffraction;
 mod direct;
 mod double_diffraction;
+mod perf;
 mod reflection;
 
 use crate::analysis::{Bands, Levels};
@@ -27,6 +29,7 @@ pub fn all() -> Vec<Case> {
     cases.extend(diffraction::cases());
     cases.extend(double_diffraction::cases());
     cases.extend(convolution::cases());
+    cases.extend(perf::cases());
     cases
 }
 

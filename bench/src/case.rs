@@ -206,6 +206,21 @@ impl<'a> Context<'a> {
         self.with_pipeline(trace, |pipeline, scene| pipeline.trace_bands(self.gpu, scene, query(0, source, listener)))
     }
 
+    /// Wall time of `count` traces of one pose after one warm-up trace, with
+    /// the IR left on the GPU as the engine uses it.
+    pub fn time_traces(&self, trace: &Trace, source: Vec3, listener: Vec3, count: usize) -> SoundResult<Vec<Duration>> {
+        self.with_pipeline(trace, |pipeline, scene| {
+            pipeline.build_ir_gpu(self.gpu, scene, query(0, source, listener))?;
+            (0..count)
+                .map(|_| {
+                    let started = Instant::now();
+                    pipeline.build_ir_gpu(self.gpu, scene, query(0, source, listener))?;
+                    Ok(started.elapsed())
+                })
+                .collect()
+        })
+    }
+
     /// Loads the scene with the settings applied and runs `body` with the
     /// pipeline for this trace, built on first use.
     fn with_pipeline<T>(
