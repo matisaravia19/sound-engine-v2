@@ -207,14 +207,14 @@ pub(crate) fn run() -> SoundResult<()> {
         }
 
         if !state.scene_menu && rl.is_key_pressed(KeyboardKey::KEY_P) {
-            state.ui.status =
-                match write_snapshot(&mut audio, &state, &camera, &snapshot_settings) {
-                    Ok(folder) => {
-                        println!("Debug snapshot written to {}", folder.display());
-                        format!("Debug snapshot: {}", folder.display())
-                    }
-                    Err(error) => format!("Debug snapshot failed: {error}"),
-                };
+            state.ui.status = match write_snapshot(&mut audio, &state, &camera, &snapshot_settings)
+            {
+                Ok(folder) => {
+                    println!("Debug snapshot written to {}", folder.display());
+                    format!("Debug snapshot: {}", folder.display())
+                }
+                Err(error) => format!("Debug snapshot failed: {error}"),
+            };
         }
 
         let mut d = rl.begin_drawing(&thread);

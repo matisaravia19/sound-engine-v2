@@ -58,7 +58,8 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
     // independently publish the same count and hide a stale-command snapshot.
     let status = RuntimeStatus::new(0);
     let (command, response) = EngineCommand::request(move |core| {
-        core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(short, source, 1.0))
+        core.create_sound_source(PointSource::new(Vec3::X))
+            .and_then(|source| core.play_sound(short, source, 1.0))
     });
     assert!(!handle_command(command, &mut core, &status));
     let voice = response.recv().unwrap().unwrap();
@@ -74,7 +75,10 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
     let (runtime, control) = start_headless(core);
     assert_eq!(runtime.active_voice_count(), 0);
     let voice = runtime
-        .request(move |core| core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(long, source, 1.0)))
+        .request(move |core| {
+            core.create_sound_source(PointSource::new(Vec3::X))
+                .and_then(|source| core.play_sound(long, source, 1.0))
+        })
         .unwrap();
     assert_eq!(runtime.active_voice_count(), 1);
     wait_until(|| control.queued_samples() == 128);
@@ -109,7 +113,10 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
     // The worker applies a pending pose before every command, so the first
     // request after the poisoning fails before its operation runs.
     let error = runtime
-        .request(move |core| core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(long, source, 1.0)))
+        .request(move |core| {
+            core.create_sound_source(PointSource::new(Vec3::X))
+                .and_then(|source| core.play_sound(long, source, 1.0))
+        })
         .unwrap_err();
     assert_eq!(error.code(), crate::core::error::ErrorCode::PoisonedLock);
     wait_until(|| !runtime.is_running());
@@ -122,7 +129,8 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
 
     // Restart with an existing voice, then drive real queue callbacks until its
     // dry samples and convolution tail finish. Status reads must not block.
-    core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(short, source, 1.0))
+    core.create_sound_source(PointSource::new(Vec3::X))
+        .and_then(|source| core.play_sound(short, source, 1.0))
         .unwrap();
     let (runtime, control) = start_headless(core);
     assert_eq!(runtime.active_voice_count(), 1);
@@ -137,7 +145,8 @@ fn audit_runtime_handoff_status_failure_recovery_and_drop() {
     let (mut core, result) = runtime.stop().unwrap();
     result.unwrap();
     assert_eq!(core.active_voice_count(), 0);
-    core.create_sound_source(PointSource::new(Vec3::X)).and_then(|source| core.play_sound(long, source, 1.0))
+    core.create_sound_source(PointSource::new(Vec3::X))
+        .and_then(|source| core.play_sound(long, source, 1.0))
         .unwrap();
     let (runtime, control) = start_headless(core);
     wait_until(|| control.queued_samples() == 128);
@@ -185,7 +194,6 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.0,
             })],
         })
         .unwrap();

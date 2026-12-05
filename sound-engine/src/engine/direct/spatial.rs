@@ -74,11 +74,7 @@ impl EngineCore {
 
     /// Removes a tracked sound source when no active voice still references it.
     pub(in crate::engine) fn remove_sound_source(&mut self, id: SoundSourceId) -> SoundResult<()> {
-        if self
-            .spatial_voices
-            .values()
-            .any(|voice| voice.source == id)
-        {
+        if self.spatial_voices.values().any(|voice| voice.source == id) {
             return Err(SoundError::invalid_state(format!(
                 "Sound source {} is still referenced by an active voice",
                 id
@@ -137,9 +133,16 @@ impl EngineCore {
         let mut changed = Vec::new();
         for (&voice_id, voice) in &self.spatial_voices {
             if let Some(requested_at) = voice.refresh_requested_at {
-                let source = self.sound_sources.get(&voice.source).copied().ok_or_else(|| {
-                    SoundError::not_found(format!("Sound source {} does not exist", voice.source))
-                })?;
+                let source = self
+                    .sound_sources
+                    .get(&voice.source)
+                    .copied()
+                    .ok_or_else(|| {
+                        SoundError::not_found(format!(
+                            "Sound source {} does not exist",
+                            voice.source
+                        ))
+                    })?;
                 changed.push((voice_id, source, requested_at));
             }
         }

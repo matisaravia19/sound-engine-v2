@@ -92,7 +92,9 @@ impl PointSource {
     /// Creates a point source at `position`. Responses are computed for a unit
     /// source; loudness is the playing voice's volume.
     pub fn new(position: Vec3) -> Self {
-        Self { position }
+        Self {
+            position,
+        }
     }
 }
 

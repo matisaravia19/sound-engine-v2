@@ -264,8 +264,13 @@ impl AuralizationEngine {
             &mut self.next_voice_id,
             "Voice",
         )?);
-        self.waiting_voices
-            .insert(voice_id, WaitingVoice { asset, gain });
+        self.waiting_voices.insert(
+            voice_id,
+            WaitingVoice {
+                asset,
+                gain,
+            },
+        );
         Ok(voice_id)
     }
 

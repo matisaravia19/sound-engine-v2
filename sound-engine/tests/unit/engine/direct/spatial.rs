@@ -183,10 +183,7 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
                 core.spatial_voices[&voice].refresh_requested_at.is_some(),
                 "failed render consumed a spatial update"
             );
-            assert!(Arc::ptr_eq(
-                &old_ir,
-                &ir(&core, voice)
-            ));
+            assert!(Arc::ptr_eq(&old_ir, &ir(&core, voice)));
             assert_eq!(core.spatial_updates, updates);
             assert_eq!(core.gpu.memory().live_allocation_stats().unwrap(), baseline);
 
@@ -203,10 +200,7 @@ fn audit_spatial_preflight_rejects_invalid_output_without_advancing_voices() {
             }
             assert!(valid.iter().all(|sample| sample.is_finite()));
             assert!(core.spatial_voices[&voice].refresh_requested_at.is_none());
-            assert!(!Arc::ptr_eq(
-                &ir(&core, voice),
-                &old_ir
-            ));
+            assert!(!Arc::ptr_eq(&ir(&core, voice), &old_ir));
         }
     }
     core.stop_voice(voice);
@@ -244,10 +238,7 @@ fn returning_to_cached_pose_completes_refresh_without_replacing_the_voice_filter
             core.render_block(&mut output).unwrap();
         }
         assert!(core.spatial_voices[&voice].refresh_requested_at.is_none());
-        assert!(Arc::ptr_eq(
-            &ir(&core, voice),
-            &original_buffer
-        ));
+        assert!(Arc::ptr_eq(&ir(&core, voice), &original_buffer));
         assert_eq!(core.spatial_updates, 0);
         assert!(output.iter().all(|sample| sample.is_finite()));
     }
@@ -292,7 +283,6 @@ fn box_scene() -> SceneDescription {
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
             reflection_phase: [0.0; 8],
-            roughness: 0.0,
         }],
         objects: vec![SceneObject {
             id: 1,
@@ -415,10 +405,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
     assert_eq!(metrics.spatial_updates, 0);
     assert_eq!(metrics.spatial_update_age_ms, 0.0);
     assert!(core.spatial_voices[&voice].refresh_requested_at.is_some());
-    assert!(Arc::ptr_eq(
-        &original,
-        &ir(&core, voice)
-    ));
+    assert!(Arc::ptr_eq(&original, &ir(&core, voice)));
 
     let mut moved_source = source;
     moved_source.position.z = 0.3;
@@ -432,10 +419,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
 
     let other = core.play_sound(asset, source_id, 1.0).unwrap();
     core.refresh_dirty_spatial_voices().unwrap();
-    let previous = [
-        ir(&core, voice),
-        ir(&core, other),
-    ];
+    let previous = [ir(&core, voice), ir(&core, other)];
 
     for step in 0..2 {
         let listener = ListenerPose::new(vec3(2.2 + step as f32 * 0.1, 0.0, 0.0), Vec3::Z, Vec3::Y);
@@ -446,14 +430,8 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
         assert!(output.iter().all(|value| value.is_finite()));
     }
 
-    assert!(!Arc::ptr_eq(
-        &ir(&core, voice),
-        &previous[0]
-    ));
-    assert!(!Arc::ptr_eq(
-        &ir(&core, other),
-        &previous[1]
-    ));
+    assert!(!Arc::ptr_eq(&ir(&core, voice), &previous[0]));
+    assert!(!Arc::ptr_eq(&ir(&core, other), &previous[1]));
     core.stop_voice(other);
 
     let mut blocked = scene;

@@ -172,7 +172,11 @@ impl BandResponse {
     /// Real and imaginary pressure that arrived in `sample` on `channel`
     /// (0 is left or mono, 1 right) in `band`.
     pub fn amplitude(&self, sample: usize, channel: usize, band: usize) -> (f32, f32) {
-        assert!(sample < self.sample_count() && channel < AMPLITUDE_CHANNELS && band < self.band_count());
+        assert!(
+            sample < self.sample_count()
+                && channel < AMPLITUDE_CHANNELS
+                && band < self.band_count()
+        );
         let index = self.rows.index(sample, channel, 0, band);
         (self.values[index], self.values[index + 1])
     }

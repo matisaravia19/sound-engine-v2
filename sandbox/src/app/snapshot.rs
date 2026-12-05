@@ -85,8 +85,16 @@ pub(super) fn write_snapshot(
         "  \"listener_mode\": {},",
         quoted(state.listener.mode().label())
     );
-    let _ = writeln!(json, "  \"listener_label\": {},", quoted(state.scene.listener_label()));
-    let _ = writeln!(json, "  \"source_label\": {},", quoted(state.scene.source_label()));
+    let _ = writeln!(
+        json,
+        "  \"listener_label\": {},",
+        quoted(state.scene.listener_label())
+    );
+    let _ = writeln!(
+        json,
+        "  \"source_label\": {},",
+        quoted(state.scene.source_label())
+    );
     let _ = writeln!(json, "  \"listener\": {{");
     let _ = writeln!(json, "    \"position\": {},", vector(pose.position));
     let _ = writeln!(json, "    \"forward\": {},", vector(pose.forward));
@@ -99,7 +107,11 @@ pub(super) fn write_snapshot(
         vector(to_glam(state.scene.listener_position()))
     );
     let _ = writeln!(json, "  \"camera\": {{");
-    let _ = writeln!(json, "    \"position\": {},", vector(to_glam(camera.position)));
+    let _ = writeln!(
+        json,
+        "    \"position\": {},",
+        vector(to_glam(camera.position))
+    );
     let _ = writeln!(json, "    \"target\": {}", vector(to_glam(camera.target)));
     let _ = writeln!(json, "  }},");
     let _ = writeln!(json, "  \"settings\": {{");
@@ -108,8 +120,16 @@ pub(super) fn write_snapshot(
     let _ = writeln!(json, "    \"bounces\": {},", settings.bounces);
     let _ = writeln!(json, "    \"sampling_seed\": {},", settings.sampling_seed);
     let _ = writeln!(json, "    \"ir_samples\": {},", settings.ir_samples);
-    let _ = writeln!(json, "    \"diffraction_radius\": {},", settings.diffraction_radius);
-    let _ = writeln!(json, "    \"cache_reuse_meters\": {},", settings.cache_reuse_meters);
+    let _ = writeln!(
+        json,
+        "    \"diffraction_radius\": {},",
+        settings.diffraction_radius
+    );
+    let _ = writeln!(
+        json,
+        "    \"cache_reuse_meters\": {},",
+        settings.cache_reuse_meters
+    );
     let _ = writeln!(
         json,
         "    \"cache_orientation_dot\": {}",
