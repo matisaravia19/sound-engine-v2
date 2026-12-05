@@ -13,12 +13,17 @@
 //! edge the two differ by design, so every image search also reports, per
 //! band, how close any candidate path, valid or not, comes to a rectangle
 //! boundary in Fresnel radii. Callers compare only bands with enough margin.
+//!
+//! Diffuse (Lambert) reflection has no phase to compare, only energy:
+//! [`Layout::lambert_energy`] integrates what one scattering surface sends
+//! from the source to the listener, sample by sample.
 
 use super::{Complex, SPEED_OF_SOUND};
 use glam::{DQuat, DVec3, Mat4};
 use sound_engine::scene::{
     BAND_CENTERS_HZ, BAND_COUNT, Material, MeshAsset, SceneDescription, SceneObject,
 };
+use std::f64::consts::PI;
 use std::ops::Range;
 
 /// Octaves band `band` of `count` traced bands covers, as the tracer groups
@@ -390,6 +395,114 @@ impl Layout {
         };
         search.explore(&mut Vec::new());
         search.images
+    }
+
+    /// Expected energy per traced band and output sample of the sound that
+    /// quad `diffuse` scatters once (Lambert) on its way from `source` to
+    /// `listener`, with no other reflection:
+    /// `R s cos_in cos_out / (PI r_in^2 r_out^2) dA` per patch of the quad,
+    /// summed over a `cells` x `cells` grid, at the sample of `r_in + r_out`.
+    /// Diffuse arrivals have random phases, so these energies add.
+    ///
+    /// A leg entering a closed transmissive object carries its transmitted
+    /// energy; a leg crossing any other quad is blocked. As the tracer
+    /// counts interactions, the patch and every object the listener's leg
+    /// enters spend one each, the leg to the source none, and paths over
+    /// `max_bounces` are left out. Sound reflected specularly before or
+    /// after the patch is not included.
+    #[allow(clippy::too_many_arguments)]
+    pub fn lambert_energy(
+        &self,
+        diffuse: usize,
+        source: DVec3,
+        listener: DVec3,
+        max_bounces: u32,
+        band_count: usize,
+        sample_rate: u32,
+        samples: usize,
+        cells: usize,
+    ) -> Vec<Vec<f64>> {
+        let mean = |values: &[f32; BAND_COUNT], band: usize| {
+            let octaves = octaves(band, band_count);
+            let count = octaves.len() as f64;
+            octaves.map(|octave| f64::from(values[octave])).sum::<f64>() / count
+        };
+        let quad = &self.quads[diffuse];
+        let surface = &self.surfaces[quad.surface];
+        // Merged per band as the tracer merges materials: R and s separately.
+        let scattered: Vec<f64> = (0..band_count)
+            .map(|band| (1.0 - mean(&surface.absorption, band)) * mean(&surface.scattering, band))
+            .collect();
+        let transmitted: Vec<Vec<f64>> = self
+            .surfaces
+            .iter()
+            .map(|s| (0..band_count).map(|b| mean(&s.transmission, b)).collect())
+            .collect();
+        // Transmitted energy factor per band of a leg and the objects it
+        // enters, or None when an opaque quad blocks it.
+        let leg = |start: DVec3, end: DVec3| -> Option<(Vec<f64>, u32)> {
+            let mut factor = vec![1.0; band_count];
+            let mut entered = 0;
+            for (index, other) in self.quads.iter().enumerate() {
+                if index == diffuse {
+                    continue;
+                }
+                let Some((_, signed)) = other.crossing(start, end) else {
+                    continue;
+                };
+                if signed <= 0.0 {
+                    continue;
+                }
+                if !(other.closed && self.surfaces[other.surface].transmits()) {
+                    return None;
+                }
+                if (end - start).dot(other.normal()) < 0.0 {
+                    entered += 1;
+                    for (own, t) in factor.iter_mut().zip(&transmitted[other.surface]) {
+                        *own *= t;
+                    }
+                }
+            }
+            Some((factor, entered))
+        };
+
+        let normal = quad.normal();
+        let area = quad.u.length() * quad.v.length() / (cells * cells) as f64;
+        let mut energy = vec![vec![0.0; samples]; band_count];
+        for i in 0..cells {
+            for j in 0..cells {
+                let point = quad.corner
+                    + quad.u * ((i as f64 + 0.5) / cells as f64)
+                    + quad.v * ((j as f64 + 0.5) / cells as f64);
+                let (to_source, to_listener) = (source - point, listener - point);
+                let (r_in, r_out) = (to_source.length(), to_listener.length());
+                let cos_in = to_source.dot(normal) / r_in;
+                let cos_out = to_listener.dot(normal) / r_out;
+                // Both ends on one side: the front of a closed object's face,
+                // either side of an open quad.
+                if cos_in * cos_out <= 0.0 || (quad.closed && cos_in < 0.0) {
+                    continue;
+                }
+                let (Some((into, _)), Some((out, entered))) =
+                    (leg(point, source), leg(listener, point))
+                else {
+                    continue;
+                };
+                if entered + 1 > max_bounces {
+                    continue;
+                }
+                let sample =
+                    ((r_in + r_out) / SPEED_OF_SOUND * f64::from(sample_rate)).round() as usize;
+                if sample >= samples {
+                    continue;
+                }
+                let geometry = (cos_in * cos_out).abs() / (PI * r_in * r_in * r_out * r_out) * area;
+                for band in 0..band_count {
+                    energy[band][sample] += scattered[band] * into[band] * out[band] * geometry;
+                }
+            }
+        }
+        energy
     }
 }
 

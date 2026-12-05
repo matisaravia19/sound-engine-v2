@@ -9,6 +9,7 @@
 mod arrivals;
 mod convolution;
 mod diffraction;
+mod diffuse;
 mod direct;
 mod double_diffraction;
 pub mod measured;
@@ -26,6 +27,7 @@ pub fn all() -> Vec<Case> {
     let mut cases = Vec::new();
     cases.extend(direct::cases());
     cases.extend(arrivals::cases());
+    cases.extend(diffuse::cases());
     cases.extend(reflection::cases());
     cases.extend(diffraction::cases());
     cases.extend(double_diffraction::cases());

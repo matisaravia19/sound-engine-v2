@@ -45,6 +45,7 @@ whose answer is known and compares the two. Its groups:
 | --- | --- |
 | `direct` | Free-field level and delay, occlusion, air absorption |
 | `arrivals` | Every image-source arrival, band by band and with its phase: mirrors at any angle, wedges, rooms, transmission, rough surfaces, air |
+| `diffuse` | Diffuse (Lambert) reflection and transmission, alone and together: energy outside the exact arrivals against the exact single-scattering energy, plus the exact arrivals |
 | `reflection` | Octave levels of planes, parallel planes, transmissive slabs and rooms |
 | `diffraction` | Octave levels around rigid wedges against the exact (Biot-Tolstoy-Medwin) field, and continuity across shadow and reflection boundaries |
 | `double-diffraction` | Two edges in a row; reported only, no tolerance yet |
@@ -94,8 +95,9 @@ setting.
 
 Cases live in `bench/src/cases/<group>.rs`. Exact solutions live in
 `bench/src/reference/` and never call the engine: image sources, a general
-image-source search for scenes of rectangles, the Biot-Tolstoy-Medwin edge
-integrals and the rigid-wedge field. A case returns `Measurement`s:
+image-source search for scenes of rectangles, the energy a Lambert surface
+scatters once, the Biot-Tolstoy-Medwin edge integrals and the rigid-wedge
+field. A case returns `Measurement`s:
 `near(value, expected, tolerance)`, `at_most(value, limit)` or `report(value)`.
 
 ### Measured rooms (BRAS)

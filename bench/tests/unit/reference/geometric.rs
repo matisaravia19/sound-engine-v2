@@ -89,3 +89,52 @@ fn merged_bands_average_energy_and_phase_over_their_octaves() {
     assert!((band_center_hz(1, 3) - 500.0).abs() < 1.0e-9);
     assert_eq!(surface.factors(BAND_COUNT).reflection.len(), BAND_COUNT);
 }
+
+#[test]
+fn a_lambert_plane_returns_half_the_energy_of_a_point_at_its_height() {
+    // Source and listener together at height h over an endless white
+    // Lambert plane: cos^2 / (PI r^4) over the plane, with r^2 = h^2 + rho^2,
+    // integrates to 1 / (2 h^2).
+    let mut layout = Layout::default();
+    let surface = layout.surface(Surface {
+        scattering: [1.0; BAND_COUNT],
+        ..Surface::mirror([0.0; BAND_COUNT], [0.0; BAND_COUNT])
+    });
+    layout.plane(Frame::IDENTITY, 0.0, 200.0, surface);
+    let height = 1.0;
+    let point = DVec3::new(0.0, 0.0, height);
+    let energy = layout.lambert_energy(0, point, point, 1, 1, 1000, 2000, 2000);
+    let total: f64 = energy[0].iter().sum();
+    let exact = 1.0 / (2.0 * height * height);
+    assert!((total / exact - 1.0).abs() < 0.02, "{total} vs {exact}");
+}
+
+#[test]
+fn a_lambert_leg_through_a_panel_carries_its_transmitted_energy() {
+    // A closed panel covering the whole source side leaves every path one
+    // entry, so the diffuse energy scales by exactly its transmission.
+    let mut open = Layout::default();
+    let white = Surface {
+        scattering: [1.0; BAND_COUNT],
+        ..Surface::mirror([0.0; BAND_COUNT], [0.0; BAND_COUNT])
+    };
+    let surface = open.surface(white);
+    open.plane(Frame::IDENTITY, 0.0, 2.0, surface);
+    let mut covered = open.clone();
+    let panel = covered.surface(Surface::panel([0.3; BAND_COUNT], [0.0; BAND_COUNT]));
+    covered.cuboid(
+        Frame::IDENTITY,
+        DVec3::new(-50.0, -50.0, 3.0),
+        DVec3::new(50.0, 50.0, 3.2),
+        panel,
+        true,
+    );
+    let (source, listener) = (DVec3::new(0.5, 0.0, 5.0), DVec3::new(-0.5, 0.2, 1.0));
+    let total = |layout: &Layout| -> f64 {
+        layout.lambert_energy(0, source, listener, 1, 1, 1000, 1000, 200)[0]
+            .iter()
+            .sum()
+    };
+    let ratio = total(&covered) / total(&open);
+    assert!((ratio - 0.3).abs() < 1.0e-6, "{ratio}");
+}

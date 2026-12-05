@@ -18,6 +18,7 @@ use glam::{DQuat, DVec3};
 use sound_engine::acoustics::BandResponse;
 use sound_engine::core::config::AirConditions;
 use sound_engine::core::error::SoundResult;
+use std::ops::RangeInclusive;
 
 /// Response length in seconds, long enough for a 200 m path.
 const SECONDS: f64 = 0.69;
@@ -164,24 +165,13 @@ struct Cluster {
     expected: Vec<Complex>,
 }
 
-/// Worst arrival error and stray pressure per band, checked where the
-/// Fresnel margin allows and reported elsewhere.
-fn compare(
-    traced: &BandResponse,
+/// Exact arrivals grouped where their windows overlap, with each group's
+/// window of samples.
+fn clusters(
     images: &Images,
     sample_rate: u32,
-    tolerance: f64,
-    stray_limit: Option<f64>,
-) -> Vec<Measurement> {
-    let band_count = traced.band_count();
-    let samples = traced.sample_count();
-    let at = |sample: usize, band: usize| {
-        let (re, im) = traced.amplitude(sample, 0, band);
-        Complex {
-            re: f64::from(re),
-            im: f64::from(im),
-        }
-    };
+    samples: usize,
+) -> (Vec<Cluster>, Vec<RangeInclusive<usize>>) {
     let mut arrivals: Vec<_> = images.arrivals.iter().collect();
     arrivals.sort_by(|a, b| a.length.total_cmp(&b.length));
     let mut clusters: Vec<Cluster> = Vec::new();
@@ -201,17 +191,44 @@ fn compare(
             }),
         }
     }
-
-    let mut in_window = vec![false; samples];
-    let windows: Vec<_> = clusters
+    let windows = clusters
         .iter()
         .map(|cluster| {
             cluster.first.saturating_sub(WINDOW)..=(cluster.last + WINDOW).min(samples - 1)
         })
         .collect();
-    for window in &windows {
-        in_window[window.clone()].fill(true);
+    (clusters, windows)
+}
+
+/// Whether each sample lies in the window of an exact arrival.
+pub(super) fn in_arrival_windows(images: &Images, sample_rate: u32, samples: usize) -> Vec<bool> {
+    let mut inside = vec![false; samples];
+    for window in clusters(images, sample_rate, samples).1 {
+        inside[window].fill(true);
     }
+    inside
+}
+
+/// Worst arrival error and stray pressure per band, checked where the
+/// Fresnel margin allows and reported elsewhere.
+pub(super) fn compare(
+    traced: &BandResponse,
+    images: &Images,
+    sample_rate: u32,
+    tolerance: f64,
+    stray_limit: Option<f64>,
+) -> Vec<Measurement> {
+    let band_count = traced.band_count();
+    let samples = traced.sample_count();
+    let at = |sample: usize, band: usize| {
+        let (re, im) = traced.amplitude(sample, 0, band);
+        Complex {
+            re: f64::from(re),
+            im: f64::from(im),
+        }
+    };
+    let (clusters, windows) = clusters(images, sample_rate, samples);
+    let in_window = in_arrival_windows(images, sample_rate, samples);
     let mut measurements = Vec::new();
     for band in 0..band_count {
         let label = format!("{:.0} Hz", band_center_hz(band, band_count));
@@ -262,7 +279,7 @@ fn compare(
 }
 
 /// A hard surface whose absorption and phase change from band to band.
-fn banded_mirror() -> Surface {
+pub(super) fn banded_mirror() -> Surface {
     Surface::mirror(
         [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
         [-1.5, -1.0, -0.5, 0.0, 0.4, 0.8, 1.2, 1.6],

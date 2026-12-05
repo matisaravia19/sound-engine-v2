@@ -52,6 +52,12 @@ fn arrivals() {
 
 #[test]
 #[ignore = "requires a ray-tracing GPU"]
+fn diffuse() {
+    check("diffuse");
+}
+
+#[test]
+#[ignore = "requires a ray-tracing GPU"]
 fn reflection() {
     check("reflection");
 }
