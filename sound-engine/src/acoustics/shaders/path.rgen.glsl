@@ -7,9 +7,9 @@
 
 // Traces a path and every branch it sets aside, newest first, until none is
 // left.
-void traceListenerPath(ListenerPath path, float normalization) {
+void traceListenerPath(ListenerPath path) {
     do {
-        while (tracePathStep(path, normalization)) {
+        while (tracePathStep(path)) {
         }
     } while (takeWaiting(path));
 }
@@ -49,10 +49,8 @@ void main() {
     path.bend_passing = 0.0;
     path.bend_point = vec3(0.0);
     path.bend_side = vec3(0.0);
-    path.incoherent = false;
-
-    // Keep the estimator's spherical measure separate from local path weights.
-    float normalization = 4.0 * PI / float(pc.listener_ray_count);
-    path.ray_solid_angle = normalization;
-    traceListenerPath(path, normalization);
+    // The listener's wave is ordered: its arrivals add in phase.
+    path.ray_solid_angle = listenerMeasure();
+    path.deposit_weight = listenerMeasure();
+    traceListenerPath(path);
 }

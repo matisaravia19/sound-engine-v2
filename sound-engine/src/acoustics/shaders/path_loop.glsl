@@ -43,11 +43,13 @@ struct ListenerPath {
     // pointing to the side the path turned to.
     vec3 bend_point;
     vec3 bend_side;
-    // Whether a diffuse reflection gave the path a random sign. Pieces with
-    // random signs cancel each other's cross terms, so they add in energy:
-    // each must carry its share of the listener's directions in energy, the
-    // square root of 4*PI/N on pressure (depositWeight).
-    bool incoherent;
+    // Weight on pressure every arrival of the path takes for the listener
+    // directions it stands for: 4*PI/N while its wave is ordered, so that
+    // pieces adding in phase sum to the whole. A diffuse reflection starts a
+    // disordered wave, whose random-sign pieces add only in energy, and sets
+    // it to the square root of 4*PI/N, each piece's share in energy. Mirrors,
+    // transmissions and bends keep it.
+    float deposit_weight;
 };
 
 // Capacity of the list of branches waiting to be traced, set by the host to
@@ -88,11 +90,9 @@ bool takeWaiting(out ListenerPath branch) {
     return true;
 }
 
-// Weight on pressure of a deposit for the listener directions the path
-// stands for: their measure, 4*PI/N, while its pressure adds coherently, and
-// the square root of it once it carries a random sign (see `incoherent`).
-float depositWeight(ListenerPath path, float normalization) {
-    return path.incoherent ? sqrt(normalization) : normalization;
+// Directions each listener ray stands for: 4*PI/N.
+float listenerMeasure() {
+    return 4.0 * PI / float(pc.listener_ray_count);
 }
 
 bool canTracePath(ListenerPath path) {
@@ -149,13 +149,12 @@ void settleBend(inout ListenerPath path) {
 // Connects a surface hit to the source through both parts of its response:
 // the specular Fresnel window, at the mirror path's length and phase, and the
 // Lambert lobe, sqrt(R s cos / PI) / d, at its own route's length with a
-// random sign. The lobe is an energy law, so the measure it takes is the
-// square root of the listener's 4*PI/N, whatever the path was before.
+// random sign. The lobe starts a disordered wave, so it takes the weight of
+// one (see `deposit_weight`), whatever wave reached the surface.
 void connectSurfaceToSource(
     inout ListenerPath path,
     SceneMaterial material,
-    vec3 normal,
-    float normalization
+    vec3 normal
 ) {
     vec3 to_source = pc.source_position - path.vertex;
     float source_distance = length(to_source);
@@ -182,7 +181,7 @@ void connectSurfaceToSource(
             path.spreading_start + mirror_length,
             scaled(
                 scaled(multiplied(path.amplitude, specularAmplitude(material)), weights),
-                depositWeight(path, normalization)
+                path.deposit_weight
             )
         );
     }
@@ -192,7 +191,7 @@ void connectSurfaceToSource(
     if (anyPositive(diffuse)) {
         float cos_out = dot(to_source, normal) / source_distance;
         float lambert = sqrt(cos_out / PI) / source_distance;
-        float weight = randomSign(path.random_state) * lambert * sqrt(normalization);
+        float weight = randomSign(path.random_state) * lambert * sqrt(listenerMeasure());
         connectToSource(
             path,
             origin,
@@ -212,8 +211,7 @@ void connectEdgeToSource(
     DiffractionEdge edge,
     vec3 edge_point,
     vec3 spreading_origin,
-    float sample_length,
-    float normalization
+    float sample_length
 ) {
     float to_origin;
     float to_source;
@@ -238,7 +236,7 @@ void connectEdgeToSource(
         path,
         edge_point + edge.bisector_dir * RAY_EPSILON,
         path.spreading_start + to_origin + to_source,
-        scaled(path.amplitude, weight * sample_length * depositWeight(path, normalization))
+        scaled(path.amplitude, weight * sample_length * path.deposit_weight)
     );
 }
 
@@ -253,7 +251,6 @@ void connectEdgeToSource(
 bool crossStrip(
     inout ListenerPath path,
     HitPayload hit,
-    float normalization,
     bool just_bent
 ) {
     DiffractionEdge edge = diffraction_edges.edges[hit.data_id];
@@ -274,7 +271,7 @@ bool crossStrip(
     // pieces carry.
     bool same_side = !just_bent || dot(edge_point - path.bend_point, path.bend_side) > 0.0;
     if (sample_length > 0.0 && same_side) {
-        connectEdgeToSource(path, edge, edge_point, spreading_origin, sample_length, normalization);
+        connectEdgeToSource(path, edge, edge_point, spreading_origin, sample_length);
     }
 
     if (path.reflections >= pc.max_bounces) {
@@ -366,7 +363,7 @@ bool continueFromSurface(
                 scaled(diffuse.amplitude, factors),
                 randomSign(diffuse.random_state) / sqrt(diffuse_share)
             );
-            diffuse.incoherent = true;
+            diffuse.deposit_weight = sqrt(listenerMeasure());
             diffuse.direction = direction;
             diffuse.origin = position + normal * RAY_EPSILON;
             // The sound spreads anew from here, and this one branch stands
@@ -412,7 +409,7 @@ bool traceNextInteraction(ListenerPath path, float max_length, out HitPayload hi
 
 // Traces one segment, connects its end to the source, then continues from
 // there. Returns false when the path ends.
-bool tracePathStep(inout ListenerPath path, float normalization) {
+bool tracePathStep(inout ListenerPath path) {
     if (!canTracePath(path)) {
         return false;
     }
@@ -431,7 +428,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     settleBend(path);
 
     if (hit.hit_type == HIT_DIFFRACTION_EDGE) {
-        return crossStrip(path, hit, normalization, just_bent);
+        return crossStrip(path, hit, just_bent);
     }
 
     vec3 normal = normalizeOrZero(hit.world_normal);
@@ -451,7 +448,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     if (!entering) {
         normal = -normal;
     }
-    connectSurfaceToSource(path, material, normal, normalization);
+    connectSurfaceToSource(path, material, normal);
     // Past the limit no branch could interact, and so add anything, again.
     if (path.reflections >= pc.max_bounces) {
         return false;
