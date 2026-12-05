@@ -11,6 +11,7 @@ mod convolution;
 mod diffraction;
 mod direct;
 mod double_diffraction;
+pub mod measured;
 mod perf;
 mod reflection;
 

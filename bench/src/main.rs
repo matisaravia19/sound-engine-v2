@@ -23,6 +23,8 @@ Usage: bench [options]
   --radius M[,M...]      strip width of every diffraction edge (default: per case)
   --bounces N[,N...]     reflection order of every trace (default: per case)
   --seeds N              ray seeds per run, starting at 7 (default 2)
+  --bras DIR             add the measured group from prepared BRAS fixtures
+                         (see sound-engine/scripts/prepare_bras_extended.py)
   --output DIR           result directory (default output/bench/<time>)";
 
 struct Options {
@@ -31,6 +33,7 @@ struct Options {
     cases: Vec<String>,
     sweep: Vec<Settings>,
     seeds: Vec<u32>,
+    bras: Option<PathBuf>,
     output: PathBuf,
 }
 
@@ -48,6 +51,7 @@ fn parse() -> Result<Options, String> {
         cases: Vec::new(),
         sweep: Vec::new(),
         seeds: vec![7, 8],
+        bras: None,
         output: PathBuf::new(),
     };
     let mut output = None;
@@ -73,6 +77,7 @@ fn parse() -> Result<Options, String> {
                 let count: u32 = value.parse().map_err(|_| "--seeds needs a count")?;
                 options.seeds = (7..7 + count.max(1)).collect();
             }
+            "--bras" => options.bras = Some(PathBuf::from(value)),
             "--output" => output = Some(PathBuf::from(value)),
             _ => return Err(format!("unknown option {flag}\n\n{USAGE}")),
         }
@@ -116,7 +121,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let cases: Vec<_> = bench::cases::all()
+    let mut cases = bench::cases::all();
+    if let Some(directory) = &options.bras {
+        match bench::cases::measured::cases(directory) {
+            Ok(measured) => cases.extend(measured),
+            Err(error) => {
+                eprintln!("cannot read the BRAS fixtures in {}: {error}", directory.display());
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let cases: Vec<_> = cases
         .into_iter()
         .filter(|case| options.groups.is_empty() || options.groups.iter().any(|g| g == case.group))
         .filter(|case| options.cases.is_empty() || options.cases.iter().any(|c| case.name.contains(c.as_str())))

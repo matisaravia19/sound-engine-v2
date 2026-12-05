@@ -1,4 +1,16 @@
-"""Prepare BRAS v3 measured positions and declared scalar-model scene fixtures.
+"""Prepare the BRAS v3 fixtures the bench's measured group reads.
+
+Run download_bras_reference.ps1, prepare_bras_reference.py and
+download_bras_extended.py first. Writes, under the fixtures directory:
+
+- `<setup>.scene` and `<setup>.csv`: geometry, materials and positions;
+- `measured/<case>.f32`: each measured response, little-endian float32 at
+  44.1 kHz (pairs without a valid measurement are left out);
+- `source.f32`: the Genelec on-axis FIR scaled to 80 dB SPL at 1 kHz and 2 m;
+- `setups.csv`: per setup, the reflection order, the comparison window in
+  seconds and the fixed source advance in samples.
+
+Then run `cargo run --release -p bench -- --bras <fixtures directory>`.
 
 Geometry uses source drawings or the original SketchUp mesh, never measured IRs.
 Materials give one absorption and one scattering coefficient per traced octave
@@ -14,6 +26,7 @@ import h5py
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+REFERENCE = ROOT / "output/measured-reference-research"
 OUT = ROOT / "output/bras-extended-20260909"
 DATA = OUT / "data"
 FIX = OUT / "fixtures"
@@ -190,8 +203,27 @@ def geometry(scene, variant):
     return f, notes
 
 
+def source_fir():
+    """The measured on-axis FIR scaled to 80 dB SPL at 1 kHz and 2 m."""
+    with (REFERENCE / "genelec-on-axis.csv").open() as stream:
+        row = stream.readline().strip().split(",")
+    assert row[0] == "P000T000"
+    fir = np.array([float(v) for v in row[1:] if v])
+    response_1khz = np.sum(fir * np.exp(-2j * np.pi * 1000 * np.arange(len(fir)) / 44100))
+    return fir * (2 * 20e-6 * 10 ** (80 / 20) / abs(response_1khz))
+
+
+def window_seconds(scene):
+    """Early-response window that keeps later chamber contamination out."""
+    return 0.25 if scene == "RS3" else (0.08 if scene.startswith("CR") else 0.04)
+
+
 def main():
-    FIX.mkdir(exist_ok=True)
+    (FIX / "measured").mkdir(parents=True, exist_ok=True)
+    source_fir().astype("<f4").tofile(FIX / "source.f32")
+    advance = json.loads((REFERENCE / "source-latency.json").read_text(encoding="utf-8"))
+    assert advance["sample_rate"] == 44100
+    setups = []
     manifest = []
     for scene in ["RS1", "RS3", "RS2", "RS4", "RS7", "CR2", "CR1", "CR3", "CR4"]:
         for sofa in sorted((DATA / scene).glob("*RIRs*.sofa")):
@@ -232,6 +264,10 @@ def main():
                                 }
                             )
                 samples = h["Data.IR"].shape[-1]
+                for p in pairs:
+                    measured = np.asarray(h["Data.IR"][tuple(p["index"])], dtype=np.float64)
+                    if np.all(np.isfinite(measured)) and np.any(measured):
+                        measured.astype("<f4").tofile(FIX / "measured" / f"{p['case']}.f32")
             with (FIX / f"{name}.csv").open("w", newline="") as stream:
                 w = csv.writer(stream)
                 w.writerow(["case", "sx", "sy", "sz", "rx", "ry", "rz"])
@@ -255,8 +291,13 @@ def main():
                     "edges": len(f.edges),
                 }
             )
+            setups.append([name, manifest[-1]["bounces"], window_seconds(scene), advance["advance_samples"]])
             print(name, len(pairs), "pairs", len(f.triangles), "triangles", len(f.edges), "edges")
     (FIX / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    with (FIX / "setups.csv").open("w", newline="") as stream:
+        w = csv.writer(stream)
+        w.writerow(["setup", "bounces", "window", "advance"])
+        w.writerows(setups)
 
 
 if __name__ == "__main__":
