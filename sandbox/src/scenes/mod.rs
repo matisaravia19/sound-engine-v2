@@ -2,13 +2,13 @@
 
 mod diffraction;
 
-use acoustic_fixtures::{bell_box, bras, geometry, read_positions, read_scene};
+use bench::scenes::{bell_box, bras, geometry, read_positions, read_scene};
 use glam::{Vec3, vec3};
 use sound_engine::scene::{SceneDescription, SceneManager};
 use std::path::{Path, PathBuf};
 
 /// Measured or built-in coordinates displayed by the sandbox.
-pub(crate) use acoustic_fixtures::PositionPair as Pair;
+pub(crate) use bench::scenes::PositionPair as Pair;
 
 /// Catalog entry; geometry is read only when the user selects it.
 pub(crate) struct Entry {

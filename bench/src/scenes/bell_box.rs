@@ -54,5 +54,5 @@ pub fn scene(baffle: bool, diffraction: bool, absorption: f32, radius: f32) -> S
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/bell_box.rs"]
+#[path = "../../tests/unit/scenes/bell_box.rs"]
 mod tests;

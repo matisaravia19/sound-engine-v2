@@ -19,5 +19,3 @@ playback = ["dep:cpal"]
 name = "sound_engine_runtime_mode"
 required-features = ["playback"]
 
-[dev-dependencies]
-acoustic-fixtures = { path = "../acoustic-fixtures" }

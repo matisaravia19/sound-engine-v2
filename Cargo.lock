@@ -3,14 +3,6 @@
 version = 4
 
 [[package]]
-name = "acoustic-fixtures"
-version = "0.1.0"
-dependencies = [
- "glam",
- "sound-engine",
-]
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -55,6 +47,14 @@ name = "autocfg"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
+
+[[package]]
+name = "bench"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "sound-engine",
+]
 
 [[package]]
 name = "bindgen"
@@ -720,7 +720,7 @@ dependencies = [
 name = "sandbox"
 version = "0.1.0"
 dependencies = [
- "acoustic-fixtures",
+ "bench",
  "glam",
  "raylib",
  "sound-engine",
@@ -768,7 +768,6 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 name = "sound-engine"
 version = "0.1.0"
 dependencies = [
- "acoustic-fixtures",
  "ash",
  "bytemuck",
  "cpal",

@@ -233,5 +233,5 @@ fn parse_position_row(line: &str) -> Result<PositionPair, String> {
 }
 
 #[cfg(test)]
-#[path = "../tests/unit/text.rs"]
+#[path = "../../tests/unit/scenes/text.rs"]
 mod tests;
