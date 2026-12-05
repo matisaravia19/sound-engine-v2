@@ -52,10 +52,9 @@ fn air_attenuation_matches_iso_9613_2_table() {
 #[test]
 fn energy_absorption_is_the_decibel_attenuation_in_nepers_of_energy() {
     let air = AirConditions::STANDARD;
-    let per_band = air.energy_absorption_per_meter();
-    for (band, frequency) in crate::scene::BAND_CENTERS_HZ.into_iter().enumerate() {
+    for frequency in crate::scene::BAND_CENTERS_HZ {
         let decibels = air.attenuation_db_per_meter(f64::from(frequency));
-        let after_one_km = (-f64::from(per_band[band]) * 1000.0).exp();
+        let after_one_km = (-f64::from(air.energy_absorption_at(frequency)) * 1000.0).exp();
         assert!(
             (10.0 * after_one_km.log10() + decibels * 1000.0).abs()
                 < 1e-3 * decibels.max(1e-3) * 1000.0

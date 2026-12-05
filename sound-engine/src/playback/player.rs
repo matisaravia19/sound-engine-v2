@@ -215,7 +215,7 @@ fn max_queued_blocks(config: PlaybackConfig, sample_rate: u32, block_size: usize
 mod tests;
 
 #[cfg(test)]
-#[path = "../../tests/support/playback.rs"]
+#[path = "../../tests/unit/playback/support.rs"]
 mod test_support;
 #[cfg(test)]
 pub(crate) use test_support::TestPlaybackControl;

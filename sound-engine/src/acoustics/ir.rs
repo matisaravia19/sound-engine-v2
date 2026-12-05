@@ -64,11 +64,6 @@ impl GpuIrSnapshot {
         &self.buffer
     }
 
-    /// Returns the full retained allocation size, including any unused padding.
-    pub fn byte_size(&self) -> u64 {
-        self.buffer.size
-    }
-
     /// Returns the sample rate used to generate the IR.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate

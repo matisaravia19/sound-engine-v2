@@ -265,5 +265,5 @@ impl Recorder {
 mod tests;
 
 #[cfg(test)]
-#[path = "../../tests/support/diagnostics.rs"]
+#[path = "../../tests/unit/engine/diagnostics_support.rs"]
 mod test_support;

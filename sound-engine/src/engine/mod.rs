@@ -14,7 +14,9 @@ pub use types::SoundSourceId;
 use crate::acoustics::{IrSnapshot, ListenerPose, PointSource};
 use crate::auralization::{SoundAsset, SoundId, VoiceId};
 use crate::core::config::EngineConfig;
-use crate::core::error::{SoundError, SoundResult};
+#[cfg(feature = "playback")]
+use crate::core::error::SoundError;
+use crate::core::error::SoundResult;
 use crate::scene::{SceneDescription, SceneUpdates, SceneVersion};
 use direct::EngineCore;
 use std::path::Path;

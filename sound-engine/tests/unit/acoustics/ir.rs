@@ -30,7 +30,6 @@ fn snapshots_validate_provenance_and_read_back_only_declared_samples() {
         listener: ListenerPose::new(Vec3::ZERO, Vec3::Z * 2.0, Vec3::Y * 3.0),
     };
     let snapshot = GpuIrSnapshot::new(buffer.clone(), 48_000, 2, 3, query).unwrap();
-    assert_eq!(snapshot.byte_size(), 24);
     assert_eq!(snapshot.sample_count(), 2);
     assert_eq!(snapshot.sample_rate(), 48_000);
     assert_eq!(snapshot.query().listener.forward, Vec3::Z);

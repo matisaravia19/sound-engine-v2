@@ -217,13 +217,6 @@ impl AirConditions {
                         + 0.1068 * (-3352.0 / kelvin).exp() / (nitrogen + f2 / nitrogen)))
     }
 
-    /// Energy attenuation coefficient per meter for each material octave
-    /// band, taken at the band centre: energy falls as `exp(-m d)` over `d`
-    /// meters.
-    pub fn energy_absorption_per_meter(self) -> [f32; crate::scene::BAND_COUNT] {
-        crate::scene::BAND_CENTERS_HZ.map(|frequency| self.energy_absorption_at(frequency))
-    }
-
     /// Energy attenuation coefficient per meter at `frequency_hz`.
     pub fn energy_absorption_at(self, frequency_hz: f32) -> f32 {
         (self.attenuation_db_per_meter(f64::from(frequency_hz)) * std::f64::consts::LN_10 / 10.0)
