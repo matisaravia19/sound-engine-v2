@@ -1,5 +1,6 @@
+use super::bands::TracedBands;
 use super::spatial::ValidatedAcousticQuery;
-use super::synthesis::{AMPLITUDE_VALUES_PER_SAMPLE, synthesize};
+use super::synthesis::synthesize;
 use crate::acoustics::{
     AcousticPipelineConfig, AcousticQuery, GpuIrSnapshot, IrSample, IrSnapshot,
 };
@@ -12,7 +13,7 @@ use crate::gpu::rt::{
     OwnedRtPipeline, RtDescriptorBindingSpec, RtDescriptorWrite, RtPipelineSpec,
     RtPushConstantSpec, RtShaderGroupSpec, RtTraceSpec,
 };
-use crate::gpu::shader::ShaderStage;
+use crate::gpu::shader::{ShaderDefine, ShaderStage};
 use crate::scene::SceneManager;
 use std::mem::size_of;
 use std::path::PathBuf;
@@ -40,6 +41,8 @@ const RAYS_PER_SLICE: u32 = 16_384;
 /// without retaining or rebuilding another scene's geometry.
 pub struct AcousticPipeline {
     config: AcousticPipelineConfig,
+    /// Bands the shaders were compiled for, from `config.tracing.band_count`.
+    bands: TracedBands,
     listener_pipeline: OwnedRtPipeline,
 }
 
@@ -66,8 +69,9 @@ struct ListenerTracePushConstants {
     ray_offset: u32,
     /// Aligns the following vec4 members to 16 bytes.
     _pad: [f32; 2],
-    /// Energy absorption of air per meter, bands 0-7; zero for lossless air.
-    air_absorption: [f32; 8],
+    /// Energy absorption of air per meter for each traced band; zero for
+    /// lossless air and in the slots past the band count.
+    air_absorption: [f32; crate::scene::BAND_COUNT],
 }
 
 impl AcousticPipeline {
@@ -79,17 +83,18 @@ impl AcousticPipeline {
     /// Creates the listener-originated RT pipeline; each scene owns its traversal geometry.
     pub fn new(gpu: &VkBackend, config: AcousticPipelineConfig) -> SoundResult<Self> {
         config.validate()?;
+        let bands = TracedBands::new(config.tracing.band_count)?;
 
-        let raygen = load_shader(gpu, ShaderStage::RayGeneration, "path.rgen.glsl")?;
-        let continuation_miss = load_shader(gpu, ShaderStage::RayMiss, "path.rmiss.glsl")?;
-        let visibility_miss = load_shader(gpu, ShaderStage::RayMiss, "visibility.rmiss.glsl")?;
-        let surface_closest_hit =
-            load_shader(gpu, ShaderStage::RayClosestHit, "path_surface.rchit.glsl")?;
-        let diffraction_closest_hit =
-            load_shader(gpu, ShaderStage::RayClosestHit, "path_strip.rchit.glsl")?;
-        let diffraction_intersection =
-            load_shader(gpu, ShaderStage::RayIntersection, "strip.rint.glsl")?;
-        let visibility_any_hit = load_shader(gpu, ShaderStage::RayAnyHit, "visibility.rahit.glsl")?;
+        // Every stage sees the band count: paths and payloads are sized by it.
+        let defines = [ShaderDefine::new("TRACED_BAND_COUNT", bands.count())];
+        let load = |stage, file| load_shader(gpu, stage, file, &defines);
+        let raygen = load(ShaderStage::RayGeneration, "path.rgen.glsl")?;
+        let continuation_miss = load(ShaderStage::RayMiss, "path.rmiss.glsl")?;
+        let visibility_miss = load(ShaderStage::RayMiss, "visibility.rmiss.glsl")?;
+        let surface_closest_hit = load(ShaderStage::RayClosestHit, "path_surface.rchit.glsl")?;
+        let diffraction_closest_hit = load(ShaderStage::RayClosestHit, "path_strip.rchit.glsl")?;
+        let diffraction_intersection = load(ShaderStage::RayIntersection, "strip.rint.glsl")?;
+        let visibility_any_hit = load(ShaderStage::RayAnyHit, "visibility.rahit.glsl")?;
 
         let listener_pipeline = gpu.rt().create_pipeline(RtPipelineSpec {
             shaders: vec![
@@ -149,6 +154,7 @@ impl AcousticPipeline {
         let listener_pipeline = gpu.rt_context().own_pipeline(listener_pipeline);
         Ok(Self {
             config,
+            bands,
             listener_pipeline,
         })
     }
@@ -191,6 +197,7 @@ impl AcousticPipeline {
             &amplitude,
             sample_count as usize,
             self.config.sound.sample_rate,
+            self.bands,
         );
         let gpu_scene = scene.sync_gpu_if_needed(gpu)?;
         let bytes = u64::from(sample_count) * size_of::<IrSample>() as u64;
@@ -206,7 +213,7 @@ impl AcousticPipeline {
     }
 
     /// Traces a validated query into its complex band amplitude histogram,
-    /// laid out as `synthesis::amplitude_index` describes.
+    /// laid out as `TracedBands::amplitude_index` describes.
     pub(super) fn trace_band_amplitude(
         &self,
         gpu: &VkBackend,
@@ -224,12 +231,19 @@ impl AcousticPipeline {
         let started = std::time::Instant::now();
         let gpu_scene = scene.sync_gpu_if_needed(gpu)?;
         let scene_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let value_count = self.config.sound.ir_num_samples as usize * AMPLITUDE_VALUES_PER_SAMPLE;
+        let value_count =
+            self.config.sound.ir_num_samples as usize * self.bands.values_per_sample();
         let bytes = (value_count * size_of::<f32>()) as u64;
         let ir_buffer = Arc::new(gpu.memory().create_storage_buffer(bytes)?);
 
         let allocation_ms = started.elapsed().as_secs_f64() * 1000.0;
 
+        let mut air_absorption = [0.0; crate::scene::BAND_COUNT];
+        if let Some(air) = self.config.tracing.air {
+            for (band, absorption) in air_absorption[..self.bands.count()].iter_mut().enumerate() {
+                *absorption = air.energy_absorption_at(self.bands.center_hz(band));
+            }
+        }
         let mut constants = ListenerTracePushConstants {
             source_position: query.source.position.to_array(),
             _pad_source: 0.0,
@@ -252,11 +266,7 @@ impl AcousticPipeline {
             max_ild_db: self.config.head_model.max_ild_db,
             ray_offset: 0,
             _pad: [0.0; 2],
-            air_absorption: self
-                .config
-                .tracing
-                .air
-                .map_or([0.0; 8], |air| air.energy_absorption_per_meter()),
+            air_absorption,
         };
         // The rays go out in slices, each submitted and awaited on its own:
         // the GPU runs one queue in order, so between slices other work, such
@@ -350,8 +360,10 @@ fn load_shader(
     gpu: &VkBackend,
     stage: ShaderStage,
     file: &str,
+    defines: &[ShaderDefine],
 ) -> SoundResult<crate::gpu::shader::ShaderId> {
-    gpu.shaders().load_glsl_file(stage, shader_path(file))
+    gpu.shaders()
+        .load_glsl_file_with_defines(stage, shader_path(file), defines)
 }
 
 fn shader_path(file: &str) -> PathBuf {

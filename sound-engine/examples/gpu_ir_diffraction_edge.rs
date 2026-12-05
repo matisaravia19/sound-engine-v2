@@ -371,6 +371,7 @@ fn acoustic_config_with_bounces(max_bounces: u32) -> AcousticPipelineConfig {
             minimum_throughput: 2.5e-13,
             sampling_seed: 0,
             air: None,
+            band_count: 8,
         },
         head_model: Default::default(),
     }

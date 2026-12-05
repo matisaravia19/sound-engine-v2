@@ -20,6 +20,7 @@ fn preflight_config() -> EngineConfig {
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: None,
+            band_count: 8,
         },
         cache: IrCacheConfig::default(),
         head_model: HeadModelConfig::default(),
@@ -370,6 +371,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: None,
+            band_count: 8,
         },
         cache: IrCacheConfig {
             max_entries: 0,

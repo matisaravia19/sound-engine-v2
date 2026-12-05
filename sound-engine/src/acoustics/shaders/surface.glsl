@@ -5,7 +5,7 @@
 // A surface reflects R = 1 - absorption of the incident energy: a fraction s
 // (the scattering coefficient) diffusely (Lambert) and 1 - s specularly. A
 // transmissive object also lets a part T of its absorption through, on
-// entering it. All are given per octave band, and a path's amplitude takes
+// entering it. All are given per band, and a path's amplitude takes
 // the square root of the energy fraction of what it does, at that part's
 // phase. A diffuse reflection has no definite phase: it takes a random sign.
 //
@@ -28,16 +28,16 @@ float randomSign(inout uint random_state) {
 // diffuse branch. One direction serves all bands, so the branch's amplitude
 // takes each band's diffuse factor over this chance.
 float diffuseShare(SceneMaterial material, BandAmplitude amplitude) {
-    vec4 power_low = powerLow(amplitude);
-    vec4 power_high = powerHigh(amplitude);
-    vec4 reflection_low = clamp(material.reflection_low, 0.0, 1.0);
-    vec4 reflection_high = clamp(material.reflection_high, 0.0, 1.0);
-    float reflected = dot(power_low, reflection_low) + dot(power_high, reflection_high);
+    float reflected = 0.0;
+    float diffuse = 0.0;
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        float power = bandPower(amplitude, band) * clamp(material.reflection[band], 0.0, 1.0);
+        reflected += power;
+        diffuse += power * clamp(material.scattering[band], 0.0, 1.0);
+    }
     if (!(reflected > 0.0)) {
         return 0.0;
     }
-    float diffuse = dot(power_low, reflection_low * clamp(material.scattering_low, 0.0, 1.0))
-        + dot(power_high, reflection_high * clamp(material.scattering_high, 0.0, 1.0));
     return clamp(diffuse / reflected, 0.0, 1.0);
 }
 
@@ -112,12 +112,12 @@ void specularWeights(
     vec3 incoming_direction,
     float spreading_distance,
     float ray_solid_angle,
-    out vec4 weight_low,
-    out vec4 weight_high,
+    out float weights[BAND_COUNT],
     out float mirror_length
 ) {
-    weight_low = vec4(0.0);
-    weight_high = vec4(0.0);
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        weights[band] = 0.0;
+    }
     mirror_length = 0.0;
     float cos_in = -dot(incoming_direction, normal);
     float source_height = dot(pc.source_position - position, normal);
@@ -142,7 +142,7 @@ void specularWeights(
     // Sine of the mirror direction's elevation over the plane's horizon.
     float sin_elevation = (origin_height + source_height) / total;
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        float cone = max(pc.speed_of_sound / BAND_CENTER_HZ[band] * cone_scale, ray_solid_angle);
+        float cone = max(pc.speed_of_sound / bandCenterHz(band) * cone_scale, ray_solid_angle);
         // A lobe wider than the sphere is uniform anyway; the floor keeps
         // 1 - exp(-2 kappa) accurate in single precision.
         float kappa = max(TWO_PI / cone, 1.0e-3);
@@ -150,11 +150,6 @@ void specularWeights(
         float lobe = exponent > WINDOW_TAIL_EXPONENT
             ? 0.0
             : kappa * exp(-exponent) / (TWO_PI * (1.0 - exp(-2.0 * kappa)));
-        float weight = lobe / (planeShareOfLobe(kappa, sin_elevation) * total);
-        if (band < 4u) {
-            weight_low[band] = weight;
-        } else {
-            weight_high[band - 4u] = weight;
-        }
+        weights[band] = lobe / (planeShareOfLobe(kappa, sin_elevation) * total);
     }
 }

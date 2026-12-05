@@ -1,6 +1,6 @@
 //! Hardware regressions for edge sources at a thin screen.
 
-use super::synthesis::{AMPLITUDE_REAL, amplitude_index};
+use super::bands::{AMPLITUDE_REAL, TracedBands};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
@@ -80,6 +80,7 @@ fn seeded_pipeline(gpu: &VkBackend, sampling_seed: u32) -> SoundResult<AcousticP
                 minimum_throughput: 0.0,
                 sampling_seed,
                 air: None,
+                band_count: 8,
             },
             head_model: HeadModelConfig::default(),
         },
@@ -106,7 +107,9 @@ fn total_pressure(gpu: &VkBackend, pipeline: &AcousticPipeline, offset: f32) -> 
     .canonicalized()?;
     let amplitude = pipeline.trace_band_amplitude(gpu, &mut manager, &query)?;
     Ok((0..IR_SAMPLES as usize)
-        .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, 0)]))
+        .map(|sample| {
+            f64::from(amplitude[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, 0)])
+        })
         .sum())
 }
 
@@ -260,7 +263,10 @@ fn sound_does_not_bend_over_two_edges_of_a_thick_barrier() -> SoundResult<()> {
     .canonicalized()?;
     let amplitude = pipeline(&gpu)?.trace_band_amplitude(&gpu, &mut manager, &query)?;
     let total: f64 = (0..IR_SAMPLES as usize)
-        .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, 0)]).abs())
+        .map(|sample| {
+            f64::from(amplitude[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, 0)])
+                .abs()
+        })
         .sum();
     println!("total |pressure| = {total}");
     assert!(total < 1.0e-6, "unexpected sound over two edges: {total}");

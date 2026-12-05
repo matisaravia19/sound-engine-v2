@@ -13,18 +13,12 @@ void depositChannel(float sample_position, uint channel, BandAmplitude amplitude
     uint sample_index = uint(floor(sample_position + 0.5));
     uint real = amplitudeIndex(sample_index, channel, AMPLITUDE_REAL, 0u);
     uint imaginary = amplitudeIndex(sample_index, channel, AMPLITUDE_IMAGINARY, 0u);
-    for (uint band = 0u; band < 4u; ++band) {
-        if (amplitude.re_low[band] != 0.0) {
-            atomicAdd(ir_amplitude.values[real + band], amplitude.re_low[band]);
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        if (amplitude.re[band] != 0.0) {
+            atomicAdd(ir_amplitude.values[real + band], amplitude.re[band]);
         }
-        if (amplitude.re_high[band] != 0.0) {
-            atomicAdd(ir_amplitude.values[real + 4u + band], amplitude.re_high[band]);
-        }
-        if (amplitude.im_low[band] != 0.0) {
-            atomicAdd(ir_amplitude.values[imaginary + band], amplitude.im_low[band]);
-        }
-        if (amplitude.im_high[band] != 0.0) {
-            atomicAdd(ir_amplitude.values[imaginary + 4u + band], amplitude.im_high[band]);
+        if (amplitude.im[band] != 0.0) {
+            atomicAdd(ir_amplitude.values[imaginary + band], amplitude.im[band]);
         }
     }
 }
@@ -43,11 +37,11 @@ void depositArrival(float path_length, vec3 listener_arrival_direction, BandAmpl
     // Air absorbs exp(-m d) of the energy over the whole acoustic length, which
     // every arrival carries, so it is applied once here, as exp(-m d / 2) on
     // pressure.
-    amplitude = scaled(
-        amplitude,
-        exp(-0.5 * pc.air_absorption_low * path_length),
-        exp(-0.5 * pc.air_absorption_high * path_length)
-    );
+    float air[BAND_COUNT];
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        air[band] = exp(-0.5 * pc.air_absorption[band] * path_length);
+    }
+    amplitude = scaled(amplitude, air);
 
     float center_sample_position =
         path_length / max(pc.speed_of_sound, RAY_EPSILON) * float(pc.sample_rate);

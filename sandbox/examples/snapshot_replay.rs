@@ -104,6 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 minimum_throughput: 1.0e-6,
                 sampling_seed: seed,
                 air: Some(AirConditions::STANDARD),
+                band_count: 8,
             },
             head_model: HeadModelConfig::default(),
         },

@@ -27,16 +27,12 @@ const uint CONTINUATION_GEOMETRY_MASK = 0x03;
 
 layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
-// Octave bands carried by every path. Must match BAND_CENTER_HZ in
-// synthesis.rs, which turns the band amplitudes into a pressure IR.
-const uint BAND_COUNT = 8;
-const float BAND_CENTER_HZ[8] = float[8](62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0);
-
 // Real and imaginary parts of a deposited amplitude.
 const uint AMPLITUDE_REAL = 0;
 const uint AMPLITUDE_IMAGINARY = 1;
 
-// Complex pressure per band at sample resolution, two channels per sample.
+// Complex pressure per traced band (amplitude.glsl) at sample resolution,
+// two channels per sample; synthesis.rs turns it into a pressure IR.
 // Every arrival adds into it the same way, whatever its path. Float
 // storage-buffer atomics are a required device feature, so paths deposit
 // without an intermediate contribution list.
@@ -74,8 +70,8 @@ layout(push_constant) uniform PushConstants {
     // Index of the first listener ray in this dispatch: a trace is split
     // into slices so other GPU work can run between them.
     layout(offset = 84) uint ray_offset;
-    // Energy absorption of air per meter, bands 0-3 and 4-7; pressure
-    // decays at half this rate.
-    layout(offset = 96) vec4 air_absorption_low;
-    layout(offset = 112) vec4 air_absorption_high;
+    // Energy absorption of air per meter for each traced band, at its
+    // centre; slots past BAND_COUNT are unused. Pressure decays at half this
+    // rate.
+    layout(offset = 96) float air_absorption[OCTAVE_COUNT];
 } pc;

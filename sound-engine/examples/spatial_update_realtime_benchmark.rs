@@ -242,6 +242,7 @@ fn engine_config(output_channels: OutputChannels) -> EngineConfig {
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: Some(AirConditions::STANDARD),
+            band_count: 8,
         },
         cache: IrCacheConfig::default(),
         head_model: Default::default(),

@@ -16,6 +16,7 @@ fn invalid_configuration_is_rejected_before_initializing_vulkan() {
             minimum_throughput: 0.0,
             sampling_seed: 0,
             air: None,
+            band_count: 8,
         },
         cache: IrCacheConfig::default(),
         head_model: HeadModelConfig::default(),

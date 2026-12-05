@@ -29,8 +29,8 @@
 // path is a piece of one wavefront, and the piece that passes an edge at
 // distance p turns around it by an angle that depends only on p, like a lens:
 //     psi = 1 / (PI k_t p),
-// with k_t the wavenumber of one turning band (EDGE_BEND_BAND), half the pieces toward the edge
-// (into its shadow, positive pressure) and half away from it (negative), on
+// with k_t the wavenumber of the turning frequency (EDGE_BEND_HZ), half the
+// pieces toward the edge (into its shadow, positive pressure) and half away from it (negative), on
 // Keller's cone. Pieces close to the edge turn far, distant ones barely.
 // Summed over all pieces this spreads the sound like Keller's
 // edge-diffracted wave near the shadow boundary, |D|^2 = 1 / (2 PI k psi^2):
@@ -226,22 +226,23 @@ float edgeSampleLength(
     return spreading_distance * spreading_distance / (cos_crossing * reach);
 }
 
-// Band whose wavenumber sets the turn of a bent piece. One ray turns one
-// way for every band; each band is right when the turn is its own, and
-// bands far from the turning band come out too quiet (the share rule below
-// is exact only next to the shadow boundary). 250 Hz is the measured best
-// compromise on the two-screen and screen-on-floor exact tests.
-const uint EDGE_BEND_BAND = 2u;
+// Frequency whose wavenumber sets the turn of a bent piece. One ray turns
+// one way for every band; each band is right when the turn is its own, and
+// bands far from the turning frequency come out too quiet (the share rule
+// below is exact only next to the shadow boundary). 250 Hz is the measured
+// best compromise on the two-screen and screen-on-floor exact tests. It is a
+// frequency, not a band, so merging bands does not move the turn.
+const float EDGE_BEND_HZ = 250.0;
 
-float bandWavenumber(uint band) {
-    return 2.0 * PI * BAND_CENTER_HZ[band] / pc.speed_of_sound;
+float wavenumber(float frequency_hz) {
+    return 2.0 * PI * frequency_hz / pc.speed_of_sound;
 }
 
 // Angle a piece of wavefront passing the edge at distance `passing` turns by:
-// 1 / (PI k_t p), with k_t the turning band's wavenumber (see edgeBendSettle
+// 1 / (PI k_t p), with k_t the turning frequency's wavenumber (see edgeBendSettle
 // for how every band rides on that one turn).
 float edgeBendAngle(float passing) {
-    return 1.0 / (PI * bandWavenumber(EDGE_BEND_BAND) * passing);
+    return 1.0 / (PI * wavenumber(EDGE_BEND_HZ) * passing);
 }
 
 // Turns `direction` around the edge axis by `angle`, keeping its angle to the
@@ -286,7 +287,7 @@ bool foldedIntoAir(DiffractionEdge edge, inout vec3 direction) {
 // Fixes a bent piece at its first interaction, `beyond` meters (unfolded)
 // past the edge point that is `to_edge` meters from its spreading origin. The
 // piece passed the edge at distance `passing` and turned with the turning
-// band's wavenumber k_t.
+// frequency's wavenumber k_t.
 //
 // The piece keeps its own sound, only spread differently. Across the edge it
 // spanned dp; turned, it spans l d psi at l = beyond past the edge (along the
@@ -300,12 +301,12 @@ bool foldedIntoAir(DiffractionEdge edge, inout vec3 direction) {
 // times the widening.
 //
 // One ray carries every band along one turn. A band of wavenumber k would
-// turn as 1 / (PI k p); it rides on the turning band's turn with the share
-// s = min(1, k_t / k) of the piece (less for higher bands, which bend less),
+// turn as 1 / (PI k p), k taken at the band's centre; it rides on the
+// turning frequency's turn with the share s = min(1, k_t / k) of the piece (less for higher bands, which bend less),
 // which makes every band's sum over pieces Keller's edge-diffracted wave next
 // to the shadow boundary, |D|^2 = 1 / (2 PI k psi^2). Bands below the
-// turning band would need more than the whole piece; they carry all of it
-// and come out somewhat too quiet.
+// turning frequency would need more than the whole piece; they carry all of
+// it and come out somewhat too quiet.
 // The slice's pressure, keeping the sound, is sqrt(s / widening), and the
 // factor sqrt(s * widening).
 //
@@ -320,8 +321,7 @@ void edgeBendSettle(
     float to_edge,
     float beyond,
     float solid_angle,
-    out vec4 low,
-    out vec4 high,
+    out float factors[BAND_COUNT],
     out float widening
 ) {
     float m = max(to_edge, RAY_EPSILON);
@@ -329,14 +329,12 @@ void edgeBendSettle(
     float p = max(passing, RAY_EPSILON);
     // Half the pieces turn each way, so on its side a piece's slice reaches
     // halfway to the next piece on the same side: twice what its own dp maps to.
-    float wavenumber = bandWavenumber(EDGE_BEND_BAND);
-    widening = 2.0 * m * l / (m + l) / (PI * wavenumber * p * p);
+    float turning = wavenumber(EDGE_BEND_HZ);
+    widening = 2.0 * m * l / (m + l) / (PI * turning * p * p);
     // A slice never covers more than every direction.
     widening = min(widening, 4.0 * PI / max(solid_angle, RAY_EPSILON));
-    for (uint band = 0u; band < 4u; ++band) {
-        float share_low = min(1.0, wavenumber / bandWavenumber(band));
-        float share_high = min(1.0, wavenumber / bandWavenumber(band + 4u));
-        low[band] = min(sqrt(share_low * widening), 0.5 * widening);
-        high[band] = min(sqrt(share_high * widening), 0.5 * widening);
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        float share = min(1.0, turning / wavenumber(bandCenterHz(band)));
+        factors[band] = min(sqrt(share * widening), 0.5 * widening);
     }
 }

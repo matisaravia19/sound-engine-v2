@@ -1,3 +1,4 @@
+mod bands;
 mod cache;
 mod config;
 mod engine;
@@ -7,6 +8,7 @@ mod pipeline;
 mod spatial;
 mod synthesis;
 
+pub(crate) use bands::TracedBands;
 pub use cache::IrCacheConfig;
 pub use config::AcousticPipelineConfig;
 pub use engine::AcousticsEngine;

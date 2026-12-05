@@ -1,12 +1,13 @@
 //! Hardware regressions for specular reflections connected through their
 //! Fresnel zones.
 
-use super::synthesis::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, BAND_COUNT, amplitude_index};
+use super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, TracedBands};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
 use crate::core::units::SPEED_OF_SOUND_METERS_PER_SECOND;
 use crate::gpu::backend::VkBackend;
+use crate::scene::BAND_COUNT;
 use crate::scene::{Material, MeshAsset, SceneDescription, SceneManager, SceneObject};
 use crate::{ListenerPose, PointSource};
 use glam::{Mat4, Vec3, vec3};
@@ -80,6 +81,16 @@ fn pipeline_with_air(
     bounces: u32,
     air: Option<AirConditions>,
 ) -> SoundResult<AcousticPipeline> {
+    pipeline_with_bands(gpu, rays, bounces, air, 8)
+}
+
+fn pipeline_with_bands(
+    gpu: &VkBackend,
+    rays: u32,
+    bounces: u32,
+    air: Option<AirConditions>,
+    band_count: u32,
+) -> SoundResult<AcousticPipeline> {
     AcousticPipeline::new(
         gpu,
         AcousticPipelineConfig {
@@ -94,6 +105,7 @@ fn pipeline_with_air(
                 minimum_throughput: 0.0,
                 sampling_seed: 17,
                 air,
+                band_count,
             },
             head_model: HeadModelConfig::default(),
         },
@@ -124,7 +136,12 @@ fn reflected_ratio(
     let mut bands = [0.0; BAND_COUNT];
     for (band, ratio) in bands.iter_mut().enumerate() {
         let total: f64 = (0..IR_SAMPLES as usize)
-            .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, band)]))
+            .map(|sample| {
+                f64::from(
+                    amplitude
+                        [TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, band)],
+                )
+            })
             .sum();
         *ratio = (total - direct) / reflected;
     }
@@ -187,7 +204,11 @@ fn specular_reflections_add_the_material_phase_once_per_bounce() -> SoundResult<
         for band in 0..BAND_COUNT {
             let [cos, sin] = [AMPLITUDE_REAL, AMPLITUDE_IMAGINARY].map(|part| {
                 (sample - 2..=sample + 2)
-                    .map(|at| f64::from(amplitude[amplitude_index(at, 0, part, band)]))
+                    .map(|at| {
+                        f64::from(
+                            amplitude[TracedBands::OCTAVES.amplitude_index(at, 0, part, band)],
+                        )
+                    })
                     .sum::<f64>()
             });
             let expected = f64::from(PHASE[band]) * f64::from(reflections);
@@ -200,6 +221,66 @@ fn specular_reflections_add_the_material_phase_once_per_bounce() -> SoundResult<
                 sin.atan2(cos)
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Vulkan ray tracing; run hardware tests serially"]
+fn merged_bands_reflect_the_material_averaged_over_their_octaves() -> SoundResult<()> {
+    // Three bands cover octaves 0-1, 2-4 and 5-7. A large mirror returns the
+    // image amplitude times each band's pressure factor: the square root of
+    // the reflected energy averaged over its octaves, at the mean phase.
+    const ABSORPTION: [f32; 8] = [0.0, 0.2, 0.1, 0.3, 0.5, 0.2, 0.4, 0.6];
+    const PHASE: [f32; 8] = [0.2, 0.4, 3.0, -3.0, 3.1, 0.0, 0.3, 0.6];
+    let bands = TracedBands::new(3)?;
+    let gpu = VkBackend::new()?;
+    let pipeline = pipeline_with_bands(&gpu, 1_048_576, 1, None, 3)?;
+    let mut scene = plates(150.0, &[0.0], ABSORPTION, [0.0; 8]);
+    scene.materials[0].reflection_phase = PHASE;
+    let mut manager = SceneManager::new();
+    manager.load(scene)?;
+    let (source, listener) = (vec3(0.0, 0.0, 1.0), vec3(2.0, 0.5, 1.4));
+    let query = AcousticQuery {
+        query_id: 0,
+        source: PointSource::new(source),
+        listener: ListenerPose::new(listener, Vec3::X, Vec3::Z),
+    }
+    .canonicalized()?;
+    let amplitude = pipeline.trace_band_amplitude(&gpu, &mut manager, &query)?;
+    assert_eq!(
+        amplitude.len(),
+        IR_SAMPLES as usize * bands.values_per_sample()
+    );
+    let image = vec3(source.x, source.y, -source.z);
+    let distance = image.distance(listener);
+    let sample = (distance / SPEED_OF_SOUND_METERS_PER_SECOND * 48_000.0).round() as usize;
+    for band in 0..bands.count() {
+        let octaves = bands.octaves(band);
+        let count = octaves.len() as f64;
+        let reflection = octaves
+            .clone()
+            .map(|octave| 1.0 - f64::from(ABSORPTION[octave]))
+            .sum::<f64>()
+            / count;
+        let (cos, sin) = octaves.fold((0.0, 0.0), |(cos, sin), octave| {
+            let phase = f64::from(PHASE[octave]);
+            (cos + phase.cos(), sin + phase.sin())
+        });
+        let [re, im] = [AMPLITUDE_REAL, AMPLITUDE_IMAGINARY].map(|part| {
+            (sample - 2..=sample + 2)
+                .map(|at| f64::from(amplitude[bands.amplitude_index(at, 0, part, band)]))
+                .sum::<f64>()
+        });
+        let magnitude = re.hypot(im) * f64::from(distance);
+        let phase_error = (im.atan2(re) - sin.atan2(cos) + std::f64::consts::PI)
+            .rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI;
+        assert!(
+            (magnitude / reflection.sqrt() - 1.0).abs() < 0.03 && phase_error.abs() < 1.0e-3,
+            "band {band}: magnitude {magnitude} expected {}, phase error {phase_error}",
+            reflection.sqrt()
+        );
     }
     Ok(())
 }
@@ -226,7 +307,12 @@ fn indirect_amplitude(
     let mut bands = [0.0; BAND_COUNT];
     for (band, total) in bands.iter_mut().enumerate() {
         *total = (0..IR_SAMPLES as usize)
-            .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, band)]))
+            .map(|sample| {
+                f64::from(
+                    amplitude
+                        [TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, band)],
+                )
+            })
             .sum::<f64>()
             - direct;
     }

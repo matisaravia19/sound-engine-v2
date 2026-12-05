@@ -23,6 +23,7 @@ fn diffraction_requires_visible_ray_traced_geometry() {
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: None,
+            band_count: 8,
         },
         head_model: HeadModelConfig::default(),
     };
@@ -94,6 +95,7 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
             minimum_throughput: 0.0,
             sampling_seed: 7,
             air: None,
+            band_count: 8,
         },
         head_model: HeadModelConfig::default(),
     };
@@ -170,10 +172,7 @@ fn multiple_edge_paths_require_each_event_and_preserve_source_scale() {
                 .unwrap();
             let samples = ir.samples.iter().map(|s| s.left).collect::<Vec<_>>();
             assert!(samples.iter().all(|s| s.is_finite()));
-            eprintln!(
-                "screens={edge_count} edges={edges} energy={}",
-                ir.energy
-            );
+            eprintln!("screens={edge_count} edges={edges} energy={}", ir.energy);
             if index == 0 {
                 assert!(
                     ir.energy > 0.0,

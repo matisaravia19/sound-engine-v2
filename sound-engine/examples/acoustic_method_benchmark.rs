@@ -372,6 +372,7 @@ fn acoustic_config(
             minimum_throughput: 0.0,
             sampling_seed,
             air: None,
+            band_count: 8,
         },
         head_model: Default::default(),
     }

@@ -125,11 +125,17 @@ pub struct AcousticsConfig {
     /// Air whose absorption attenuates every arrival by its path length, or
     /// `None` for lossless air (as analytical references assume).
     pub air: Option<AirConditions>,
+    /// Frequency bands every path carries, from 1 to 8. Eight is one band per
+    /// material octave; fewer merge neighbouring octaves into wider bands
+    /// (materials averaged over them), which makes tracing and synthesis
+    /// cheaper at the cost of frequency resolution.
+    pub band_count: u32,
 }
 
 impl AcousticsConfig {
-    /// Checks the ray count, throughput threshold and air conditions.
+    /// Checks the ray count, throughput threshold, air conditions and band count.
     pub(crate) fn validate(self) -> SoundResult<()> {
+        crate::acoustics::TracedBands::new(self.band_count)?;
         if self.listener_ray_count == 0 {
             return Err(SoundError::invalid_argument(
                 "listener_ray_count must be non-zero",
@@ -211,13 +217,17 @@ impl AirConditions {
                         + 0.1068 * (-3352.0 / kelvin).exp() / (nitrogen + f2 / nitrogen)))
     }
 
-    /// Energy attenuation coefficient per meter for each traced octave band,
-    /// taken at the band centre: energy falls as `exp(-m d)` over `d` meters.
+    /// Energy attenuation coefficient per meter for each material octave
+    /// band, taken at the band centre: energy falls as `exp(-m d)` over `d`
+    /// meters.
     pub fn energy_absorption_per_meter(self) -> [f32; crate::scene::BAND_COUNT] {
-        crate::scene::BAND_CENTERS_HZ.map(|frequency| {
-            (self.attenuation_db_per_meter(f64::from(frequency)) * std::f64::consts::LN_10 / 10.0)
-                as f32
-        })
+        crate::scene::BAND_CENTERS_HZ.map(|frequency| self.energy_absorption_at(frequency))
+    }
+
+    /// Energy attenuation coefficient per meter at `frequency_hz`.
+    pub fn energy_absorption_at(self, frequency_hz: f32) -> f32 {
+        (self.attenuation_db_per_meter(f64::from(frequency_hz)) * std::f64::consts::LN_10 / 10.0)
+            as f32
     }
 }
 

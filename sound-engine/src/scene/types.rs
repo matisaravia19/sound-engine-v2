@@ -26,11 +26,12 @@ pub struct MeshAsset {
     pub indices: Vec<u32>,
 }
 
-/// Number of octave bands in [`BandValues`].
+/// Number of octave bands in [`BandValues`], and the most bands a trace can
+/// carry (`AcousticsConfig::band_count`).
 pub const BAND_COUNT: usize = 8;
 
-/// Octave band centres in hertz of [`BandValues`]: the bands the acoustic
-/// pipeline traces and synthesizes.
+/// Octave band centres in hertz of [`BandValues`]. A trace with fewer bands
+/// merges neighbouring octaves.
 pub const BAND_CENTERS_HZ: [f32; BAND_COUNT] =
     [62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0];
 

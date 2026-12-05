@@ -3,23 +3,25 @@ use super::*;
 const RATE: u32 = 48_000;
 
 fn histogram(samples: usize) -> Vec<f32> {
-    vec![0.0; samples * AMPLITUDE_VALUES_PER_SAMPLE]
+    vec![0.0; samples * TracedBands::OCTAVES.values_per_sample()]
 }
 
 /// Adds a complex amplitude of the given magnitude and phase to `bands`.
 fn deposit(amplitude: &mut [f32], sample: usize, bands: &[usize], magnitude: f32, phase: f32) {
     for &band in bands {
-        amplitude[amplitude_index(sample, 0, AMPLITUDE_REAL, band)] += magnitude * phase.cos();
-        amplitude[amplitude_index(sample, 0, AMPLITUDE_IMAGINARY, band)] += magnitude * phase.sin();
+        amplitude[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, band)] +=
+            magnitude * phase.cos();
+        amplitude[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_IMAGINARY, band)] +=
+            magnitude * phase.sin();
     }
 }
 
 fn all_bands() -> Vec<usize> {
-    (0..BAND_COUNT).collect()
+    (0..TracedBands::OCTAVES.count()).collect()
 }
 
 fn left(amplitude: &[f32], samples: usize) -> Vec<f32> {
-    synthesize(amplitude, samples, RATE)
+    synthesize(amplitude, samples, RATE, TracedBands::OCTAVES)
         .iter()
         .map(|sample| sample.left)
         .collect()
@@ -50,7 +52,7 @@ fn spectral_phase(signal: &[f32], frequency: f32) -> f64 {
 fn equal_band_amplitudes_become_a_single_impulse() {
     let mut amplitude = histogram(256);
     deposit(&mut amplitude, 100, &all_bands(), 0.5, 0.0);
-    let ir = synthesize(&amplitude, 256, RATE);
+    let ir = synthesize(&amplitude, 256, RATE, TracedBands::OCTAVES);
     for (index, sample) in ir.iter().enumerate() {
         let expected = if index == 100 {
             0.5
@@ -134,9 +136,33 @@ fn a_quarter_cycle_phase_keeps_band_magnitude_in_quadrature() {
 
 #[test]
 fn empty_histogram_is_silent() {
-    let ir = synthesize(&histogram(64), 64, RATE);
+    let ir = synthesize(&histogram(64), 64, RATE, TracedBands::OCTAVES);
     assert!(
         ir.iter()
             .all(|sample| sample.left == 0.0 && sample.right == 0.0)
     );
+}
+
+#[test]
+fn equal_amplitudes_in_fewer_bands_also_become_a_single_impulse() {
+    for count in [1, 3, 5] {
+        let bands = TracedBands::new(count).unwrap();
+        let mut amplitude = vec![0.0; 256 * bands.values_per_sample()];
+        for band in 0..bands.count() {
+            amplitude[bands.amplitude_index(100, 0, AMPLITUDE_REAL, band)] = 0.5;
+        }
+        let ir = synthesize(&amplitude, 256, RATE, bands);
+        for (index, sample) in ir.iter().enumerate() {
+            let expected = if index == 100 {
+                0.5
+            } else {
+                0.0
+            };
+            assert!(
+                (sample.left - expected).abs() < 1.0e-4,
+                "{count} bands, sample {index}: {}",
+                sample.left
+            );
+        }
+    }
 }

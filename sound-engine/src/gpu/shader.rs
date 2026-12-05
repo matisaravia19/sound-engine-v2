@@ -47,13 +47,60 @@ pub enum ShaderStage {
     RayAnyHit,
 }
 
+/// Preprocessor macro set when compiling a shader, as `#define name value`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShaderDefine {
+    /// Macro name: ASCII letters, digits and underscores, not starting with a digit.
+    pub name: String,
+    /// Replacement text: ASCII letters, digits, underscores and periods.
+    pub value: String,
+}
+
+impl ShaderDefine {
+    /// Creates a define; `load_glsl_file_with_defines` checks its characters.
+    pub fn new(name: impl Into<String>, value: impl ToString) -> Self {
+        Self {
+            name: name.into(),
+            value: value.to_string(),
+        }
+    }
+
+    /// Restricts names and values to plain tokens, so a define is always one
+    /// compiler argument and one macro.
+    fn validate(&self) -> SoundResult<()> {
+        let name_ok = self
+            .name
+            .chars()
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+            && self
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let value_ok = !self.value.is_empty()
+            && self
+                .value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+        if name_ok && value_ok {
+            Ok(())
+        } else {
+            Err(SoundError::invalid_argument(format!(
+                "Invalid shader define {}={}",
+                self.name, self.value
+            )))
+        }
+    }
+}
+
 struct ShaderRecord {
     module: vk::ShaderModule,
     stage: ShaderStage,
     spirv: Vec<u32>,
     // Manifest entries are immutable after verification; custom files and their
     // includes still need compilation to determine whether their bytes changed.
-    bundled_sources: Vec<usize>,
+    // Each entry is a bundled source and the defines it was compiled with.
+    bundled_sources: Vec<(usize, Vec<ShaderDefine>)>,
 }
 
 impl ShaderStage {
@@ -93,6 +140,21 @@ impl ShaderLibrary {
         stage: ShaderStage,
         path: P,
     ) -> SoundResult<ShaderId> {
+        self.load_glsl_file_with_defines(stage, path, &[])
+    }
+
+    /// Like [`Self::load_glsl_file`], with preprocessor macros set for the
+    /// compilation. A bundled source compiled with other defines is a
+    /// different module.
+    pub fn load_glsl_file_with_defines<P: AsRef<Path>>(
+        &self,
+        stage: ShaderStage,
+        path: P,
+        defines: &[ShaderDefine],
+    ) -> SoundResult<ShaderId> {
+        for define in defines {
+            define.validate()?;
+        }
         let source_path = path.as_ref().to_path_buf();
         let bundled_source = validate_bundled_shader_sources(&source_path)?;
         if !source_path.exists() {
@@ -108,7 +170,11 @@ impl ShaderLibrary {
             .map_err(|_| SoundError::poisoned_lock("Shader library lock is poisoned"))?;
         if let Some(source) = bundled_source
             && let Some(index) = shaders.iter().position(|shader| {
-                shader.stage == stage && shader.bundled_sources.contains(&source)
+                shader.stage == stage
+                    && shader
+                        .bundled_sources
+                        .iter()
+                        .any(|(bundled, used)| *bundled == source && used == defines)
             })
         {
             return Ok(ShaderId(index));
@@ -116,7 +182,7 @@ impl ShaderLibrary {
         #[cfg(test)]
         self.compile_count
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let spirv_words = compiler::compile(&source_path, stage, bundled_source)?;
+        let spirv_words = compiler::compile(&source_path, stage, bundled_source, defines)?;
         // Recreating an engine on a shared backend must not accumulate identical
         // modules. Compiled bytes also reflect changes in included GLSL files.
         if let Some((index, shader)) = shaders
@@ -125,7 +191,7 @@ impl ShaderLibrary {
             .find(|(_, shader)| shader.stage == stage && shader.spirv == spirv_words)
         {
             if let Some(source) = bundled_source {
-                shader.bundled_sources.push(source);
+                shader.bundled_sources.push((source, defines.to_vec()));
             }
             return Ok(ShaderId(index));
         }
@@ -135,7 +201,10 @@ impl ShaderLibrary {
             module,
             stage,
             spirv: spirv_words,
-            bundled_sources: bundled_source.into_iter().collect(),
+            bundled_sources: bundled_source
+                .into_iter()
+                .map(|source| (source, defines.to_vec()))
+                .collect(),
         };
 
         shaders.push(record);

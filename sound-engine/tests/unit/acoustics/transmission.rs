@@ -1,10 +1,11 @@
 //! Transmission through closed objects: once per object, on entering it.
 
-use super::synthesis::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, BAND_COUNT, amplitude_index};
+use super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, TracedBands};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
 use crate::gpu::backend::VkBackend;
+use crate::scene::BAND_COUNT;
 use crate::scene::{Material, MeshAsset, SceneDescription, SceneManager, SceneObject};
 use crate::{ListenerPose, PointSource};
 use glam::{Mat4, Vec3, vec3};
@@ -126,6 +127,7 @@ fn pipeline(gpu: &VkBackend, rays: u32, bounces: u32) -> SoundResult<AcousticPip
                 minimum_throughput: 0.0,
                 sampling_seed: 23,
                 air: None,
+                band_count: 8,
             },
             head_model: HeadModelConfig::default(),
         },
@@ -152,7 +154,11 @@ fn total_amplitude(
     Ok([AMPLITUDE_REAL, AMPLITUDE_IMAGINARY].map(|part| {
         std::array::from_fn(|band| {
             (0..IR_SAMPLES as usize)
-                .map(|sample| f64::from(amplitude[amplitude_index(sample, 0, part, band)]))
+                .map(|sample| {
+                    f64::from(
+                        amplitude[TracedBands::OCTAVES.amplitude_index(sample, 0, part, band)],
+                    )
+                })
                 .sum()
         })
     }))

@@ -14,6 +14,7 @@ fn test_config() -> AcousticPipelineConfig {
             minimum_throughput: 0.0,
             sampling_seed: 0,
             air: None,
+            band_count: 8,
         },
         head_model: HeadModelConfig::default(),
     }

@@ -1,61 +1,95 @@
-// Complex pressure amplitude per octave band, carried by every path and
-// deposited by every arrival. Phases follow the exp(j omega t) convention: a
-// negative phase is a lag.
+// Frequency bands traced, and the complex pressure amplitude per band carried
+// by every path and deposited by every arrival. Phases follow the
+// exp(j omega t) convention: a negative phase is a lag.
 
-struct BandAmplitude {
-    // Real and imaginary parts of bands 0-3 and 4-7.
-    vec4 re_low;
-    vec4 re_high;
-    vec4 im_low;
-    vec4 im_high;
-};
+// Materials are given in eight octave bands (62.5 Hz to 8 kHz). A trace
+// carries BAND_COUNT bands, which the host sets when compiling the shaders
+// (`TracedBands`): the octaves merged into that many groups of neighbours,
+// band b covering octaves [8b / BAND_COUNT, 8(b + 1) / BAND_COUNT). Fewer
+// bands make every path lighter; the synthesis on the host uses the same
+// grouping. It is a compile-time constant rather than a specialization
+// constant because paths are copied whole, which GLSL forbids for structs
+// with specialization-sized arrays.
+#ifndef TRACED_BAND_COUNT
+#error "The host must define TRACED_BAND_COUNT, in [1, 8]"
+#endif
+const uint OCTAVE_COUNT = 8u;
+const float LOWEST_OCTAVE_HZ = 62.5;
+const uint BAND_COUNT = TRACED_BAND_COUNT;
 
-// Real amplitudes per band.
-BandAmplitude realAmplitude(vec4 low, vec4 high) {
-    return BandAmplitude(low, high, vec4(0.0), vec4(0.0));
+// First octave of `band`; the band ends where band + 1 starts.
+uint bandFirstOctave(uint band) {
+    return band * OCTAVE_COUNT / BAND_COUNT;
 }
 
-// Amplitudes of the given magnitude and phase per band.
-BandAmplitude polarAmplitude(vec4 magnitude_low, vec4 magnitude_high, vec4 phase_low, vec4 phase_high) {
-    return BandAmplitude(
-        magnitude_low * cos(phase_low),
-        magnitude_high * cos(phase_high),
-        magnitude_low * sin(phase_low),
-        magnitude_high * sin(phase_high)
-    );
+// Centre of a band: the geometric mean of the octave centres it covers.
+float bandCenterHz(uint band) {
+    uint first = bandFirstOctave(band);
+    uint last = bandFirstOctave(band + 1u) - 1u;
+    return LOWEST_OCTAVE_HZ * exp2(0.5 * float(first + last));
+}
+
+struct BandAmplitude {
+    float re[BAND_COUNT];
+    float im[BAND_COUNT];
+};
+
+// The same real amplitude in every band.
+BandAmplitude uniformAmplitude(float value) {
+    BandAmplitude a;
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        a.re[band] = value;
+        a.im[band] = 0.0;
+    }
+    return a;
 }
 
 // Scales every band by its own real factor.
-BandAmplitude scaled(BandAmplitude a, vec4 low, vec4 high) {
-    return BandAmplitude(a.re_low * low, a.re_high * high, a.im_low * low, a.im_high * high);
+BandAmplitude scaled(BandAmplitude a, float factors[BAND_COUNT]) {
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        a.re[band] *= factors[band];
+        a.im[band] *= factors[band];
+    }
+    return a;
 }
 
 BandAmplitude scaled(BandAmplitude a, float factor) {
-    return BandAmplitude(a.re_low * factor, a.re_high * factor, a.im_low * factor, a.im_high * factor);
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        a.re[band] *= factor;
+        a.im[band] *= factor;
+    }
+    return a;
 }
 
 // Band-by-band complex product.
 BandAmplitude multiplied(BandAmplitude a, BandAmplitude b) {
-    return BandAmplitude(
-        a.re_low * b.re_low - a.im_low * b.im_low,
-        a.re_high * b.re_high - a.im_high * b.im_high,
-        a.re_low * b.im_low + a.im_low * b.re_low,
-        a.re_high * b.im_high + a.im_high * b.re_high
-    );
+    BandAmplitude product;
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        product.re[band] = a.re[band] * b.re[band] - a.im[band] * b.im[band];
+        product.im[band] = a.re[band] * b.im[band] + a.im[band] * b.re[band];
+    }
+    return product;
 }
 
-// Squared magnitude (energy) of bands 0-3 and 4-7.
-vec4 powerLow(BandAmplitude a) {
-    return a.re_low * a.re_low + a.im_low * a.im_low;
+// Squared magnitude (energy) of one band.
+float bandPower(BandAmplitude a, uint band) {
+    return a.re[band] * a.re[band] + a.im[band] * a.im[band];
 }
 
-vec4 powerHigh(BandAmplitude a) {
-    return a.re_high * a.re_high + a.im_high * a.im_high;
+// Energy of the strongest band.
+float strongestPower(BandAmplitude a) {
+    float strongest = 0.0;
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        strongest = max(strongest, bandPower(a, band));
+    }
+    return strongest;
 }
 
 bool finiteAmplitude(BandAmplitude a) {
-    return !any(isnan(a.re_low)) && !any(isinf(a.re_low))
-        && !any(isnan(a.re_high)) && !any(isinf(a.re_high))
-        && !any(isnan(a.im_low)) && !any(isinf(a.im_low))
-        && !any(isnan(a.im_high)) && !any(isinf(a.im_high));
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        if (isnan(a.re[band]) || isinf(a.re[band]) || isnan(a.im[band]) || isinf(a.im[band])) {
+            return false;
+        }
+    }
+    return true;
 }

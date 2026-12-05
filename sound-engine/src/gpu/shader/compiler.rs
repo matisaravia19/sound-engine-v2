@@ -1,16 +1,18 @@
-use super::{BUNDLED_SHADER_SOURCES, SHADER_ENTRY_POINT, ShaderStage};
+use super::{BUNDLED_SHADER_SOURCES, SHADER_ENTRY_POINT, ShaderDefine, ShaderStage};
 use crate::core::error::{ErrorCode, SoundError, SoundResult};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Compiles verified bundled bytes or a caller-owned file in an owned workspace.
+/// Compiles verified bundled bytes or a caller-owned file in an owned workspace,
+/// with each `(name, value)` of `defines` set as a preprocessor macro.
 /// The workspace attempts cleanup on success and every error path.
 pub(super) fn compile(
     source_path: &Path,
     stage: ShaderStage,
     bundled_source: Option<usize>,
+    defines: &[ShaderDefine],
 ) -> SoundResult<Vec<u32>> {
     let workspace = CompilerWorkspace::new()?;
     let compiler_source = match bundled_source {
@@ -29,7 +31,13 @@ pub(super) fn compile(
     let output = command
         .args(["-V", "--target-env", "vulkan1.3", "-S"])
         .arg(stage.glslang_suffix())
-        .args(["-e", SHADER_ENTRY_POINT, "-o"])
+        .args(["-e", SHADER_ENTRY_POINT])
+        .args(
+            defines
+                .iter()
+                .map(|define| format!("-D{}={}", define.name, define.value)),
+        )
+        .arg("-o")
         .arg(&output_path)
         .arg(&compiler_source)
         .output()

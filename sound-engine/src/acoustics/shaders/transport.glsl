@@ -2,7 +2,7 @@
 // loop is defined in path_loop.glsl and ray generation. Miss and closest-hit
 // stages return compact data; they never continue a path or write the IR.
 //
-// The model: every path carries a complex pressure amplitude per octave band,
+// The model: every path carries a complex pressure amplitude per traced band,
 // every interaction changes it, and every arrival is added into the IR at its
 // delay. Nothing has a detection volume; the point source is reached by
 // explicit connections.
@@ -44,7 +44,7 @@ bool traceVisibility(
     float distance_to_source,
     out BandAmplitude transmittance
 ) {
-    transmittance = realAmplitude(vec4(1.0), vec4(1.0));
+    transmittance = uniformAmplitude(1.0);
     if (distance_to_source <= 2.0 * RAY_EPSILON) {
         return true;
     }
@@ -57,7 +57,7 @@ bool traceVisibility(
     // tmin skips the offset origin's immediate neighborhood. Reducing tmax by
     // the same tolerance prevents geometry at the source endpoint from
     // incorrectly classifying the connection as blocked.
-    visibility_payload.transmittance = realAmplitude(vec4(1.0), vec4(1.0));
+    visibility_payload.transmittance = uniformAmplitude(1.0);
     visibility_payload.occluded = 1u;
     traceRayEXT(
         tlas,

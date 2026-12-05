@@ -74,6 +74,7 @@ fn measure_gpu() -> SoundResult<()> {
             minimum_throughput: 0.0,
             sampling_seed: 0,
             air: Some(AirConditions::STANDARD),
+            band_count: 8,
         },
         cache: Default::default(),
         head_model: Default::default(),

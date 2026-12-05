@@ -20,7 +20,7 @@ layout(location = 1) rayPayloadInEXT VisibilityPayload payload;
 
 void main() {
     SceneObject object = scene_objects.objects[gl_InstanceCustomIndexEXT];
-    SceneMaterial material = scene_materials.materials[object.material_index];
+    SceneMaterial material = loadMaterial(object.material_index);
     vec3 p0;
     vec3 p1;
     vec3 p2;

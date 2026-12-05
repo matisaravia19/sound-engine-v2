@@ -26,13 +26,12 @@ fn bundled_shaders_reuse_modules_and_preserve_handles_after_appends() {
     );
 
     let first_module = gpu.shaders().shader_module(first).unwrap();
+    let miss_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/acoustics/shaders/visibility.rmiss.glsl");
+    let bands = |count: usize| [ShaderDefine::new("TRACED_BAND_COUNT", count)];
     let miss = gpu
         .shaders()
-        .load_glsl_file(
-            ShaderStage::RayMiss,
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("src/acoustics/shaders/visibility.rmiss.glsl"),
-        )
+        .load_glsl_file_with_defines(ShaderStage::RayMiss, &miss_path, &bands(8))
         .unwrap();
     assert_ne!(first, miss);
     assert_ne!(first_module, gpu.shaders().shader_module(miss).unwrap());
@@ -56,6 +55,35 @@ fn bundled_shaders_reuse_modules_and_preserve_handles_after_appends() {
             .compile_count
             .load(std::sync::atomic::Ordering::Relaxed),
         2
+    );
+    // The same source with the same defines is reused; other defines compile
+    // anew.
+    assert_eq!(
+        gpu.shaders()
+            .load_glsl_file_with_defines(ShaderStage::RayMiss, &miss_path, &bands(8))
+            .unwrap(),
+        miss
+    );
+    assert_ne!(
+        gpu.shaders()
+            .load_glsl_file_with_defines(ShaderStage::RayMiss, &miss_path, &bands(4))
+            .unwrap(),
+        miss
+    );
+    assert_eq!(
+        gpu.shaders()
+            .compile_count
+            .load(std::sync::atomic::Ordering::Relaxed),
+        3
+    );
+    assert!(
+        gpu.shaders()
+            .load_glsl_file_with_defines(
+                ShaderStage::RayMiss,
+                &miss_path,
+                &[ShaderDefine::new("TRACED_BAND_COUNT", "8 -o x")],
+            )
+            .is_err()
     );
 
     let missing = ShaderId(usize::MAX);

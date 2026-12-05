@@ -40,7 +40,7 @@ void main() {
     path.vertex = pc.listener_position;
     path.direction = direction;
     path.listener_direction = direction;
-    path.amplitude = realAmplitude(vec4(1.0), vec4(1.0));
+    path.amplitude = uniformAmplitude(1.0);
     path.distance = 0.0;
     path.spreading_start = 0.0;
     path.random_state = hashState(ray_index ^ pc.sampling_seed ^ 0xa511e9b3u);

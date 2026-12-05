@@ -84,10 +84,8 @@ bool takeWaiting(out ListenerPath branch) {
 }
 
 bool canTracePath(ListenerPath path) {
-    vec4 strongest = max(powerLow(path.amplitude), powerHigh(path.amplitude));
-    float strongest_band = max(max(strongest.x, strongest.y), max(strongest.z, strongest.w));
-    return finiteFloat(strongest_band)
-        && strongest_band >= pc.minimum_throughput
+    return finiteAmplitude(path.amplitude)
+        && strongestPower(path.amplitude) >= pc.minimum_throughput
         && finiteVector(path.origin)
         && finiteVector(path.direction)
         && path.distance < pc.maximum_path_length;
@@ -121,19 +119,17 @@ void settleBend(inout ListenerPath path) {
     if (path.bend_to_edge <= 0.0) {
         return;
     }
-    vec4 bend_low;
-    vec4 bend_high;
+    float bend[BAND_COUNT];
     float widening;
     edgeBendSettle(
         path.bend_passing,
         path.bend_to_edge,
         path.distance - path.spreading_start - path.bend_to_edge,
         path.ray_solid_angle,
-        bend_low,
-        bend_high,
+        bend,
         widening
     );
-    path.amplitude = scaled(path.amplitude, bend_low, bend_high);
+    path.amplitude = scaled(path.amplitude, bend);
     path.ray_solid_angle *= widening;
     path.bend_to_edge = 0.0;
 }
@@ -155,8 +151,7 @@ void connectSurfaceToSource(
     }
     vec3 origin = path.vertex + normal * RAY_EPSILON;
 
-    vec4 weight_low;
-    vec4 weight_high;
+    float weights[BAND_COUNT];
     float mirror_length;
     specularWeights(
         path.vertex,
@@ -164,26 +159,21 @@ void connectSurfaceToSource(
         path.direction,
         path.distance - path.spreading_start,
         path.ray_solid_angle,
-        weight_low,
-        weight_high,
+        weights,
         mirror_length
     );
-    if (any(greaterThan(max(weight_low, weight_high), vec4(0.0)))) {
+    if (anyPositive(weights)) {
         connectToSource(
             path,
             origin,
             path.spreading_start + mirror_length,
-            scaled(
-                multiplied(path.amplitude, specularAmplitude(material)),
-                weight_low * normalization,
-                weight_high * normalization
-            )
+            scaled(scaled(multiplied(path.amplitude, specularAmplitude(material)), weights), normalization)
         );
     }
 
-    vec4 diffuse_low = diffuseAmplitudeLow(material);
-    vec4 diffuse_high = diffuseAmplitudeHigh(material);
-    if (any(greaterThan(max(diffuse_low, diffuse_high), vec4(0.0)))) {
+    float diffuse[BAND_COUNT];
+    diffuseAmplitude(material, diffuse);
+    if (anyPositive(diffuse)) {
         float cos_out = dot(to_source, normal) / source_distance;
         float lambert = sqrt(cos_out / PI) / source_distance;
         float weight = randomSign(path.random_state) * lambert * normalization;
@@ -191,7 +181,7 @@ void connectSurfaceToSource(
             path,
             origin,
             path.distance + source_distance,
-            scaled(scaled(path.amplitude, diffuse_low, diffuse_high), weight)
+            scaled(scaled(path.amplitude, diffuse), weight)
         );
     }
 }
@@ -353,8 +343,10 @@ bool continueFromSurface(
         vec3 direction = cosineHemisphereDirection(normal, diffuse.random_state);
         float cos_out = dot(direction, normal);
         if (finiteVector(direction) && cos_out > 0.0) {
+            float factors[BAND_COUNT];
+            diffuseAmplitude(material, factors);
             diffuse.amplitude = scaled(
-                scaled(diffuse.amplitude, diffuseAmplitudeLow(material), diffuseAmplitudeHigh(material)),
+                scaled(diffuse.amplitude, factors),
                 randomSign(diffuse.random_state) / diffuse_share
             );
             diffuse.direction = direction;
@@ -369,7 +361,7 @@ bool continueFromSurface(
     }
 
     BandAmplitude mirror = specularAmplitude(material);
-    if (!any(greaterThan(max(powerLow(mirror), powerHigh(mirror)), vec4(0.0)))) {
+    if (!(strongestPower(mirror) > 0.0)) {
         return false;
     }
     path.amplitude = multiplied(path.amplitude, mirror);
@@ -425,7 +417,7 @@ bool tracePathStep(inout ListenerPath path, float normalization) {
     }
 
     vec3 normal = normalizeOrZero(hit.world_normal);
-    SceneMaterial material = scene_materials.materials[hit.data_id];
+    SceneMaterial material = loadMaterial(hit.data_id);
     bool entering = dot(normal, path.direction) < 0.0;
     // A path inside a transmissive object was transmitted on entering it;
     // it leaves without another interaction, so the object counts once.

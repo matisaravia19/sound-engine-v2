@@ -207,6 +207,7 @@ fn config(listener_ray_count: u32, max_bounces: u32) -> AcousticPipelineConfig {
             minimum_throughput: 1.0e-6,
             sampling_seed: 7,
             air: None,
+            band_count: 8,
         },
         head_model: Default::default(),
     }

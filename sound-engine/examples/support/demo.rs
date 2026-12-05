@@ -26,6 +26,7 @@ pub fn engine_config() -> EngineConfig {
             minimum_throughput: 1.0e-6,
             sampling_seed: 0,
             air: Some(AirConditions::STANDARD),
+            band_count: 8,
         },
         cache: IrCacheConfig::default(),
         head_model: Default::default(),

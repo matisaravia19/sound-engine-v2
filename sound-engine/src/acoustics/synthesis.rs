@@ -1,6 +1,6 @@
 //! Turns the traced amplitude histogram into a time-domain pressure IR.
 //!
-//! Every arrival adds its complex pressure per octave band into the sample of
+//! Every arrival adds its complex pressure per traced band into the sample of
 //! its delay, so the histogram already is the IR, one complex signal per band.
 //! Synthesis only turns each band into a real signal and sums the bands:
 //! - A band value a = A e^(j phi) is a pulse x shifted by phi, which is
@@ -11,53 +11,31 @@
 //!   single impulse.
 
 use super::IrSample;
+use super::bands::{AMPLITUDE_CHANNELS, AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, TracedBands};
 
-/// Octave band centres in hertz carried by every path, shared with per-band
-/// materials. Must match `BAND_CENTER_HZ` in the acoustic shaders.
-pub(crate) const BAND_CENTER_HZ: [f32; BAND_COUNT] = crate::scene::BAND_CENTERS_HZ;
-
-/// Number of frequency bands carried by every path.
-pub(crate) const BAND_COUNT: usize = crate::scene::BAND_COUNT;
-
-/// Part of a deposited amplitude holding its real values.
-pub(crate) const AMPLITUDE_REAL: usize = 0;
-
-/// Part of a deposited amplitude holding its imaginary values.
-pub(crate) const AMPLITUDE_IMAGINARY: usize = 1;
-
-/// Output channels stored per sample; mono uses only the first.
-pub(crate) const AMPLITUDE_CHANNELS: usize = 2;
-
-/// Floats per sample in the amplitude histogram: channels x parts x bands.
-pub(crate) const AMPLITUDE_VALUES_PER_SAMPLE: usize = AMPLITUDE_CHANNELS * 2 * BAND_COUNT;
-
-/// Index of one band value in the histogram, matching `amplitudeIndex` in the shaders.
-pub(crate) fn amplitude_index(sample: usize, channel: usize, part: usize, band: usize) -> usize {
-    ((sample * AMPLITUDE_CHANNELS + channel) * 2 + part) * BAND_COUNT + band
-}
-
-/// Synthesizes `sample_count` stereo pressure samples from a band amplitude
-/// histogram laid out as [`amplitude_index`] describes.
+/// Synthesizes `sample_count` stereo pressure samples from a histogram of
+/// `bands`, laid out as [`TracedBands::amplitude_index`] describes.
 pub(crate) fn synthesize(
     amplitude: &[f32],
     sample_count: usize,
     sample_rate: u32,
+    bands: TracedBands,
 ) -> Vec<IrSample> {
-    assert!(amplitude.len() >= sample_count * AMPLITUDE_VALUES_PER_SAMPLE);
+    assert!(amplitude.len() >= sample_count * bands.values_per_sample());
     let mut samples = vec![IrSample::zero(); sample_count];
     for channel in 0..AMPLITUDE_CHANNELS {
         let has_sound = (0..sample_count).any(|sample| {
-            (0..2 * BAND_COUNT).any(|offset| {
-                amplitude[amplitude_index(sample, channel, AMPLITUDE_REAL, 0) + offset] != 0.0
+            (0..2 * bands.count()).any(|offset| {
+                amplitude[bands.amplitude_index(sample, channel, AMPLITUDE_REAL, 0) + offset] != 0.0
             })
         });
         if !has_sound {
             continue;
         }
-        let bands: Vec<Vec<f32>> = (0..BAND_COUNT)
-            .map(|band| band_pressure(amplitude, sample_count, sample_rate, channel, band))
+        let signals: Vec<Vec<f32>> = (0..bands.count())
+            .map(|band| band_pressure(amplitude, sample_count, sample_rate, channel, bands, band))
             .collect();
-        let pressure = combine_bands(&bands, sample_rate);
+        let pressure = combine_bands(&signals, bands, sample_rate);
         for (sample, value) in samples.iter_mut().zip(pressure) {
             if channel == 0 {
                 sample.left = value;
@@ -76,15 +54,21 @@ fn band_pressure(
     sample_count: usize,
     sample_rate: u32,
     channel: usize,
+    bands: TracedBands,
     band: usize,
 ) -> Vec<f32> {
     let part = |part| -> Vec<f32> {
         (0..sample_count)
-            .map(|sample| amplitude[amplitude_index(sample, channel, part, band)])
+            .map(|sample| amplitude[bands.amplitude_index(sample, channel, part, band)])
             .collect()
     };
     let mut pressure = part(AMPLITUDE_REAL);
-    subtract_hilbert(&mut pressure, &part(AMPLITUDE_IMAGINARY), sample_rate, band);
+    subtract_hilbert(
+        &mut pressure,
+        &part(AMPLITUDE_IMAGINARY),
+        sample_rate,
+        bands.center_hz(band),
+    );
     pressure
 }
 
@@ -93,8 +77,8 @@ fn band_pressure(
 /// eight periods of the band centre with a Hann taper. The band filter
 /// applied afterwards hides the cut. Only nonzero samples cost anything, and
 /// only arrivals with a phase have them.
-fn subtract_hilbert(pressure: &mut [f32], imaginary: &[f32], sample_rate: u32, band: usize) {
-    let half_length = (8.0 * sample_rate as f32 / BAND_CENTER_HZ[band]).round() as usize;
+fn subtract_hilbert(pressure: &mut [f32], imaginary: &[f32], sample_rate: u32, center_hz: f32) {
+    let half_length = (8.0 * sample_rate as f32 / center_hz).round() as usize;
     for (center, &value) in imaginary.iter().enumerate() {
         if value == 0.0 {
             continue;
@@ -115,17 +99,18 @@ fn subtract_hilbert(pressure: &mut [f32], imaginary: &[f32], sample_rate: u32, b
 
 /// Sums band signals through complementary zero-phase filters.
 ///
-/// With L_k the lowpass at the crossover between bands k-1 and k, band 0 is
-/// filtered by L_1, band b by L_{b+1} - L_b and the top band by 1 - L_7.
-/// Regrouping the sum by filter, sum_b H_b s_b = s_7 + sum_k L_k (s_{k-1} - s_k),
-/// which needs one lowpass per crossover and is exactly s for equal bands.
-fn combine_bands(bands: &[Vec<f32>], sample_rate: u32) -> Vec<f32> {
-    let mut output = bands[BAND_COUNT - 1].clone();
-    for crossover in 1..BAND_COUNT {
-        let cutoff = (BAND_CENTER_HZ[crossover - 1] * BAND_CENTER_HZ[crossover]).sqrt();
-        let mut difference: Vec<f32> = bands[crossover - 1]
+/// With L_k the lowpass at the crossover between bands k-1 and k (the
+/// octave edge between them), band 0 is filtered by L_1, band b by
+/// L_{b+1} - L_b and the top band by 1 - L_{n-1}. Regrouping the sum by
+/// filter, sum_b H_b s_b = s_{n-1} + sum_k L_k (s_{k-1} - s_k), which needs
+/// one lowpass per crossover and is exactly s for equal bands.
+fn combine_bands(signals: &[Vec<f32>], bands: TracedBands, sample_rate: u32) -> Vec<f32> {
+    let mut output = signals[bands.count() - 1].clone();
+    for crossover in 1..bands.count() {
+        let cutoff = bands.crossover_hz(crossover);
+        let mut difference: Vec<f32> = signals[crossover - 1]
             .iter()
-            .zip(&bands[crossover])
+            .zip(&signals[crossover])
             .map(|(lower, upper)| lower - upper)
             .collect();
         if difference.iter().all(|value| *value == 0.0) {

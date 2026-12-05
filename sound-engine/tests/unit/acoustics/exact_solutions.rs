@@ -17,12 +17,13 @@
 //! valid or not, keeps its surface crossings at least `FRESNEL_MARGIN` radii
 //! from every quad boundary. Other bands are printed, not checked.
 
-use super::synthesis::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, BAND_COUNT, amplitude_index};
+use super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, TracedBands};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
 use crate::core::units::SPEED_OF_SOUND_METERS_PER_SECOND;
 use crate::gpu::backend::VkBackend;
+use crate::scene::BAND_COUNT;
 use crate::scene::{
     BAND_CENTERS_HZ, Material, MeshAsset, SceneDescription, SceneManager, SceneObject,
 };
@@ -630,6 +631,7 @@ fn pipeline(gpu: &VkBackend, rays: u32, bounces: u32, seed: u32) -> SoundResult<
                 minimum_throughput: 0.0,
                 sampling_seed: seed,
                 air: None,
+                band_count: 8,
             },
             head_model: HeadModelConfig::default(),
         },
@@ -715,8 +717,12 @@ fn run(
     .canonicalized()?;
     let histogram = pipeline.trace_band_amplitude(gpu, &mut manager, &query)?;
     let traced = |sample: usize, band: usize| Complex {
-        re: f64::from(histogram[amplitude_index(sample, 0, AMPLITUDE_REAL, band)]),
-        im: f64::from(histogram[amplitude_index(sample, 0, AMPLITUDE_IMAGINARY, band)]),
+        re: f64::from(
+            histogram[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, band)],
+        ),
+        im: f64::from(
+            histogram[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_IMAGINARY, band)],
+        ),
     };
 
     let reference = reference(&case.layout, case.source, case.listener, bounces);
