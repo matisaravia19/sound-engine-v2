@@ -1,27 +1,49 @@
+use super::super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, BandHistogram, TracedBands};
 use super::*;
 
 const RATE: u32 = 48_000;
 
-fn histogram(samples: usize) -> Vec<f32> {
-    vec![0.0; samples * TracedBands::OCTAVES.values_per_sample()]
+fn synthesis(gpu: &VkBackend, band_count: u32, samples: usize) -> GpuSynthesis {
+    let rows = BandRows::new(TracedBands::new(band_count).unwrap(), samples, RATE);
+    GpuSynthesis::new(gpu, rows, RATE).unwrap()
 }
 
-/// Adds a complex amplitude of the given magnitude and phase to `bands`.
-fn deposit(amplitude: &mut [f32], sample: usize, bands: &[usize], magnitude: f32, phase: f32) {
+/// Adds a complex amplitude of the given magnitude and phase to `bands` of
+/// one ear.
+fn deposit(
+    histogram: &mut BandHistogram,
+    sample: usize,
+    channel: usize,
+    bands: &[usize],
+    magnitude: f32,
+    phase: f32,
+) {
     for &band in bands {
-        amplitude[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, band)] +=
-            magnitude * phase.cos();
-        amplitude[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_IMAGINARY, band)] +=
-            magnitude * phase.sin();
+        histogram.add(
+            sample,
+            channel,
+            AMPLITUDE_REAL,
+            band,
+            magnitude * phase.cos(),
+        );
+        histogram.add(
+            sample,
+            channel,
+            AMPLITUDE_IMAGINARY,
+            band,
+            magnitude * phase.sin(),
+        );
     }
 }
 
-fn all_bands() -> Vec<usize> {
-    (0..TracedBands::OCTAVES.count()).collect()
+fn all_bands(synthesis: &GpuSynthesis) -> Vec<usize> {
+    (0..synthesis.rows().bands().count()).collect()
 }
 
-fn left(amplitude: &[f32], samples: usize) -> Vec<f32> {
-    synthesize(amplitude, samples, RATE, TracedBands::OCTAVES)
+fn left(gpu: &VkBackend, synthesis: &mut GpuSynthesis, histogram: &BandHistogram) -> Vec<f32> {
+    synthesis
+        .synthesize_histogram(gpu, histogram)
+        .unwrap()
         .iter()
         .map(|sample| sample.left)
         .collect()
@@ -49,48 +71,54 @@ fn spectral_phase(signal: &[f32], frequency: f32) -> f64 {
 }
 
 #[test]
+#[ignore = "requires Vulkan; run hardware tests serially"]
 fn equal_band_amplitudes_become_a_single_impulse() {
-    let mut amplitude = histogram(256);
-    deposit(&mut amplitude, 100, &all_bands(), 0.5, 0.0);
-    let ir = synthesize(&amplitude, 256, RATE, TracedBands::OCTAVES);
-    for (index, sample) in ir.iter().enumerate() {
-        let expected = if index == 100 {
-            0.5
-        } else {
-            0.0
-        };
-        assert!(
-            (sample.left - expected).abs() < 1.0e-5,
-            "sample {index}: {}",
-            sample.left
-        );
-        assert_eq!(sample.right, 0.0);
+    let gpu = VkBackend::new().unwrap();
+    for count in [8, 5, 3, 1] {
+        let mut synthesis = synthesis(&gpu, count, 256);
+        let mut histogram = BandHistogram::zeroed(synthesis.rows());
+        deposit(&mut histogram, 100, 0, &all_bands(&synthesis), 0.5, 0.0);
+        let ir = synthesis.synthesize_histogram(&gpu, &histogram).unwrap();
+        for (index, sample) in ir.iter().enumerate() {
+            let expected = if index == 100 {
+                0.5
+            } else {
+                0.0
+            };
+            assert!(
+                (sample.left - expected).abs() < 1.0e-5,
+                "{count} bands, sample {index}: {}",
+                sample.left
+            );
+            assert!(sample.right.abs() < 1.0e-6, "{count} bands, right {index}");
+        }
     }
 }
 
 #[test]
+#[ignore = "requires Vulkan; run hardware tests serially"]
 fn arrivals_add_up_linearly() {
     // Arrivals in the same sample add, and a negative one subtracts.
-    let mut amplitude = histogram(4_096);
-    deposit(&mut amplitude, 100, &all_bands(), 0.3, 0.0);
-    deposit(&mut amplitude, 100, &all_bands(), 0.2, 0.0);
-    deposit(
-        &mut amplitude,
-        3_000,
-        &all_bands(),
-        0.25,
-        std::f32::consts::PI,
-    );
-    let ir = left(&amplitude, 4_096);
+    let gpu = VkBackend::new().unwrap();
+    let mut synthesis = synthesis(&gpu, 8, 4_096);
+    let bands = all_bands(&synthesis);
+    let mut histogram = BandHistogram::zeroed(synthesis.rows());
+    deposit(&mut histogram, 100, 0, &bands, 0.3, 0.0);
+    deposit(&mut histogram, 100, 0, &bands, 0.2, 0.0);
+    deposit(&mut histogram, 3_000, 0, &bands, 0.25, std::f32::consts::PI);
+    let ir = left(&gpu, &mut synthesis, &histogram);
     assert!((ir[100] - 0.5).abs() < 1.0e-5, "{}", ir[100]);
     assert!((ir[3_000] + 0.25).abs() < 1.0e-5, "{}", ir[3_000]);
 }
 
 #[test]
+#[ignore = "requires Vulkan; run hardware tests serially"]
 fn single_band_amplitude_stays_in_its_band() {
-    let mut amplitude = histogram(8_192);
-    deposit(&mut amplitude, 4_000, &[4], 1.0, 0.0);
-    let ir = left(&amplitude, 8_192);
+    let gpu = VkBackend::new().unwrap();
+    let mut synthesis = synthesis(&gpu, 8, 8_192);
+    let mut histogram = BandHistogram::zeroed(synthesis.rows());
+    deposit(&mut histogram, 4_000, 0, &[4], 1.0, 0.0);
+    let ir = left(&gpu, &mut synthesis, &histogram);
     // The band filters sum to one but overlap, so they interpolate amplitude
     // between band centres: a lone band peaks at 0.8 - 0.2 = 0.6 at its centre.
     let in_band = spectral_magnitude(&ir, 1_000.0);
@@ -104,24 +132,18 @@ fn single_band_amplitude_stays_in_its_band() {
 }
 
 #[test]
+#[ignore = "requires Vulkan; run hardware tests serially"]
 fn a_quarter_cycle_phase_keeps_band_magnitude_in_quadrature() {
     // A 90-degree lag at 1 kHz: same band magnitude, orthogonal waveform.
-    let reference = {
-        let mut amplitude = histogram(8_192);
-        deposit(&mut amplitude, 4_000, &[4], 1.0, 0.0);
-        left(&amplitude, 8_192)
+    let gpu = VkBackend::new().unwrap();
+    let mut synthesis = synthesis(&gpu, 8, 8_192);
+    let mut run = |phase: f32| {
+        let mut histogram = BandHistogram::zeroed(synthesis.rows());
+        deposit(&mut histogram, 4_000, 0, &[4], 1.0, phase);
+        left(&gpu, &mut synthesis, &histogram)
     };
-    let shifted = {
-        let mut amplitude = histogram(8_192);
-        deposit(
-            &mut amplitude,
-            4_000,
-            &[4],
-            1.0,
-            -std::f32::consts::FRAC_PI_2,
-        );
-        left(&amplitude, 8_192)
-    };
+    let reference = run(0.0);
+    let shifted = run(-std::f32::consts::FRAC_PI_2);
     let ratio = spectral_magnitude(&shifted, 1_000.0) / spectral_magnitude(&reference, 1_000.0);
     assert!((ratio - 1.0).abs() < 0.02, "magnitude ratio {ratio}");
     let dot: f32 = reference.iter().zip(&shifted).map(|(a, b)| a * b).sum();
@@ -135,8 +157,12 @@ fn a_quarter_cycle_phase_keeps_band_magnitude_in_quadrature() {
 }
 
 #[test]
-fn empty_histogram_is_silent() {
-    let ir = synthesize(&histogram(64), 64, RATE, TracedBands::OCTAVES);
+#[ignore = "requires Vulkan; run hardware tests serially"]
+fn empty_table_is_silent() {
+    let gpu = VkBackend::new().unwrap();
+    let mut synthesis = synthesis(&gpu, 8, 64);
+    let histogram = BandHistogram::zeroed(synthesis.rows());
+    let ir = synthesis.synthesize_histogram(&gpu, &histogram).unwrap();
     assert!(
         ir.iter()
             .all(|sample| sample.left == 0.0 && sample.right == 0.0)
@@ -144,25 +170,89 @@ fn empty_histogram_is_silent() {
 }
 
 #[test]
-fn equal_amplitudes_in_fewer_bands_also_become_a_single_impulse() {
-    for count in [1, 3, 5] {
-        let bands = TracedBands::new(count).unwrap();
-        let mut amplitude = vec![0.0; 256 * bands.values_per_sample()];
-        for band in 0..bands.count() {
-            amplitude[bands.amplitude_index(100, 0, AMPLITUDE_REAL, band)] = 0.5;
-        }
-        let ir = synthesize(&amplitude, 256, RATE, bands);
-        for (index, sample) in ir.iter().enumerate() {
-            let expected = if index == 100 {
-                0.5
-            } else {
-                0.0
-            };
-            assert!(
-                (sample.left - expected).abs() < 1.0e-4,
-                "{count} bands, sample {index}: {}",
-                sample.left
-            );
-        }
+#[ignore = "requires Vulkan; run hardware tests serially"]
+fn ears_are_synthesized_independently() {
+    // Both ears share one packed transform; neither may leak into the other,
+    // even for phase-shifted bands, whose spectra are not mirror-symmetric.
+    let gpu = VkBackend::new().unwrap();
+    let mut synthesis = synthesis(&gpu, 4, 2_048);
+    let mut one_ear = |channel: usize| {
+        let mut histogram = BandHistogram::zeroed(synthesis.rows());
+        deposit(&mut histogram, 500, channel, &[0, 2], 0.7, 1.0);
+        deposit(&mut histogram, 900, channel, &[1, 3], 0.4, -2.0);
+        synthesis.synthesize_histogram(&gpu, &histogram).unwrap()
+    };
+    let left_only = one_ear(0);
+    let right_only = one_ear(1);
+    let peak = left_only.iter().map(|s| s.left.abs()).fold(0.0, f32::max);
+    assert!(peak > 0.1);
+    for (left, right) in left_only.iter().zip(&right_only) {
+        assert!(
+            left.right.abs() < 1.0e-5 * peak.max(1.0),
+            "right leak {}",
+            left.right
+        );
+        assert!(
+            right.left.abs() < 1.0e-5 * peak.max(1.0),
+            "left leak {}",
+            right.left
+        );
+        assert!((left.left - right.right).abs() < 1.0e-5, "ears differ");
     }
+}
+
+#[test]
+#[ignore = "requires Vulkan; run hardware tests serially"]
+fn arrivals_at_the_end_do_not_wrap_to_the_start() {
+    // A phase-shifted lowest band has the slowest tail, fading as 1 / time
+    // both ways. The part past the row wraps to its start; with a row four
+    // times as long it does not reach the IR, so the difference between the
+    // two is the wrapped part. It must stay negligible next to the arrival.
+    let gpu = VkBackend::new().unwrap();
+    let samples = 4_096;
+    let head = |row_samples: usize| {
+        let mut synthesis = synthesis(&gpu, 8, row_samples);
+        let mut histogram = BandHistogram::zeroed(synthesis.rows());
+        deposit(
+            &mut histogram,
+            samples - 1,
+            0,
+            &[0],
+            1.0,
+            -std::f32::consts::FRAC_PI_2,
+        );
+        left(&gpu, &mut synthesis, &histogram)[..samples].to_vec()
+    };
+    let short = head(samples);
+    let long = head(4 * samples);
+    let wrapped = short
+        .iter()
+        .zip(&long)
+        .map(|(short, long)| (short - long).abs())
+        .fold(0.0, f32::max);
+    assert!(wrapped < 1.0e-4, "wrapped {wrapped}");
+}
+
+#[test]
+#[ignore = "requires Vulkan; run hardware tests serially"]
+fn ir_lengths_that_are_not_powers_of_two_keep_late_arrivals() {
+    let gpu = VkBackend::new().unwrap();
+    let samples = 3_001;
+    let mut synthesis = synthesis(&gpu, 8, samples);
+    let mut histogram = BandHistogram::zeroed(synthesis.rows());
+    deposit(
+        &mut histogram,
+        samples - 1,
+        0,
+        &all_bands(&synthesis),
+        0.5,
+        0.0,
+    );
+    let ir = left(&gpu, &mut synthesis, &histogram);
+    assert_eq!(ir.len(), samples);
+    assert!(
+        (ir[samples - 1] - 0.5).abs() < 1.0e-5,
+        "{}",
+        ir[samples - 1]
+    );
 }

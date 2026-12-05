@@ -30,6 +30,7 @@ struct FFIVkFFTConfiguration {
     uint64_t* bufferSize;
 
     uint64_t normalize;
+    uint64_t batches;
 };
 
 struct FFIVkFFTLaunchParams {
@@ -50,7 +51,7 @@ extern "C" {
 
         config.FFTdim = 1;
         config.size[0] = config_in->length;
-        config.numberBatches = 1;
+        config.numberBatches = config_in->batches;
 
         config.physicalDevice = config_in->physicalDevice;
         config.device = config_in->device;

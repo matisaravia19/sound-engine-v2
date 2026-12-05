@@ -6,7 +6,8 @@ use std::sync::Mutex;
 // VkFFT initializes/finalizes process-global glslang state during plan creation.
 static COMPILER_ACCESS: Mutex<()> = Mutex::new(());
 
-/// Owns a single one-dimensional complex FFT and the handle storage it retains.
+/// Owns a one-dimensional complex FFT, run over one or more back-to-back
+/// batches, and the handle storage it retains.
 /// Transform lengths are powers of two, matching the audio convolution pipeline.
 /// The caller must keep the Vulkan device and buffers alive, serialize recording,
 /// and finish submitted work before dropping the plan.
@@ -72,6 +73,7 @@ impl FFTPlanBuilder {
             queue: std::ptr::from_mut(&mut handle_storage.queue),
             command_pool: std::ptr::from_mut(&mut handle_storage.command_pool),
             fence: std::ptr::from_mut(&mut handle_storage.fence),
+            batches: 1,
             ..Default::default()
         };
 
@@ -131,10 +133,14 @@ impl FFTPlanBuilder {
         if !self.config.length.is_power_of_two() {
             return Err(FftError::UNSUPPORTED_LENGTH);
         }
+        if self.config.batches == 0 {
+            return Err(FftError::EMPTY_SIZE);
+        }
         let bytes = self
             .config
             .length
-            .checked_mul(std::mem::size_of::<[f32; 2]>() as u64)
+            .checked_mul(self.config.batches)
+            .and_then(|count| count.checked_mul(std::mem::size_of::<[f32; 2]>() as u64))
             .ok_or(FftError::INSUFFICIENT_STORAGE)?;
         if self.handles.buffer == 0 {
             return Err(FftError::EMPTY_BUFFER);
@@ -148,6 +154,13 @@ impl FFTPlanBuilder {
     /// Sets the complex sample count; `build` rejects zero and non-power-of-two lengths.
     pub fn with_length(mut self, length: u64) -> Self {
         self.config.length = length;
+        self
+    }
+
+    /// Sets how many transforms one launch runs. They lie back to back in the
+    /// buffer, `length` complex samples apart; the default is one.
+    pub fn with_batches(mut self, batches: u64) -> Self {
+        self.config.batches = batches;
         self
     }
 

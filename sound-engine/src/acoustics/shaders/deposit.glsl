@@ -11,14 +11,18 @@ void depositChannel(float sample_position, uint channel, BandAmplitude amplitude
         return;
     }
     uint sample_index = uint(floor(sample_position + 0.5));
-    uint real = amplitudeIndex(sample_index, channel, AMPLITUDE_REAL, 0u);
-    uint imaginary = amplitudeIndex(sample_index, channel, AMPLITUDE_IMAGINARY, 0u);
     for (uint band = 0u; band < BAND_COUNT; ++band) {
         if (amplitude.re[band] != 0.0) {
-            atomicAdd(ir_amplitude.values[real + band], amplitude.re[band]);
+            atomicAdd(
+                ir_amplitude.values[amplitudeIndex(sample_index, channel, AMPLITUDE_REAL, band)],
+                amplitude.re[band]
+            );
         }
         if (amplitude.im[band] != 0.0) {
-            atomicAdd(ir_amplitude.values[imaginary + band], amplitude.im[band]);
+            atomicAdd(
+                ir_amplitude.values[amplitudeIndex(sample_index, channel, AMPLITUDE_IMAGINARY, band)],
+                amplitude.im[band]
+            );
         }
     }
 }

@@ -32,6 +32,29 @@ fn configuration_rejects_missing_handles_and_short_buffers() {
 }
 
 #[test]
+fn batched_configuration_needs_a_buffer_for_every_batch() {
+    assert_eq!(
+        builder().with_batches(0).validate(),
+        Err(FftError::EMPTY_SIZE)
+    );
+    // Eight complex samples per batch, eight bytes each.
+    assert_eq!(
+        builder()
+            .with_batches(3)
+            .with_buffer(ash::vk::Buffer::from_raw(1), 191)
+            .validate(),
+        Err(FftError::EMPTY_BUFFER_SIZE)
+    );
+    assert_eq!(
+        builder()
+            .with_batches(3)
+            .with_buffer(ash::vk::Buffer::from_raw(1), 192)
+            .validate(),
+        Ok(())
+    );
+}
+
+#[test]
 fn configuration_rejects_unsupported_lengths_before_entering_native_code() {
     assert_eq!(
         builder().with_length(0).validate(),

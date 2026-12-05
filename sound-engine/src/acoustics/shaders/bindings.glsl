@@ -31,18 +31,15 @@ layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 const uint AMPLITUDE_REAL = 0;
 const uint AMPLITUDE_IMAGINARY = 1;
 
-// Complex pressure per traced band (amplitude.glsl) at sample resolution,
-// two channels per sample; synthesis.rs turns it into a pressure IR.
+// Complex pressure per traced band (amplitude.glsl) at sample resolution:
+// one row per ear and band, pc.row_length complex values long, which
+// synthesis.rs transforms in place into a pressure IR (BandRows in bands.rs).
 // Every arrival adds into it the same way, whatever its path. Float
 // storage-buffer atomics are a required device feature, so paths deposit
 // without an intermediate contribution list.
 layout(std430, set = 0, binding = 1) buffer AmplitudeBuffer {
     float values[];
 } ir_amplitude;
-
-uint amplitudeIndex(uint sample_index, uint channel, uint part, uint band) {
-    return ((sample_index * 2u + channel) * 2u + part) * BAND_COUNT + band;
-}
 
 // Separate payload locations prevent the compact visibility query from
 // clobbering the continuation result between sequential traceRayEXT calls
@@ -70,8 +67,15 @@ layout(push_constant) uniform PushConstants {
     // Index of the first listener ray in this dispatch: a trace is split
     // into slices so other GPU work can run between them.
     layout(offset = 84) uint ray_offset;
+    // Complex values per band row; samples past sample_count stay zero.
+    layout(offset = 88) uint row_length;
     // Energy absorption of air per meter for each traced band, at its
     // centre; slots past BAND_COUNT are unused. Pressure decays at half this
     // rate.
     layout(offset = 96) float air_absorption[OCTAVE_COUNT];
 } pc;
+
+// Index of one float in ir_amplitude, matching BandRows::index on the host.
+uint amplitudeIndex(uint sample_index, uint channel, uint part, uint band) {
+    return ((channel * BAND_COUNT + band) * pc.row_length + sample_index) * 2u + part;
+}

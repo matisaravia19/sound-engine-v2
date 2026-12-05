@@ -61,11 +61,24 @@ fn crossovers_lie_on_octave_edges_between_bands() {
 }
 
 #[test]
-fn histogram_stride_follows_the_band_count() {
-    let two = TracedBands::new(2).unwrap();
-    assert_eq!(two.values_per_sample(), 8);
-    assert_eq!(two.amplitude_index(0, 0, AMPLITUDE_REAL, 1), 1);
-    assert_eq!(two.amplitude_index(0, 0, AMPLITUDE_IMAGINARY, 0), 2);
-    assert_eq!(two.amplitude_index(0, 1, AMPLITUDE_REAL, 0), 4);
-    assert_eq!(two.amplitude_index(1, 0, AMPLITUDE_REAL, 0), 8);
+fn rows_are_padded_to_a_power_of_two_past_the_ir() {
+    let bands = TracedBands::new(2).unwrap();
+    // Eight periods of 62.5 Hz at 48 kHz are 6144 samples.
+    assert_eq!(BandRows::new(bands, 48_000, 48_000).row_length(), 65_536);
+    assert_eq!(BandRows::new(bands, 58_000, 48_000).row_length(), 65_536);
+    assert_eq!(BandRows::new(bands, 60_000, 48_000).row_length(), 131_072);
+    assert_eq!(BandRows::new(bands, 256, 48_000).row_length(), 8_192);
+}
+
+#[test]
+fn each_ear_and_band_owns_one_row_in_time_order() {
+    let rows = BandRows::new(TracedBands::new(2).unwrap(), 256, 48_000);
+    let length = rows.row_length();
+    assert_eq!(rows.row_count(), 4);
+    assert_eq!(rows.value_count(), 4 * length * 2);
+    assert_eq!(rows.index(0, 0, AMPLITUDE_REAL, 0), 0);
+    assert_eq!(rows.index(0, 0, AMPLITUDE_IMAGINARY, 0), 1);
+    assert_eq!(rows.index(1, 0, AMPLITUDE_REAL, 0), 2);
+    assert_eq!(rows.index(0, 0, AMPLITUDE_REAL, 1), length * 2);
+    assert_eq!(rows.index(0, 1, AMPLITUDE_REAL, 0), 2 * length * 2);
 }

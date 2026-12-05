@@ -1,6 +1,6 @@
 //! Transmission through closed objects: once per object, on entering it.
 
-use super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, TracedBands};
+use super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
@@ -154,11 +154,7 @@ fn total_amplitude(
     Ok([AMPLITUDE_REAL, AMPLITUDE_IMAGINARY].map(|part| {
         std::array::from_fn(|band| {
             (0..IR_SAMPLES as usize)
-                .map(|sample| {
-                    f64::from(
-                        amplitude[TracedBands::OCTAVES.amplitude_index(sample, 0, part, band)],
-                    )
-                })
+                .map(|sample| f64::from(amplitude.value(sample, 0, part, band)))
                 .sum()
         })
     }))

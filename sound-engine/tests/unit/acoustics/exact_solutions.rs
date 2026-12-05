@@ -17,7 +17,7 @@
 //! valid or not, keeps its surface crossings at least `FRESNEL_MARGIN` radii
 //! from every quad boundary. Other bands are printed, not checked.
 
-use super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL, TracedBands};
+use super::bands::{AMPLITUDE_IMAGINARY, AMPLITUDE_REAL};
 use super::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery};
 use crate::core::config::*;
 use crate::core::error::SoundResult;
@@ -717,12 +717,8 @@ fn run(
     .canonicalized()?;
     let histogram = pipeline.trace_band_amplitude(gpu, &mut manager, &query)?;
     let traced = |sample: usize, band: usize| Complex {
-        re: f64::from(
-            histogram[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, band)],
-        ),
-        im: f64::from(
-            histogram[TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_IMAGINARY, band)],
-        ),
+        re: f64::from(histogram.value(sample, 0, AMPLITUDE_REAL, band)),
+        im: f64::from(histogram.value(sample, 0, AMPLITUDE_IMAGINARY, band)),
     };
 
     let reference = reference(&case.layout, case.source, case.listener, bounces);

@@ -1,14 +1,15 @@
-use super::bands::TracedBands;
+#[cfg(test)]
+use super::bands::BandHistogram;
+use super::bands::{BandRows, TracedBands};
 use super::spatial::ValidatedAcousticQuery;
-use super::synthesis::synthesize;
-use crate::acoustics::{
-    AcousticPipelineConfig, AcousticQuery, GpuIrSnapshot, IrSample, IrSnapshot,
-};
+use super::synthesis::GpuSynthesis;
+use crate::acoustics::{AcousticPipelineConfig, AcousticQuery, GpuIrSnapshot, IrSnapshot};
 use crate::core::config::OutputChannels;
 use crate::core::error::SoundResult;
 use crate::core::units::SPEED_OF_SOUND_METERS_PER_SECOND;
 use crate::gpu::backend::VkBackend;
 use crate::gpu::compute::BufferBarrierSpec;
+use crate::gpu::memory::BufferHandle;
 use crate::gpu::rt::{
     OwnedRtPipeline, RtDescriptorBindingSpec, RtDescriptorWrite, RtPipelineSpec,
     RtPushConstantSpec, RtShaderGroupSpec, RtTraceSpec,
@@ -17,7 +18,7 @@ use crate::gpu::shader::{ShaderDefine, ShaderStage};
 use crate::scene::SceneManager;
 use std::mem::size_of;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/shaders");
 
@@ -33,10 +34,9 @@ const RAYS_PER_SLICE: u32 = 16_384;
 /// traced complex band amplitudes.
 ///
 /// The ray-generation invocation owns all path state and deposits complex
-/// band amplitudes into a GPU histogram; the host then synthesizes the
-/// pressure IR
-/// (see `synthesis.rs`). The RT pipeline has recursion depth one because hit
-/// shaders only report compact traversal results.
+/// band amplitudes into a GPU band table, which the GPU then synthesizes
+/// into the pressure IR (see `synthesis.rs`). The RT pipeline has recursion
+/// depth one because hit shaders only report compact traversal results.
 /// Scenes own their traversal structures, so queries can share this pipeline
 /// without retaining or rebuilding another scene's geometry.
 pub struct AcousticPipeline {
@@ -44,6 +44,9 @@ pub struct AcousticPipeline {
     /// Bands the shaders were compiled for, from `config.tracing.band_count`.
     bands: TracedBands,
     listener_pipeline: OwnedRtPipeline,
+    /// Band table and synthesis, reserved by one IR build at a time: the
+    /// table is reused from the trace until the IR is copied out.
+    synthesis: Mutex<GpuSynthesis>,
 }
 
 #[repr(C)]
@@ -67,8 +70,10 @@ struct ListenerTracePushConstants {
     max_ild_db: f32,
     /// Index of the first listener ray in this dispatch (see `RAYS_PER_SLICE`).
     ray_offset: u32,
+    /// Complex values per band row of the table (`BandRows`).
+    row_length: u32,
     /// Aligns the following vec4 members to 16 bytes.
-    _pad: [f32; 2],
+    _pad: f32,
     /// Energy absorption of air per meter for each traced band; zero for
     /// lossless air and in the slots past the band count.
     air_absorption: [f32; crate::scene::BAND_COUNT],
@@ -130,7 +135,7 @@ impl AcousticPipeline {
                 },
             ],
             // The compact descriptor set contains only traversal state, the
-            // band amplitude histogram, and immutable scene lookup tables. There is no
+            // band table, and immutable scene lookup tables. There is no
             // per-ray hit or contribution storage.
             descriptor_bindings: vec![
                 RtDescriptorBindingSpec::acceleration_structure(0),
@@ -152,10 +157,17 @@ impl AcousticPipeline {
             specialization_constants: vec![(2 * config.tracing.max_bounces).max(1)],
         })?;
         let listener_pipeline = gpu.rt_context().own_pipeline(listener_pipeline);
+        let rows = BandRows::new(
+            bands,
+            config.sound.ir_num_samples as usize,
+            config.sound.sample_rate,
+        );
+        let synthesis = GpuSynthesis::new(gpu, rows, config.sound.sample_rate)?;
         Ok(Self {
             config,
             bands,
             listener_pipeline,
+            synthesis: Mutex::new(synthesis),
         })
     }
 
@@ -172,8 +184,8 @@ impl AcousticPipeline {
 
     /// Builds one GPU-resident time-domain pressure IR.
     ///
-    /// The IR is synthesized on the CPU from the traced band amplitudes and
-    /// uploaded, so the result is ready for GPU convolution.
+    /// The IR is synthesized on the GPU from the traced band amplitudes, so
+    /// it never leaves the device before convolution.
     pub fn build_ir_gpu(
         &self,
         gpu: &VkBackend,
@@ -191,35 +203,66 @@ impl AcousticPipeline {
         validated_query: ValidatedAcousticQuery,
     ) -> SoundResult<GpuIrSnapshot> {
         self.validate_backend(gpu)?;
-        let amplitude = self.trace_band_amplitude(gpu, scene, &validated_query)?;
-        let sample_count = self.config.sound.ir_num_samples;
-        let samples = synthesize(
-            &amplitude,
-            sample_count as usize,
-            self.config.sound.sample_rate,
-            self.bands,
-        );
+        let mut synthesis = self.lock_synthesis()?;
+        self.trace_into(
+            gpu,
+            scene,
+            &validated_query,
+            synthesis.band_table(),
+            synthesis.rows(),
+        )?;
+        let started = std::time::Instant::now();
+        let ir_buffer = Arc::new(synthesis.synthesize(gpu)?);
+        drop(synthesis);
+        if std::env::var_os("SOUND_ENGINE_TRACE_PROFILE").is_some() {
+            eprintln!(
+                "Synthesis: {:.3} ms",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+        }
         let gpu_scene = scene.sync_gpu_if_needed(gpu)?;
-        let bytes = u64::from(sample_count) * size_of::<IrSample>() as u64;
-        let ir_buffer = Arc::new(gpu.memory().create_storage_buffer(bytes)?);
-        gpu.memory().upload_typed(&ir_buffer, &samples)?;
         GpuIrSnapshot::from_validated_query(
             ir_buffer,
             self.config.sound.sample_rate,
-            sample_count,
+            self.config.sound.ir_num_samples,
             gpu_scene.version(),
             validated_query,
         )
     }
 
-    /// Traces a validated query into its complex band amplitude histogram,
-    /// laid out as `TracedBands::amplitude_index` describes.
+    /// Traces a validated query and downloads its band table, for tests.
+    #[cfg(test)]
     pub(super) fn trace_band_amplitude(
         &self,
         gpu: &VkBackend,
         scene: &mut SceneManager,
         validated_query: &ValidatedAcousticQuery,
-    ) -> SoundResult<Vec<f32>> {
+    ) -> SoundResult<BandHistogram> {
+        self.validate_backend(gpu)?;
+        let synthesis = self.lock_synthesis()?;
+        let rows = synthesis.rows();
+        self.trace_into(gpu, scene, validated_query, synthesis.band_table(), rows)?;
+        let mut values = vec![0.0_f32; rows.value_count()];
+        gpu.memory()
+            .download_typed(synthesis.band_table(), &mut values)?;
+        Ok(BandHistogram::from_values(rows, values))
+    }
+
+    fn lock_synthesis(&self) -> SoundResult<std::sync::MutexGuard<'_, GpuSynthesis>> {
+        self.synthesis.lock().map_err(|_| {
+            crate::core::error::SoundError::poisoned_lock("Synthesis lock is poisoned")
+        })
+    }
+
+    /// Clears `table` and traces a validated query into it, laid out as `rows`.
+    fn trace_into(
+        &self,
+        gpu: &VkBackend,
+        scene: &mut SceneManager,
+        validated_query: &ValidatedAcousticQuery,
+        table: &BufferHandle,
+        rows: BandRows,
+    ) -> SoundResult<()> {
         let query = validated_query.as_query();
         let ray_count = if self.config.tracing.max_bounces == 0 {
             1
@@ -231,12 +274,6 @@ impl AcousticPipeline {
         let started = std::time::Instant::now();
         let gpu_scene = scene.sync_gpu_if_needed(gpu)?;
         let scene_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let value_count =
-            self.config.sound.ir_num_samples as usize * self.bands.values_per_sample();
-        let bytes = (value_count * size_of::<f32>()) as u64;
-        let ir_buffer = Arc::new(gpu.memory().create_storage_buffer(bytes)?);
-
-        let allocation_ms = started.elapsed().as_secs_f64() * 1000.0;
 
         let mut air_absorption = [0.0; crate::scene::BAND_COUNT];
         if let Some(air) = self.config.tracing.air {
@@ -265,13 +302,14 @@ impl AcousticPipeline {
             head_radius_meters: self.config.head_model.head_radius_meters,
             max_ild_db: self.config.head_model.max_ild_db,
             ray_offset: 0,
-            _pad: [0.0; 2],
+            row_length: rows.row_length() as u32,
+            _pad: 0.0,
             air_absorption,
         };
         // The rays go out in slices, each submitted and awaited on its own:
         // the GPU runs one queue in order, so between slices other work, such
         // as the audio convolution, gets its turn instead of waiting for the
-        // whole trace. Every slice adds into the same histogram, so the result
+        // whole trace. Every slice adds into the same table, so the result
         // does not depend on the slicing.
         let mut slices = 0;
         let mut offset = 0;
@@ -285,12 +323,12 @@ impl AcousticPipeline {
                 gpu.compute().submit_compute(|command_buffer| {
                     if first {
                         gpu.memory()
-                            .record_clear_buffer(command_buffer, &ir_buffer)?;
+                            .record_clear_buffer(command_buffer, table)?;
                         // IR accumulation uses atomic read/modify/write after the transfer fill.
                         gpu.compute().record_buffer_barrier(
                             command_buffer,
                             &BufferBarrierSpec::transfer_write_to_ray_tracing_shader_read_write(
-                                ir_buffer.buffer,
+                                table.buffer,
                             ),
                         );
                     }
@@ -300,7 +338,7 @@ impl AcousticPipeline {
                             pipeline_id: self.listener_pipeline.id,
                             descriptor_writes: vec![
                                 RtDescriptorWrite::acceleration_structure(0, gpu_scene.tlas_id()),
-                                RtDescriptorWrite::storage_buffer(1, ir_buffer.buffer),
+                                RtDescriptorWrite::storage_buffer(1, table.buffer),
                                 RtDescriptorWrite::storage_buffer(
                                     2,
                                     gpu_scene.object_buffer().buffer,
@@ -324,12 +362,12 @@ impl AcousticPipeline {
                     )?;
                     // Each submission starts with a full memory barrier, which
                     // orders the slices' atomics. After the last one, make
-                    // them visible to the amplitude download.
+                    // them visible to synthesis or a download.
                     if last {
                         gpu.compute().record_buffer_barrier(
                             command_buffer,
                             &BufferBarrierSpec::ray_tracing_shader_write_to_compute_or_transfer_read(
-                                ir_buffer.buffer,
+                                table.buffer,
                             ),
                         );
                     }
@@ -343,16 +381,12 @@ impl AcousticPipeline {
         if profile {
             let trace_ms = started.elapsed().as_secs_f64() * 1000.0;
             eprintln!(
-                "Trace stages: scene={scene_ms:.3}, allocation={:.3}, rays={:.3}, slices={slices}, count={ray_count}, query={}",
-                allocation_ms - scene_ms,
-                trace_ms - allocation_ms,
+                "Trace stages: scene={scene_ms:.3}, rays={:.3}, slices={slices}, count={ray_count}, query={}",
+                trace_ms - scene_ms,
                 query.query_id,
             );
         }
-
-        let mut amplitude = vec![0.0_f32; value_count];
-        gpu.memory().download_typed(&ir_buffer, &mut amplitude)?;
-        Ok(amplitude)
+        Ok(())
     }
 }
 

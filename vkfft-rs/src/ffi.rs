@@ -45,6 +45,8 @@ pub(crate) struct VkFFTConfiguration {
 
     /// Nonzero requests normalized inverse transforms.
     pub(crate) normalize: u64,
+    /// Number of consecutive transforms of `length` complex samples each.
+    pub(crate) batches: u64,
 }
 
 /// Borrowed command buffer pointer used only during command recording.

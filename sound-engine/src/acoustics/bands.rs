@@ -11,9 +11,11 @@ use crate::scene::{BAND_CENTERS_HZ, BAND_COUNT as OCTAVE_COUNT};
 use std::ops::Range;
 
 /// Part of a deposited amplitude holding its real values.
+#[cfg(test)]
 pub(crate) const AMPLITUDE_REAL: usize = 0;
 
 /// Part of a deposited amplitude holding its imaginary values.
+#[cfg(test)]
 pub(crate) const AMPLITUDE_IMAGINARY: usize = 1;
 
 /// Output channels stored per sample; mono uses only the first.
@@ -73,22 +75,122 @@ impl TracedBands {
     pub(crate) fn crossover_hz(self, band: usize) -> f32 {
         BAND_CENTERS_HZ[self.octaves(band).start] * std::f32::consts::FRAC_1_SQRT_2
     }
+}
 
-    /// Floats per sample in the amplitude histogram: channels x parts x bands.
-    pub(crate) fn values_per_sample(self) -> usize {
-        AMPLITUDE_CHANNELS * 2 * self.count
+/// Layout of the band table the tracer fills and synthesis transforms.
+///
+/// Each ear and band owns one row of complex values in time order, so the
+/// rows go straight into a batched FFT. A row is longer than the IR: the
+/// band blending in synthesis spreads every arrival a little both ways in
+/// time, and the zero tail gives that spread room before it wraps around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BandRows {
+    bands: TracedBands,
+    /// Samples the tracer may write; later row entries stay zero.
+    sample_count: usize,
+    /// Power-of-two row length, the FFT length.
+    row_length: usize,
+}
+
+impl BandRows {
+    /// Lays out `bands` for an IR of `sample_count` samples. The padding is
+    /// eight periods of the lowest octave: the slowest band shape fades
+    /// within it, so what wraps around is negligible.
+    pub(crate) fn new(bands: TracedBands, sample_count: usize, sample_rate: u32) -> Self {
+        let padding = (8.0 * sample_rate as f32 / BAND_CENTERS_HZ[0]).ceil() as usize;
+        Self {
+            bands,
+            sample_count,
+            row_length: (sample_count + padding).next_power_of_two(),
+        }
     }
 
-    /// Index of one band value in the histogram, matching `amplitudeIndex`
-    /// in the shaders.
-    pub(crate) fn amplitude_index(
-        self,
+    /// Bands the rows hold.
+    pub(crate) fn bands(self) -> TracedBands {
+        self.bands
+    }
+
+    /// Samples of the IR, the written prefix of every row.
+    pub(crate) fn sample_count(self) -> usize {
+        self.sample_count
+    }
+
+    /// Complex values per row, a power of two.
+    pub(crate) fn row_length(self) -> usize {
+        self.row_length
+    }
+
+    /// Rows in the table: one per ear and band.
+    pub(crate) fn row_count(self) -> usize {
+        AMPLITUDE_CHANNELS * self.bands.count
+    }
+
+    /// Floats in the whole table.
+    pub(crate) fn value_count(self) -> usize {
+        self.row_count() * self.row_length * 2
+    }
+
+    /// Index of one float, matching `amplitudeIndex` in the shaders.
+    #[cfg(test)]
+    pub(crate) fn index(self, sample: usize, channel: usize, part: usize, band: usize) -> usize {
+        ((channel * self.bands.count + band) * self.row_length + sample) * 2 + part
+    }
+}
+
+/// Host copy of a band table, for tests.
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BandHistogram {
+    rows: BandRows,
+    values: Vec<f32>,
+}
+
+#[cfg(test)]
+impl BandHistogram {
+    /// An empty table.
+    pub(crate) fn zeroed(rows: BandRows) -> Self {
+        Self {
+            rows,
+            values: vec![0.0; rows.value_count()],
+        }
+    }
+
+    /// Wraps values downloaded from a table laid out as `rows`.
+    pub(crate) fn from_values(rows: BandRows, values: Vec<f32>) -> Self {
+        assert_eq!(values.len(), rows.value_count());
+        Self {
+            rows,
+            values,
+        }
+    }
+
+    /// Layout of the table.
+    pub(crate) fn rows(&self) -> BandRows {
+        self.rows
+    }
+
+    /// All floats, laid out as [`BandRows::index`] describes.
+    pub(crate) fn values(&self) -> &[f32] {
+        &self.values
+    }
+
+    /// One part of one band value.
+    pub(crate) fn value(&self, sample: usize, channel: usize, part: usize, band: usize) -> f32 {
+        self.values[self.rows.index(sample, channel, part, band)]
+    }
+
+    /// Adds `value` to one part of one band value.
+    pub(crate) fn add(
+        &mut self,
         sample: usize,
         channel: usize,
         part: usize,
         band: usize,
-    ) -> usize {
-        ((sample * AMPLITUDE_CHANNELS + channel) * 2 + part) * self.count + band
+        value: f32,
+    ) {
+        assert!(sample < self.rows.sample_count);
+        let index = self.rows.index(sample, channel, part, band);
+        self.values[index] += value;
     }
 }
 

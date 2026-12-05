@@ -6,7 +6,7 @@
 // carries BAND_COUNT bands, which the host sets when compiling the shaders
 // (`TracedBands`): the octaves merged into that many groups of neighbours,
 // band b covering octaves [8b / BAND_COUNT, 8(b + 1) / BAND_COUNT). Fewer
-// bands make every path lighter; the synthesis on the host uses the same
+// bands make every path lighter; synthesis (synthesis.rs) uses the same
 // grouping. It is a compile-time constant rather than a specialization
 // constant because paths are copied whole, which GLSL forbids for structs
 // with specialization-sized arrays.

@@ -75,6 +75,11 @@ impl VkBackend {
         self.compute.as_ref()
     }
 
+    /// Keeps the compute context alive for owners of compute pipelines and FFT plans.
+    pub(crate) fn compute_context(&self) -> Arc<ComputeContext> {
+        self.compute.clone()
+    }
+
     /// Returns the ray tracing context used for AS builds and RT pipelines.
     pub fn rt(&self) -> &RtContext {
         &self.rt

@@ -136,12 +136,7 @@ fn reflected_ratio(
     let mut bands = [0.0; BAND_COUNT];
     for (band, ratio) in bands.iter_mut().enumerate() {
         let total: f64 = (0..IR_SAMPLES as usize)
-            .map(|sample| {
-                f64::from(
-                    amplitude
-                        [TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, band)],
-                )
-            })
+            .map(|sample| f64::from(amplitude.value(sample, 0, AMPLITUDE_REAL, band)))
             .sum();
         *ratio = (total - direct) / reflected;
     }
@@ -204,11 +199,7 @@ fn specular_reflections_add_the_material_phase_once_per_bounce() -> SoundResult<
         for band in 0..BAND_COUNT {
             let [cos, sin] = [AMPLITUDE_REAL, AMPLITUDE_IMAGINARY].map(|part| {
                 (sample - 2..=sample + 2)
-                    .map(|at| {
-                        f64::from(
-                            amplitude[TracedBands::OCTAVES.amplitude_index(at, 0, part, band)],
-                        )
-                    })
+                    .map(|at| f64::from(amplitude.value(at, 0, part, band)))
                     .sum::<f64>()
             });
             let expected = f64::from(PHASE[band]) * f64::from(reflections);
@@ -248,10 +239,7 @@ fn merged_bands_reflect_the_material_averaged_over_their_octaves() -> SoundResul
     }
     .canonicalized()?;
     let amplitude = pipeline.trace_band_amplitude(&gpu, &mut manager, &query)?;
-    assert_eq!(
-        amplitude.len(),
-        IR_SAMPLES as usize * bands.values_per_sample()
-    );
+    assert_eq!(amplitude.rows().bands(), bands);
     let image = vec3(source.x, source.y, -source.z);
     let distance = image.distance(listener);
     let sample = (distance / SPEED_OF_SOUND_METERS_PER_SECOND * 48_000.0).round() as usize;
@@ -269,7 +257,7 @@ fn merged_bands_reflect_the_material_averaged_over_their_octaves() -> SoundResul
         });
         let [re, im] = [AMPLITUDE_REAL, AMPLITUDE_IMAGINARY].map(|part| {
             (sample - 2..=sample + 2)
-                .map(|at| f64::from(amplitude[bands.amplitude_index(at, 0, part, band)]))
+                .map(|at| f64::from(amplitude.value(at, 0, part, band)))
                 .sum::<f64>()
         });
         let magnitude = re.hypot(im) * f64::from(distance);
@@ -307,12 +295,7 @@ fn indirect_amplitude(
     let mut bands = [0.0; BAND_COUNT];
     for (band, total) in bands.iter_mut().enumerate() {
         *total = (0..IR_SAMPLES as usize)
-            .map(|sample| {
-                f64::from(
-                    amplitude
-                        [TracedBands::OCTAVES.amplitude_index(sample, 0, AMPLITUDE_REAL, band)],
-                )
-            })
+            .map(|sample| f64::from(amplitude.value(sample, 0, AMPLITUDE_REAL, band)))
             .sum::<f64>()
             - direct;
     }
