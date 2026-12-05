@@ -310,7 +310,6 @@ fn scene_edits() -> Case {
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
             reflection_phase: [0.0; 8],
-            roughness: 0.0,
         };
         let object = |id: u32, transform| SceneObject {
             id,

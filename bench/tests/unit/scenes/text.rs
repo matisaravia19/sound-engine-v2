@@ -4,11 +4,21 @@ const HEADER: &str = "case,sx,sy,sz,rx,ry,rz\n";
 const TRIANGLE: &str = "0 0 0 1 0 0 0 1 0";
 const EDGE: &str = "edge 0 0 0 0 1 0 1 0 0 6.283185307 0.2";
 
+/// A material row with the same absorption and scattering in every band.
+fn material(id: &str, absorption: &str, scattering: &str) -> String {
+    format!(
+        "material {id} {} {}",
+        [absorption; 8].join(" "),
+        [scattering; 8].join(" ")
+    )
+}
+
 #[test]
 fn scene_reader_preserves_large_identifiers_and_groups_triangles() {
     let scene = parse_scene(&format!(
-        "  # fixture\n\nmaterial 16777217 0.25 0.5\nmaterial 1 1 0\n\
-         tri 16777217 {TRIANGLE}\ntri 1 {TRIANGLE}\ntri 16777217 {TRIANGLE}\n"
+        "  # fixture\n\n{}\n{}\ntri 16777217 {TRIANGLE}\ntri 1 {TRIANGLE}\ntri 16777217 {TRIANGLE}\n",
+        material("16777217", "0.25", "0.5"),
+        material("1", "1", "0"),
     ))
     .unwrap();
     assert_eq!(scene.meshes.len(), 2);
@@ -20,7 +30,7 @@ fn scene_reader_preserves_large_identifiers_and_groups_triangles() {
 }
 
 #[test]
-fn scene_reader_accepts_per_band_materials() {
+fn scene_reader_reads_per_band_materials() {
     let scene = parse_scene(&format!(
         "material 1 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0 0 0 0 0.1 0.2 0.3 0.4\ntri 1 {TRIANGLE}\n"
     ))
@@ -38,13 +48,15 @@ fn scene_reader_accepts_per_band_materials() {
 #[test]
 fn malformed_scene_records_report_the_source_line() {
     for row in [
-        "material 1.5 0.2 0",
-        "material -1 0.2 0",
-        "material 0 0.2 0",
-        "material 4294967296 0.2 0",
-        "material 1 NaN 0",
-        "tri 1 0 0 0",
-        "unknown 1 2 3",
+        material("1.5", "0.2", "0"),
+        material("-1", "0.2", "0"),
+        material("0", "0.2", "0"),
+        material("4294967296", "0.2", "0"),
+        material("1", "NaN", "0"),
+        "material 1 0.2 0".into(),
+        "tri 1 0 0 0".into(),
+        format!("{EDGE} 0"),
+        "unknown 1 2 3".into(),
     ] {
         let error = parse_scene(&format!("# header\n{row}\n")).unwrap_err();
         assert!(error.starts_with("line 2:"), "{row}: {error}");
@@ -55,9 +67,13 @@ fn malformed_scene_records_report_the_source_line() {
 fn scene_reader_uses_engine_validation_for_geometry_and_materials() {
     for text in [
         format!("tri 1 {TRIANGLE}"),
-        "material 1 0.2 0\nmaterial 1 0.4 0".into(),
-        "material 1 1.1 0".into(),
-        "material 1 0.2 -0.1".into(),
+        format!(
+            "{}\n{}",
+            material("1", "0.2", "0"),
+            material("1", "0.4", "0")
+        ),
+        material("1", "1.1", "0"),
+        material("1", "0.2", "-0.1"),
         "edge 0 0 0 0 0 0 1 0 0 6.283185307 0.2".into(),
     ] {
         assert!(
@@ -68,32 +84,25 @@ fn scene_reader_uses_engine_validation_for_geometry_and_materials() {
 }
 
 #[test]
-fn cached_edge_scales_preserve_only_the_disabled_state() {
-    let scene = parse_scene(&format!("{EDGE}\n{EDGE} 0\n{EDGE} 0.85\n")).unwrap();
+fn edges_are_numbered_in_file_order() {
+    let scene = parse_scene(&format!("{EDGE}\n{EDGE}\n")).unwrap();
     assert_eq!(scene.diffraction_edges.len(), 2);
     assert_eq!(scene.diffraction_edges[0].id, 1);
     assert_eq!(scene.diffraction_edges[1].id, 2);
-    assert_eq!(scene.diffraction_edges[0].diffraction_radius, 0.2);
     assert_eq!(scene.diffraction_edges[1].diffraction_radius, 0.2);
-    assert!(parse_scene(&format!("{EDGE} -1")).is_err());
 }
 
 #[test]
-fn position_reader_preserves_engine_axes_under_both_headers() {
-    for header in [
-        HEADER,
-        "case,source_x,source_y,source_z,listener_x,listener_y,listener_z\n",
-    ] {
-        let pairs = parse_positions(&format!("{header}\nRS5_LS1_MP1, 1, 2, 3, 4, 5, 6\n")).unwrap();
-        assert_eq!(
-            pairs,
-            vec![PositionPair {
-                name: "RS5_LS1_MP1".into(),
-                source: Vec3::new(1.0, 2.0, 3.0),
-                listener: Vec3::new(4.0, 5.0, 6.0),
-            }]
-        );
-    }
+fn position_reader_preserves_engine_axes() {
+    let pairs = parse_positions(&format!("{HEADER}\nRS5_LS1_MP1, 1, 2, 3, 4, 5, 6\n")).unwrap();
+    assert_eq!(
+        pairs,
+        vec![PositionPair {
+            name: "RS5_LS1_MP1".into(),
+            source: Vec3::new(1.0, 2.0, 3.0),
+            listener: Vec3::new(4.0, 5.0, 6.0),
+        }]
+    );
 }
 
 #[test]

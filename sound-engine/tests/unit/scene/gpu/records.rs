@@ -12,7 +12,6 @@ fn uploaded_material_keeps_clamped_energy_fractions() {
         transmission: scattering,
         transmission_phase: [0.0; 8],
         reflection_phase: [0.0; 8],
-        roughness: 0.2,
     };
     let gpu = GpuMaterial::from(&material);
     for band in 0..BAND_COUNT {

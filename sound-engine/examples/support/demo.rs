@@ -51,7 +51,6 @@ pub fn box_room_scene() -> SceneDescription {
             transmission: [0.0; 8],
             transmission_phase: [0.0; 8],
             reflection_phase: [0.0; 8],
-            roughness: 0.15,
         }],
         objects: vec![SceneObject {
             id: 1,

@@ -84,7 +84,6 @@ impl Surface {
             transmission: self.transmission,
             transmission_phase: self.transmission_phase,
             reflection_phase: self.reflection_phase,
-            roughness: 0.0,
         }
     }
 

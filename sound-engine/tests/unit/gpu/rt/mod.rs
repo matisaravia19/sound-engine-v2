@@ -88,7 +88,6 @@ fn audit_scene_rebuilds_release_old_acceleration_structures() {
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.0,
             }],
             objects: vec![SceneObject {
                 id: 1,

@@ -25,8 +25,8 @@ pub fn read_scene(path: impl AsRef<Path>) -> io::Result<SceneDescription> {
     read_file(path.as_ref(), parse_scene)
 }
 
-/// Reads a nonempty table of unique, finite source/receiver positions.
-/// Accepts the column headers emitted by both BRAS preparation scripts.
+/// Reads a nonempty table of unique, finite source/receiver positions, with
+/// the columns `case,sx,sy,sz,rx,ry,rz`.
 pub fn read_positions(path: impl AsRef<Path>) -> io::Result<Vec<PositionPair>> {
     read_file(path.as_ref(), parse_positions)
 }
@@ -82,20 +82,8 @@ fn parse_scene_row(
     vertices: &mut BTreeMap<u32, Vec<Vec3>>,
 ) -> Result<(), String> {
     match fields {
-        // Broadband rows give one absorption and one scattering value; per-band
-        // rows give eight of each, from 62.5 Hz to 8 kHz.
-        ["material", id, absorption, scattering] => {
-            let [absorption, scattering] = numbers(&[absorption, scattering])?;
-            scene.materials.push(Material {
-                id: material_id(id)?,
-                absorption: [absorption; BAND_COUNT],
-                scattering: [scattering; BAND_COUNT],
-                transmission: [0.0; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-                roughness: 0.0,
-            });
-        }
+        // Eight absorption values, then eight scattering values, from
+        // 62.5 Hz to 8 kHz.
         ["material", id, values @ ..] if values.len() == 2 * BAND_COUNT => {
             let values = numbers::<{ 2 * BAND_COUNT }>(values)?;
             let mut absorption = [0.0; BAND_COUNT];
@@ -109,7 +97,6 @@ fn parse_scene_row(
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.0,
             });
         }
         ["tri", id, coordinates @ ..] => {
@@ -120,20 +107,8 @@ fn parse_scene_row(
                     .map(|point| Vec3::new(point[0], point[1], point[2])),
             );
         }
-        ["edge", values @ ..] if values.len() == 11 || values.len() == 12 => {
-            let values_without_scale = numbers::<11>(&values[..11])?;
-            // Cached fixtures may contain the retired energy-scale column.
-            // Zero disabled an edge; positive values no longer change its response.
-            if values.len() == 12 {
-                let [scale] = numbers(&values[11..])?;
-                if !(0.0..=1.0).contains(&scale) {
-                    return Err("legacy edge scale must be in [0, 1]".into());
-                }
-                if scale == 0.0 {
-                    return Ok(());
-                }
-            }
-            let [sx, sy, sz, ex, ey, ez, bx, by, bz, angle, radius] = values_without_scale;
+        ["edge", values @ ..] => {
+            let [sx, sy, sz, ex, ey, ez, bx, by, bz, angle, radius] = numbers(values)?;
             let id = u32::try_from(scene.diffraction_edges.len())
                 .ok()
                 .and_then(|count| count.checked_add(1))
@@ -180,18 +155,7 @@ fn parse_positions(text: &str) -> Result<Vec<PositionPair>, String> {
     let mut lines = text.lines();
     let header = lines.next().ok_or("missing position header")?;
     let fields = header.split(',').map(str::trim).collect::<Vec<_>>();
-    if fields != ["case", "sx", "sy", "sz", "rx", "ry", "rz"]
-        && fields
-            != [
-                "case",
-                "source_x",
-                "source_y",
-                "source_z",
-                "listener_x",
-                "listener_y",
-                "listener_z",
-            ]
-    {
+    if fields != ["case", "sx", "sy", "sz", "rx", "ry", "rz"] {
         return Err("unexpected position columns".into());
     }
 

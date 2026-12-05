@@ -111,6 +111,11 @@ uv run --project sound-engine/scripts python sound-engine/scripts/download_bras_
 uv run --project sound-engine/scripts python sound-engine/scripts/prepare_bras_extended.py
 ```
 
+The RS4 geometry comes from the room's SketchUp files: before preparing,
+export each with `export_bras_sketchup.py` (run with Blender's bundled
+Python and the SketchUp importer, see its docstring) to
+`output/bras-extended-20260909/data/RS4/geometry-<variant>.json`.
+
 Then point the bench at the prepared fixtures:
 
 ```text
@@ -131,10 +136,9 @@ cargo test --release -p bench --test suite -- --ignored
 
 ## Scripts
 
-`sound-engine/scripts` holds the BRAS download and preparation scripts,
-`plot_results.py`, `visualize_ir.py` (an IR written by `export_ir`) and
-`playground_report.py` (runtime diagnostics recorded by the sandbox). Lint
-them with `uv run --project sound-engine/scripts ruff check sound-engine/scripts`.
+`sound-engine/scripts` holds the BRAS download and preparation scripts and
+`plot_results.py`. Lint them with
+`uv run --project sound-engine/scripts ruff check sound-engine/scripts`.
 
 ## Engine examples
 

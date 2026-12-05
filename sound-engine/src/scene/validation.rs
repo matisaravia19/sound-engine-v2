@@ -19,7 +19,6 @@ pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
         .into_iter()
         .chain(bands("scattering", material.scattering))
         .chain(bands("transmission", material.transmission))
-        .chain([("roughness", material.roughness)])
     {
         if !value.is_finite() || !(0.0..=1.0).contains(&value) {
             return Err(SoundError::invalid_argument(format!(

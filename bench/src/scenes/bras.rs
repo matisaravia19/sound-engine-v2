@@ -172,7 +172,6 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
         transmission: panel.transmission,
         transmission_phase: panel.transmission_phase,
         reflection_phase: panel.reflection_phase,
-        roughness: 0.0,
     });
     scene.objects.push(SceneObject {
         id: 2,

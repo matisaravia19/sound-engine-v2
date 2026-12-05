@@ -209,10 +209,7 @@ fn doorway_diffraction_edges(radius: f32) -> Vec<DiffractionEdge> {
 /// and the transmissive divider as two objects with their own materials.
 pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
     SceneDescription {
-        meshes: vec![
-            scene.acoustic_mesh.asset(1),
-            scene.partition_mesh.asset(2),
-        ],
+        meshes: vec![scene.acoustic_mesh.asset(1), scene.partition_mesh.asset(2)],
         materials: vec![
             Material {
                 id: 1,
@@ -221,7 +218,6 @@ pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.15,
             },
             partition_material(2),
         ],
@@ -272,7 +268,6 @@ fn partition_material(id: u32) -> Material {
         transmission,
         transmission_phase,
         reflection_phase: [0.0; 8],
-        roughness: 0.15,
     }
 }
 

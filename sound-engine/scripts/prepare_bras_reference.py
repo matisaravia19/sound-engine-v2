@@ -44,17 +44,7 @@ def main():
             (target / "positions.csv").open("w", newline="") as out,
         ):
             writer = csv.writer(out)
-            writer.writerow(
-                [
-                    "case",
-                    "source_x",
-                    "source_y",
-                    "source_z",
-                    "listener_x",
-                    "listener_y",
-                    "listener_z",
-                ]
-            )
+            writer.writerow(["case", "sx", "sy", "sz", "rx", "ry", "rz"])
             assert int(sofa["Data.SamplingRate"][0]) == 44100
             for i in range(len(sofa["EmitterID"])):
                 ls, mp = int(sofa["EmitterID"][i, 0]), int(sofa["ReceiverID"][i, 0])

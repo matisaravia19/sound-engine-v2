@@ -132,7 +132,6 @@ fn apply_updates_can_add_reassign_and_remove_materials_in_order() {
                     transmission: [0.0; 8],
                     transmission_phase: [0.0; 8],
                     reflection_phase: [0.0; 8],
-                    roughness: 0.2,
                 }),
                 SceneUpdate::SetMaterial {
                     id: 10,
@@ -181,7 +180,6 @@ fn populated_store() -> SceneStore {
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.1,
             }],
             objects: vec![object(10, 1), object(20, 2)],
             diffraction_edges: Vec::new(),
@@ -237,7 +235,6 @@ fn load_accepts_valid_diffraction_edges() {
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.1,
             }],
             objects: vec![object(10, 1)],
             diffraction_edges: vec![edge(1)],
@@ -263,7 +260,6 @@ fn load_rejects_invalid_diffraction_edges() {
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.1,
             }],
             objects: vec![object(10, 1)],
             diffraction_edges: vec![invalid],
@@ -290,7 +286,6 @@ fn load_rejects_diffraction_angles_outside_exterior_range() {
                     transmission: [0.0; 8],
                     transmission_phase: [0.0; 8],
                     reflection_phase: [0.0; 8],
-                    roughness: 0.1,
                 }],
                 objects: vec![object(10, 1)],
                 diffraction_edges: vec![invalid],
@@ -347,13 +342,12 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
                 transmission: [0.0; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.1,
             };
             match field {
                 // One invalid band is enough to reject the material.
                 0 => material.absorption[3] = value,
                 1 => material.scattering[6] = value,
-                _ => material.roughness = value,
+                _ => material.transmission[2] = value,
             }
             let mut store = populated_store();
             let version = store.version();
@@ -370,7 +364,7 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
             assert_eq!(store.version(), version);
             assert_eq!(store.materials[&1].absorption, original.absorption);
             assert_eq!(store.materials[&1].scattering, original.scattering);
-            assert_eq!(store.materials[&1].roughness, original.roughness);
+            assert_eq!(store.materials[&1].transmission, original.transmission);
             assert_eq!(
                 store
                     .load(SceneDescription {
@@ -460,7 +454,6 @@ fn load_rejects_transmission_above_absorption() {
                 transmission: [0.5; 8],
                 transmission_phase: [0.0; 8],
                 reflection_phase: [0.0; 8],
-                roughness: 0.0,
             }],
             objects: vec![object(10, 1)],
             diffraction_edges: Vec::new(),
