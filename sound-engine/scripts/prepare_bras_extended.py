@@ -291,7 +291,9 @@ def main():
                     "edges": len(f.edges),
                 }
             )
-            setups.append([name, manifest[-1]["bounces"], window_seconds(scene), advance["advance_samples"]])
+            setups.append(
+                [name, manifest[-1]["bounces"], window_seconds(scene), advance["advance_samples"]]
+            )
             print(name, len(pairs), "pairs", len(f.triangles), "triangles", len(f.edges), "edges")
     (FIX / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     with (FIX / "setups.csv").open("w", newline="") as stream:
