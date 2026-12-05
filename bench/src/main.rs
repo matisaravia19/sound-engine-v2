@@ -100,7 +100,9 @@ fn parse() -> Result<Options, String> {
         }
     }
     options.output = output.unwrap_or_else(|| {
-        let time = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs());
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |t| t.as_secs());
         PathBuf::from(format!("output/bench/{time}"))
     });
     Ok(options)
@@ -109,7 +111,11 @@ fn parse() -> Result<Options, String> {
 fn list<T: std::str::FromStr>(value: &str) -> Result<Vec<T>, String> {
     value
         .split(',')
-        .map(|item| item.trim().parse().map_err(|_| format!("invalid value {item}")))
+        .map(|item| {
+            item.trim()
+                .parse()
+                .map_err(|_| format!("invalid value {item}"))
+        })
         .collect()
 }
 
@@ -126,7 +132,10 @@ fn main() -> ExitCode {
         match bench::cases::measured::cases(directory) {
             Ok(measured) => cases.extend(measured),
             Err(error) => {
-                eprintln!("cannot read the BRAS fixtures in {}: {error}", directory.display());
+                eprintln!(
+                    "cannot read the BRAS fixtures in {}: {error}",
+                    directory.display()
+                );
                 return ExitCode::from(2);
             }
         }
@@ -134,7 +143,9 @@ fn main() -> ExitCode {
     let cases: Vec<_> = cases
         .into_iter()
         .filter(|case| options.groups.is_empty() || options.groups.iter().any(|g| g == case.group))
-        .filter(|case| options.cases.is_empty() || options.cases.iter().any(|c| case.name.contains(c.as_str())))
+        .filter(|case| {
+            options.cases.is_empty() || options.cases.iter().any(|c| case.name.contains(c.as_str()))
+        })
         .collect();
     if options.list {
         for case in &cases {
@@ -155,16 +166,32 @@ fn main() -> ExitCode {
     };
 
     let started = Instant::now();
-    let rows = run::run(&gpu, &cases, &options.sweep, &options.seeds, |rows: &[Row]| {
-        let Some(first) = rows.first() else { return };
-        let failed = run::failures(rows);
-        let seed = first.seed.map_or(String::new(), |seed| format!(" seed {seed}"));
-        let status = if failed.is_empty() { "ok" } else { "FAIL" };
-        eprintln!("{} {}{seed}: {status}", run::label(&options.sweep[first.settings]), first.case);
-        for row in failed {
-            eprintln!("    {}", run::describe(row));
-        }
-    });
+    let rows = run::run(
+        &gpu,
+        &cases,
+        &options.sweep,
+        &options.seeds,
+        |rows: &[Row]| {
+            let Some(first) = rows.first() else { return };
+            let failed = run::failures(rows);
+            let seed = first
+                .seed
+                .map_or(String::new(), |seed| format!(" seed {seed}"));
+            let status = if failed.is_empty() {
+                "ok"
+            } else {
+                "FAIL"
+            };
+            eprintln!(
+                "{} {}{seed}: {status}",
+                run::label(&options.sweep[first.settings]),
+                first.case
+            );
+            for row in failed {
+                eprintln!("    {}", run::describe(row));
+            }
+        },
+    );
 
     let summary = format!(
         "revision {}\ncommand {}\nseeds {:?}\nelapsed {:.1} s\n{}",
@@ -180,7 +207,14 @@ fn main() -> ExitCode {
         .and_then(|()| std::fs::write(options.output.join("summary.txt"), &summary));
     match written {
         Ok(()) => println!("results in {}", options.output.display()),
-        Err(error) => eprintln!("cannot write results to {}: {error}", options.output.display()),
+        Err(error) => eprintln!(
+            "cannot write results to {}: {error}",
+            options.output.display()
+        ),
     }
-    if run::failures(&rows).is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if run::failures(&rows).is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }

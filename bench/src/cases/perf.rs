@@ -13,11 +13,13 @@ use glam::{DVec3, Mat4, Vec3, vec3};
 use sound_engine::acoustics::IrSample;
 use sound_engine::auralization::{AuralizationEngine, PlaySoundRequest, SoundAsset};
 use sound_engine::core::config::{
-    AcousticsConfig, AirConditions, AuralizationConfig, EngineConfig, IrCacheConfig, OutputChannels, SoundConfig,
+    AcousticsConfig, AirConditions, AuralizationConfig, EngineConfig, IrCacheConfig,
+    OutputChannels, SoundConfig,
 };
 use sound_engine::core::error::SoundResult;
 use sound_engine::scene::{
-    DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager, SceneObject, SceneUpdate, SceneUpdates,
+    DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager, SceneObject, SceneUpdate,
+    SceneUpdates,
 };
 use sound_engine::{ListenerPose, PointSource, SoundEngine};
 use std::f32::consts::TAU;
@@ -44,7 +46,10 @@ pub(super) fn cases() -> Vec<Case> {
     cases
 }
 
-fn case(name: impl Into<String>, run: impl Fn(&Context) -> SoundResult<Vec<Measurement>> + 'static) -> Case {
+fn case(
+    name: impl Into<String>,
+    run: impl Fn(&Context) -> SoundResult<Vec<Measurement>> + 'static,
+) -> Case {
     Case {
         name: name.into(),
         group: "perf",
@@ -61,7 +66,13 @@ fn ms(duration: Duration) -> f64 {
 fn quantiles(name: &str, times: &[Duration]) -> Vec<Measurement> {
     let mut values: Vec<f64> = times.iter().copied().map(ms).collect();
     [0.5, 0.95, 0.99]
-        .map(|p| Measurement::report(format!("{name} p{:.0}", p * 100.0), "ms", percentile(&mut values, p)))
+        .map(|p| {
+            Measurement::report(
+                format!("{name} p{:.0}", p * 100.0),
+                "ms",
+                percentile(&mut values, p),
+            )
+        })
         .to_vec()
 }
 
@@ -72,7 +83,13 @@ fn trace_room() -> Case {
     let mut wall = Surface::mirror([0.2; 8], [0.0; 8]);
     wall.scattering = [0.3; 8];
     let wall = layout.surface(wall);
-    layout.cuboid(Frame::IDENTITY, DVec3::ZERO, DVec3::new(10.0, 7.0, 3.0), wall, false);
+    layout.cuboid(
+        Frame::IDENTITY,
+        DVec3::ZERO,
+        DVec3::new(10.0, 7.0, 3.0),
+        wall,
+        false,
+    );
     let trace = Trace::new(layout.description(), 8, 1.0);
     case("trace-room", move |context| {
         let times = context.time_traces(&trace, vec3(2.0, 3.0, 1.5), vec3(7.5, 4.0, 1.2), 20)?;
@@ -102,7 +119,9 @@ fn render_blocks(voices: usize) -> Case {
         ir[144] = IrSample::new(0.25, 0.75);
         let ir = engine.prepare_impulse_response(&ir)?;
         let frames = (WARM_BLOCKS + MEASURED_BLOCKS + 2) * BLOCK_SIZE;
-        let sine = (0..frames).map(|i| (TAU * 1_000.0 * i as f32 / sample_rate as f32).sin()).collect();
+        let sine = (0..frames)
+            .map(|i| (TAU * 1_000.0 * i as f32 / sample_rate as f32).sin())
+            .collect();
         let sound = engine.insert_sound(SoundAsset::from_mono_samples(sample_rate, sine)?)?;
         for _ in 0..voices {
             engine.play_sound(PlaySoundRequest::new(sound, ir.clone()))?;
@@ -148,7 +167,9 @@ fn convolution_methods(length: usize) -> Case {
         let taps: Vec<f32> = (0..length)
             .map(|i| match i {
                 0 => 1.0,
-                _ => 0.02 * (-6.0 * i as f32 / length as f32).exp() * (i as f32 * 0.754_877_7).sin(),
+                _ => {
+                    0.02 * (-6.0 * i as f32 / length as f32).exp() * (i as f32 * 0.754_877_7).sin()
+                }
             })
             .collect();
         let stereo: Vec<_> = taps.iter().map(|&tap| IrSample::new(tap, tap)).collect();
@@ -161,7 +182,8 @@ fn convolution_methods(length: usize) -> Case {
                 (state >> 8) as f32 / 8_388_608.0 - 1.0
             })
             .collect();
-        let sound = engine.insert_sound(SoundAsset::from_mono_samples(sample_rate, input.clone())?)?;
+        let sound =
+            engine.insert_sound(SoundAsset::from_mono_samples(sample_rate, input.clone())?)?;
         engine.play_sound(PlaySoundRequest::new(sound, ir))?;
         let (mut direct_times, mut fft_times) = (Vec::new(), Vec::new());
         let mut history = vec![0.0_f32; length - 1];
@@ -173,7 +195,10 @@ fn convolution_methods(length: usize) -> Case {
             for (n, out) in direct.iter_mut().enumerate() {
                 // history[length - 1 + n] is the current input sample.
                 let newest = length - 1 + n;
-                *out = taps.iter().enumerate().fold(0.0, |sum, (k, &tap)| tap.mul_add(history[newest - k], sum));
+                *out = taps
+                    .iter()
+                    .enumerate()
+                    .fold(0.0, |sum, (k, &tap)| tap.mul_add(history[newest - k], sum));
             }
             history.drain(..BLOCK_SIZE);
             black_box(&direct);
@@ -238,7 +263,9 @@ fn voice_updates(channels: OutputChannels) -> Case {
             up: Vec3::Z,
         };
         engine.set_listener_pose(listener(1.0))?;
-        let sine = (0..BLOCK_SIZE * 64).map(|i| (TAU * 1_000.0 * i as f32 / sample_rate as f32).sin()).collect();
+        let sine = (0..BLOCK_SIZE * 64)
+            .map(|i| (TAU * 1_000.0 * i as f32 / sample_rate as f32).sin())
+            .collect();
         let sound = engine.insert_sound(SoundAsset::from_mono_samples(sample_rate, sine)?)?;
         let source = engine.create_sound_source(PointSource::new(Vec3::ZERO))?;
         engine.play_sound(sound, source, 1.0)?;
@@ -253,13 +280,20 @@ fn voice_updates(channels: OutputChannels) -> Case {
         // Within the default reuse distance, then beyond it.
         let hit = render_after(1.1)?;
         let miss = render_after(1.6)?;
-        let updates = (0..101).map(|i| render_after(2.0 + i as f32 * 0.25)).collect::<SoundResult<Vec<_>>>()?;
+        let updates = (0..101)
+            .map(|i| render_after(2.0 + i as f32 * 0.25))
+            .collect::<SoundResult<Vec<_>>>()?;
         let mut measurements = vec![
             Measurement::report("cache hit block", "ms", ms(hit)),
             Measurement::report("cache miss block", "ms", ms(miss)),
         ];
         measurements.extend(quantiles("moving block", &updates));
-        measurements[3] = Measurement::at_most("moving block p95", "ms", measurements[3].value, UPDATE_BUDGET_MS);
+        measurements[3] = Measurement::at_most(
+            "moving block p95",
+            "ms",
+            measurements[3].value,
+            UPDATE_BUDGET_MS,
+        );
         Ok(measurements)
     })
 }
@@ -319,7 +353,9 @@ fn scene_edits() -> Case {
                 indices: Vec::new(),
             }],
             materials: vec![material.clone()],
-            objects: (1..=64).map(|id| object(id, Mat4::from_translation(Vec3::X * id as f32 * 2.0))).collect(),
+            objects: (1..=64)
+                .map(|id| object(id, Mat4::from_translation(Vec3::X * id as f32 * 2.0)))
+                .collect(),
             diffraction_edges: (1..=16)
                 .map(|id| DiffractionEdge {
                     id,
@@ -337,28 +373,42 @@ fn scene_edits() -> Case {
             Ok(())
         };
         measurements.push(mean_time("material edit and sync", 16, || {
-            let absorption = if scene.version() % 2 == 0 { 0.1 } else { 0.8 };
+            let absorption = if scene.version().is_multiple_of(2) {
+                0.1
+            } else {
+                0.8
+            };
             let replacement = Material {
                 absorption: [absorption; 8],
                 ..material.clone()
             };
-            synced(&mut scene, SceneUpdates {
-                updates: vec![SceneUpdate::ReplaceMaterial(replacement)],
-            })
+            synced(
+                &mut scene,
+                SceneUpdates {
+                    updates: vec![SceneUpdate::ReplaceMaterial(replacement)],
+                },
+            )
         })?);
         measurements.push(mean_time("transform edit and sync", 16, || {
             let z = (scene.version() % 2) as f32;
             synced(&mut scene, transform(1, z))
         })?);
         measurements.push(mean_time("edge edit and sync", 16, || {
-            let radius = if scene.version() % 2 == 0 { 0.1 } else { 0.2 };
+            let radius = if scene.version().is_multiple_of(2) {
+                0.1
+            } else {
+                0.2
+            };
             let replacement = DiffractionEdge {
                 diffraction_radius: radius,
                 ..edge.clone()
             };
-            synced(&mut scene, SceneUpdates {
-                updates: vec![SceneUpdate::ReplaceDiffractionEdge(replacement)],
-            })
+            synced(
+                &mut scene,
+                SceneUpdates {
+                    updates: vec![SceneUpdate::ReplaceDiffractionEdge(replacement)],
+                },
+            )
         })?);
         Ok(measurements)
     })
@@ -375,7 +425,11 @@ fn transform(id: u32, offset: f32) -> SceneUpdates {
 
 /// Median over five rounds of the mean time of `iterations` calls, after
 /// four warm-up calls.
-fn mean_time(name: &str, iterations: u32, mut operation: impl FnMut() -> SoundResult<()>) -> SoundResult<Measurement> {
+fn mean_time(
+    name: &str,
+    iterations: u32,
+    mut operation: impl FnMut() -> SoundResult<()>,
+) -> SoundResult<Measurement> {
     for _ in 0..4 {
         operation()?;
     }
@@ -387,5 +441,9 @@ fn mean_time(name: &str, iterations: u32, mut operation: impl FnMut() -> SoundRe
         }
         rounds.push(ms(started.elapsed()) / f64::from(iterations));
     }
-    Ok(Measurement::report(name, "ms", percentile(&mut rounds, 0.5)))
+    Ok(Measurement::report(
+        name,
+        "ms",
+        percentile(&mut rounds, 0.5),
+    ))
 }

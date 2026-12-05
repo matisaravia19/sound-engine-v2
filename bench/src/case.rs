@@ -1,7 +1,9 @@
 //! What a benchmark case is and what it can ask of the engine.
 
 use glam::Vec3;
-use sound_engine::acoustics::{AcousticPipeline, AcousticPipelineConfig, AcousticQuery, BandResponse};
+use sound_engine::acoustics::{
+    AcousticPipeline, AcousticPipelineConfig, AcousticQuery, BandResponse,
+};
 use sound_engine::core::config::{AcousticsConfig, AirConditions, OutputChannels, SoundConfig};
 use sound_engine::core::error::{SoundError, SoundResult};
 use sound_engine::gpu::backend::VkBackend;
@@ -9,6 +11,7 @@ use sound_engine::scene::{SceneDescription, SceneManager};
 use sound_engine::{ListenerPose, PointSource};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -62,7 +65,13 @@ pub struct Measurement {
 
 impl Measurement {
     /// A value compared with its exact counterpart.
-    pub fn near(quantity: impl Into<String>, unit: &'static str, value: f64, expected: f64, tolerance: Option<f64>) -> Self {
+    pub fn near(
+        quantity: impl Into<String>,
+        unit: &'static str,
+        value: f64,
+        expected: f64,
+        tolerance: Option<f64>,
+    ) -> Self {
         Self {
             quantity: quantity.into(),
             unit,
@@ -73,7 +82,12 @@ impl Measurement {
     }
 
     /// A value that must not exceed `limit`.
-    pub fn at_most(quantity: impl Into<String>, unit: &'static str, value: f64, limit: f64) -> Self {
+    pub fn at_most(
+        quantity: impl Into<String>,
+        unit: &'static str,
+        value: f64,
+        limit: f64,
+    ) -> Self {
         Self {
             quantity: quantity.into(),
             unit,
@@ -202,13 +216,26 @@ impl<'a> Context<'a> {
     }
 
     /// Band amplitudes of one trace before synthesis, arrival by arrival.
-    pub fn trace_bands(&self, trace: &Trace, source: Vec3, listener: Vec3) -> SoundResult<BandResponse> {
-        self.with_pipeline(trace, |pipeline, scene| pipeline.trace_bands(self.gpu, scene, query(0, source, listener)))
+    pub fn trace_bands(
+        &self,
+        trace: &Trace,
+        source: Vec3,
+        listener: Vec3,
+    ) -> SoundResult<BandResponse> {
+        self.with_pipeline(trace, |pipeline, scene| {
+            pipeline.trace_bands(self.gpu, scene, query(0, source, listener))
+        })
     }
 
     /// Wall time of `count` traces of one pose after one warm-up trace, with
     /// the IR left on the GPU as the engine uses it.
-    pub fn time_traces(&self, trace: &Trace, source: Vec3, listener: Vec3, count: usize) -> SoundResult<Vec<Duration>> {
+    pub fn time_traces(
+        &self,
+        trace: &Trace,
+        source: Vec3,
+        listener: Vec3,
+        count: usize,
+    ) -> SoundResult<Vec<Duration>> {
         self.with_pipeline(trace, |pipeline, scene| {
             pipeline.build_ir_gpu(self.gpu, scene, query(0, source, listener))?;
             (0..count)
@@ -241,26 +268,29 @@ impl<'a> Context<'a> {
         let samples = (trace.seconds * f64::from(settings.sample_rate)).ceil() as u32;
         let key = (bounces, samples, trace.air.is_some());
         let mut pipelines = self.pipelines.borrow_mut();
-        if !pipelines.contains_key(&key) {
-            let config = AcousticPipelineConfig {
-                sound: SoundConfig {
-                    output_channels: OutputChannels::Mono,
-                    sample_rate: settings.sample_rate,
-                    ir_num_samples: samples,
-                },
-                tracing: AcousticsConfig {
-                    listener_ray_count: settings.rays,
-                    max_bounces: bounces,
-                    minimum_throughput: 0.0,
-                    sampling_seed: self.seed,
-                    air: trace.air,
-                    band_count: settings.bands,
-                },
-                head_model: Default::default(),
-            };
-            pipelines.insert(key, AcousticPipeline::new(self.gpu, config)?);
-        }
-        body(&pipelines[&key], &mut scene)
+        let pipeline = match pipelines.entry(key) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let config = AcousticPipelineConfig {
+                    sound: SoundConfig {
+                        output_channels: OutputChannels::Mono,
+                        sample_rate: settings.sample_rate,
+                        ir_num_samples: samples,
+                    },
+                    tracing: AcousticsConfig {
+                        listener_ray_count: settings.rays,
+                        max_bounces: bounces,
+                        minimum_throughput: 0.0,
+                        sampling_seed: self.seed,
+                        air: trace.air,
+                        band_count: settings.bands,
+                    },
+                    head_model: Default::default(),
+                };
+                entry.insert(AcousticPipeline::new(self.gpu, config)?)
+            }
+        };
+        body(pipeline, &mut scene)
     }
 
     /// Mean wall time per trace so far, and the number of traces.

@@ -33,7 +33,9 @@ impl Bands {
             frequencies: std::array::from_fn(|band| {
                 let center = f64::from(BAND_CENTERS_HZ[band]);
                 (0..FREQUENCIES_PER_BAND)
-                    .map(|i| center * 2_f64.powf((i as f64 + 0.5) / FREQUENCIES_PER_BAND as f64 - 0.5))
+                    .map(|i| {
+                        center * 2_f64.powf((i as f64 + 0.5) / FREQUENCIES_PER_BAND as f64 - 0.5)
+                    })
                     .collect()
             }),
         }
@@ -53,7 +55,8 @@ impl Bands {
     pub fn levels(&self, h: impl Fn(f64, usize) -> Complex) -> Levels {
         std::array::from_fn(|band| {
             let frequencies = &self.frequencies[band];
-            let mean = frequencies.iter().map(|&f| h(f, band).power()).sum::<f64>() / frequencies.len() as f64;
+            let mean = frequencies.iter().map(|&f| h(f, band).power()).sum::<f64>()
+                / frequencies.len() as f64;
             10.0 * mean.max(1.0e-30).log10()
         })
     }
@@ -64,7 +67,8 @@ impl Bands {
             let k = 2.0 * PI * frequency / SPEED_OF_SOUND;
             let mut h = Complex::ZERO;
             for arrival in arrivals {
-                h += arrival.gain[band] * Complex::from_polar(arrival.pressure, -k * arrival.length);
+                h +=
+                    arrival.gain[band] * Complex::from_polar(arrival.pressure, -k * arrival.length);
             }
             h
         })

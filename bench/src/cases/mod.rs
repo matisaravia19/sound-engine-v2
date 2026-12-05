@@ -62,7 +62,8 @@ impl LevelsCase {
                 let exact = exact.get_or_init(|| (self.exact)(&bands));
                 let ir = context.trace(&self.trace, self.source, self.listener)?;
                 let sample_rate = context.settings.sample_rate;
-                let mut measurements = level_errors(&bands.traced(&ir, sample_rate), exact, self.tolerance_db);
+                let mut measurements =
+                    level_errors(&bands.traced(&ir, sample_rate), exact, self.tolerance_db);
                 if let Some(delay) = self.peak_delay {
                     let peak = ir
                         .iter()
@@ -85,11 +86,23 @@ impl LevelsCase {
 }
 
 /// One measurement per band of traced against exact levels.
-pub(crate) fn level_errors(traced: &Levels, exact: &Levels, tolerance_db: Option<f64>) -> Vec<Measurement> {
+pub(crate) fn level_errors(
+    traced: &Levels,
+    exact: &Levels,
+    tolerance_db: Option<f64>,
+) -> Vec<Measurement> {
     traced
         .iter()
         .zip(exact)
         .zip(BAND_CENTERS_HZ)
-        .map(|((&traced, &exact), center)| Measurement::near(format!("level {center} Hz"), "dB", traced, exact, tolerance_db))
+        .map(|((&traced, &exact), center)| {
+            Measurement::near(
+                format!("level {center} Hz"),
+                "dB",
+                traced,
+                exact,
+                tolerance_db,
+            )
+        })
         .collect()
 }

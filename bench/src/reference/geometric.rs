@@ -16,7 +16,9 @@
 
 use super::{Complex, SPEED_OF_SOUND};
 use glam::{DQuat, DVec3, Mat4};
-use sound_engine::scene::{BAND_CENTERS_HZ, BAND_COUNT, Material, MeshAsset, SceneDescription, SceneObject};
+use sound_engine::scene::{
+    BAND_CENTERS_HZ, BAND_COUNT, Material, MeshAsset, SceneDescription, SceneObject,
+};
 use std::ops::Range;
 
 /// Octaves band `band` of `count` traced bands covers, as the tracer groups
@@ -101,7 +103,8 @@ impl Surface {
         let mut factors = Factors::default();
         for band in 0..band_count {
             let octaves = octaves(band, band_count);
-            let mirror = mean(&reflected, octaves.clone()) * (1.0 - mean(&self.scattering, octaves.clone()));
+            let mirror =
+                mean(&reflected, octaves.clone()) * (1.0 - mean(&self.scattering, octaves.clone()));
             factors.reflection.push(Complex::from_polar(
                 mirror.max(0.0).sqrt(),
                 phase(&self.reflection_phase, octaves.clone()),
@@ -115,7 +118,10 @@ impl Surface {
     }
 
     fn reflects(&self) -> bool {
-        self.absorption.iter().zip(self.scattering).any(|(&a, s)| a < 1.0 && s < 1.0)
+        self.absorption
+            .iter()
+            .zip(self.scattering)
+            .any(|(&a, s)| a < 1.0 && s < 1.0)
     }
 
     fn transmits(&self) -> bool {
@@ -332,7 +338,12 @@ impl Layout {
                     }
                 })
                 .collect(),
-            materials: self.surfaces.iter().enumerate().map(|(index, s)| s.material(id(index))).collect(),
+            materials: self
+                .surfaces
+                .iter()
+                .enumerate()
+                .map(|(index, s)| s.material(id(index)))
+                .collect(),
             objects: self
                 .quads
                 .iter()
@@ -353,10 +364,21 @@ impl Layout {
     /// (reflections, plus objects entered before the last reflection, as the
     /// tracer counts them) and a path no longer than `max_length`, in
     /// `band_count` traced bands.
-    pub fn images(&self, source: DVec3, listener: DVec3, max_bounces: u32, max_length: f64, band_count: usize) -> Images {
+    pub fn images(
+        &self,
+        source: DVec3,
+        listener: DVec3,
+        max_bounces: u32,
+        max_length: f64,
+        band_count: usize,
+    ) -> Images {
         let mut search = Search {
             layout: self,
-            factors: self.surfaces.iter().map(|s| s.factors(band_count)).collect(),
+            factors: self
+                .surfaces
+                .iter()
+                .map(|s| s.factors(band_count))
+                .collect(),
             source,
             listener,
             max_bounces,
@@ -389,7 +411,9 @@ impl Search<'_> {
             return;
         }
         for quad in 0..self.layout.quads.len() {
-            if sequence.last() == Some(&quad) || !self.layout.surfaces[self.layout.quads[quad].surface].reflects() {
+            if sequence.last() == Some(&quad)
+                || !self.layout.surfaces[self.layout.quads[quad].surface].reflects()
+            {
                 continue;
             }
             sequence.push(quad);
@@ -409,7 +433,9 @@ impl Search<'_> {
             image = quads[sequence[k]].mirror(image);
             images[k] = image;
         }
-        let total = self.listener.distance(images.first().copied().unwrap_or(self.source));
+        let total = self
+            .listener
+            .distance(images.first().copied().unwrap_or(self.source));
         if total > self.max_length {
             return;
         }
@@ -498,20 +524,31 @@ impl Search<'_> {
             let wavelength = SPEED_OF_SOUND / band_center_hz(band, band_count);
             let radii = |&(signed, at): &(f64, f64)| {
                 let fresnel = (wavelength * at * (total - at) / total).max(0.0).sqrt();
-                if fresnel > 0.0 { signed.abs() / fresnel } else { f64::INFINITY }
+                if fresnel > 0.0 {
+                    signed.abs() / fresnel
+                } else {
+                    f64::INFINITY
+                }
             };
             let path_margin = if valid {
                 conditions.iter().map(radii).fold(f64::INFINITY, f64::min)
             } else {
                 // How far the furthest violated condition is from flipping.
-                conditions.iter().filter(|c| c.0 <= 0.0).map(radii).fold(0.0, f64::max)
+                conditions
+                    .iter()
+                    .filter(|c| c.0 <= 0.0)
+                    .map(radii)
+                    .fold(0.0, f64::max)
             };
             *margin = margin.min(path_margin);
         }
         if valid {
             self.images.arrivals.push(Image {
                 length: total,
-                amplitude: amplitude.into_iter().map(|value| value * (1.0 / total)).collect(),
+                amplitude: amplitude
+                    .into_iter()
+                    .map(|value| value * (1.0 / total))
+                    .collect(),
                 reflections: count,
             });
         }

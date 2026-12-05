@@ -23,7 +23,11 @@ pub fn parallel_planes(
         for parity in 0..=1 {
             let order = (2 * cell - parity).unsigned_abs();
             if order <= max_order {
-                let image = DVec3::new(image_coordinate(length, source.x, cell, parity), source.y, source.z);
+                let image = DVec3::new(
+                    image_coordinate(length, source.x, cell, parity),
+                    source.y,
+                    source.z,
+                );
                 arrivals.push(image_arrival(image, listener, reflection, order));
             }
         }
@@ -50,7 +54,12 @@ pub fn shoebox(
 /// Every image of a rigid closed box `[0, size]` whose path is at most
 /// `max_length` long: the exact response over that window, since mirroring
 /// in every cell solves the wave equation with rigid walls.
-pub fn rigid_shoebox_within(size: Vec3, source: Vec3, listener: Vec3, max_length: f64) -> Vec<Arrival> {
+pub fn rigid_shoebox_within(
+    size: Vec3,
+    source: Vec3,
+    listener: Vec3,
+    max_length: f64,
+) -> Vec<Arrival> {
     // Image coordinates are 2nL +/- s; one cell beyond the radius bound
     // covers the source and listener offsets inside the room.
     let cells = size
@@ -65,11 +74,7 @@ pub fn rigid_shoebox_within(size: Vec3, source: Vec3, listener: Vec3, max_length
 
 /// Images of a box source over `-cells..=cells` per axis, with their
 /// reflection orders.
-fn shoebox_images(
-    size: Vec3,
-    source: Vec3,
-    cells: [i32; 3],
-) -> impl Iterator<Item = (DVec3, u32)> {
+fn shoebox_images(size: Vec3, source: Vec3, cells: [i32; 3]) -> impl Iterator<Item = (DVec3, u32)> {
     let (size, source) = (size.as_dvec3(), source.as_dvec3());
     let axis = move |axis: usize| {
         let (length, coordinate) = (size[axis], source[axis]);
@@ -91,7 +96,12 @@ fn shoebox_images(
 
 /// Coordinate of the image in room cell `cell`, mirrored when `parity` is 1.
 fn image_coordinate(length: f64, source: f64, cell: i32, parity: i32) -> f64 {
-    2.0 * f64::from(cell) * length + if parity == 0 { source } else { -source }
+    2.0 * f64::from(cell) * length
+        + if parity == 0 {
+            source
+        } else {
+            -source
+        }
 }
 
 fn image_arrival(image: DVec3, listener: DVec3, reflection: BandGain, order: u32) -> Arrival {

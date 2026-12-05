@@ -4,9 +4,9 @@ use crate::reference::SPEED_OF_SOUND;
 
 fn transfer(arrivals: &[Arrival], frequency: f64) -> Complex {
     let k = 2.0 * PI * frequency / SPEED_OF_SOUND;
-    arrivals
-        .iter()
-        .fold(Complex::ZERO, |sum, a| sum + Complex::from_polar(a.pressure, -k * a.length))
+    arrivals.iter().fold(Complex::ZERO, |sum, a| {
+        sum + Complex::from_polar(a.pressure, -k * a.length)
+    })
 }
 
 #[test]
@@ -22,8 +22,14 @@ fn the_midpoint_rule_has_converged_at_8_khz() {
         z: 0.0,
     };
     let nu = 2.0 / 3.0;
-    let coarse = transfer(&first_order(nu, source, receiver, (-20.0, 20.0), 32_768), 8_000.0);
-    let fine = transfer(&first_order(nu, source, receiver, (-20.0, 20.0), 65_536), 8_000.0);
+    let coarse = transfer(
+        &first_order(nu, source, receiver, (-20.0, 20.0), 32_768),
+        8_000.0,
+    );
+    let fine = transfer(
+        &first_order(nu, source, receiver, (-20.0, 20.0), 65_536),
+        8_000.0,
+    );
     let error = ((coarse.re - fine.re).hypot(coarse.im - fine.im)) / fine.power().sqrt();
     assert!(error < 1.0e-4, "relative quadrature error {error}");
 }

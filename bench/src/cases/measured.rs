@@ -22,7 +22,9 @@ use std::path::Path;
 /// Sample rate of every BRAS measurement.
 const SAMPLE_RATE: u32 = 44_100;
 /// Third-octave centres compared, in hertz.
-const THIRD_OCTAVES: [f64; 12] = [125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0];
+const THIRD_OCTAVES: [f64; 12] = [
+    125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0,
+];
 /// FFT length of the level analysis, longer than every window.
 const ANALYSIS_LENGTH: usize = 32_768;
 
@@ -37,12 +39,21 @@ pub fn cases(directory: &Path) -> io::Result<Vec<Case>> {
         let [name, bounces, window, advance] = fields[..] else {
             return Err(invalid(format!("setups.csv: malformed row {line}")));
         };
-        let number = |text: &str| text.parse::<f64>().map_err(|_| invalid(format!("setups.csv: bad number in {line}")));
-        let (bounces, window, advance) = (number(bounces)? as u32, number(window)?, number(advance)? as usize);
+        let number = |text: &str| {
+            text.parse::<f64>()
+                .map_err(|_| invalid(format!("setups.csv: bad number in {line}")))
+        };
+        let (bounces, window, advance) = (
+            number(bounces)? as u32,
+            number(window)?,
+            number(advance)? as usize,
+        );
         let window = (window * f64::from(SAMPLE_RATE)).round() as usize;
         let mut pairs = Vec::new();
         for pair in read_positions(directory.join(format!("{name}.csv")))? {
-            let path = directory.join("measured").join(format!("{}.f32", pair.name));
+            let path = directory
+                .join("measured")
+                .join(format!("{}.f32", pair.name));
             if path.exists() {
                 pairs.push((pair, read_f32(&path)?));
             }
@@ -52,14 +63,32 @@ pub fn cases(directory: &Path) -> io::Result<Vec<Case>> {
         }
         // The trace only needs to cover the window and the source advance.
         let seconds = (window + advance + 1) as f64 / f64::from(SAMPLE_RATE);
-        let mut trace = Trace::new(read_scene(directory.join(format!("{name}.scene")))?, bounces, seconds);
+        let mut trace = Trace::new(
+            read_scene(directory.join(format!("{name}.scene")))?,
+            bounces,
+            seconds,
+        );
         trace.air = Some(AirConditions::STANDARD);
-        cases.push(setup_case(name.to_owned(), trace, pairs, source.clone(), window, advance));
+        cases.push(setup_case(
+            name.to_owned(),
+            trace,
+            pairs,
+            source.clone(),
+            window,
+            advance,
+        ));
     }
     Ok(cases)
 }
 
-fn setup_case(name: String, trace: Trace, pairs: Vec<(PositionPair, Vec<f32>)>, source: Vec<f32>, window: usize, advance: usize) -> Case {
+fn setup_case(
+    name: String,
+    trace: Trace,
+    pairs: Vec<(PositionPair, Vec<f32>)>,
+    source: Vec<f32>,
+    window: usize,
+    advance: usize,
+) -> Case {
     let measured_levels = OnceCell::new();
     Case {
         name,
@@ -67,19 +96,32 @@ fn setup_case(name: String, trace: Trace, pairs: Vec<(PositionPair, Vec<f32>)>, 
         seeded: true,
         run: Box::new(move |context| {
             let measured: &Vec<[f64; 12]> = measured_levels.get_or_init(|| {
-                pairs.iter().map(|(_, ir)| levels(&ir.iter().map(|&v| f64::from(v)).collect::<Vec<_>>(), window)).collect()
+                pairs
+                    .iter()
+                    .map(|(_, ir)| {
+                        levels(
+                            &ir.iter().map(|&v| f64::from(v)).collect::<Vec<_>>(),
+                            window,
+                        )
+                    })
+                    .collect()
             });
             let settings = Settings {
                 sample_rate: SAMPLE_RATE,
                 ..context.settings.clone()
             };
             let context = Context::new(context.gpu, &settings, context.seed);
-            let poses: Vec<_> = pairs.iter().map(|(pair, _)| (pair.source, pair.listener)).collect();
+            let poses: Vec<_> = pairs
+                .iter()
+                .map(|(pair, _)| (pair.source, pair.listener))
+                .collect();
             let traced = context.trace_all(&trace, &poses)?;
             let mut errors = Vec::new();
             for (ir, measured) in traced.iter().zip(measured) {
                 let predicted = levels(&through_source(ir, &source, advance, window), window);
-                errors.push(std::array::from_fn::<f64, 12, _>(|band| predicted[band] - measured[band]));
+                errors.push(std::array::from_fn::<f64, 12, _>(|band| {
+                    predicted[band] - measured[band]
+                }));
             }
             let mut rmse: Vec<f64> = errors
                 .iter()
@@ -89,12 +131,21 @@ fn setup_case(name: String, trace: Trace, pairs: Vec<(PositionPair, Vec<f32>)>, 
                 .iter()
                 .enumerate()
                 .map(|(band, center)| {
-                    let mean = errors.iter().map(|error| error[band]).sum::<f64>() / errors.len() as f64;
+                    let mean =
+                        errors.iter().map(|error| error[band]).sum::<f64>() / errors.len() as f64;
                     Measurement::report(format!("mean level error {center} Hz"), "dB", mean)
                 })
                 .collect();
-            measurements.push(Measurement::report("median pair rms error", "dB", crate::analysis::percentile(&mut rmse, 0.5)));
-            measurements.push(Measurement::report("max pair rms error", "dB", crate::analysis::percentile(&mut rmse, 1.0)));
+            measurements.push(Measurement::report(
+                "median pair rms error",
+                "dB",
+                crate::analysis::percentile(&mut rmse, 0.5),
+            ));
+            measurements.push(Measurement::report(
+                "max pair rms error",
+                "dB",
+                crate::analysis::percentile(&mut rmse, 1.0),
+            ));
             measurements.push(Measurement::report("pairs", "", errors.len() as f64));
             Ok(measurements)
         }),
@@ -108,7 +159,9 @@ fn through_source(ir: &[f32], source: &[f32], advance: usize, length: usize) -> 
     (advance..advance + length)
         .map(|n| {
             let first = n.saturating_sub(source.len() - 1);
-            (first..=n.min(ir.len() - 1)).map(|k| f64::from(ir[k]) * f64::from(source[n - k])).sum()
+            (first..=n.min(ir.len() - 1))
+                .map(|k| f64::from(ir[k]) * f64::from(source[n - k]))
+                .sum()
         })
         .collect()
 }
@@ -125,7 +178,10 @@ fn levels(wave: &[f64], window: usize) -> [f64; 12] {
     }
     let resolution = f64::from(SAMPLE_RATE) / ANALYSIS_LENGTH as f64;
     THIRD_OCTAVES.map(|center| {
-        let (low, high) = (center / 2_f64.powf(1.0 / 6.0), center * 2_f64.powf(1.0 / 6.0));
+        let (low, high) = (
+            center / 2_f64.powf(1.0 / 6.0),
+            center * 2_f64.powf(1.0 / 6.0),
+        );
         let bins = (low / resolution).ceil() as usize..(high / resolution).ceil() as usize;
         let count = bins.len() as f64;
         let power: f64 = bins.map(|bin| bin_power(&wave, bin)).sum();
@@ -147,8 +203,12 @@ fn bin_power(wave: &[f64], bin: usize) -> f64 {
 }
 
 fn read_f32(path: &Path) -> io::Result<Vec<f32>> {
-    let bytes = std::fs::read(path).map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))?;
-    Ok(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+    let bytes = std::fs::read(path)
+        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))?;
+    Ok(bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect())
 }
 
 #[cfg(test)]

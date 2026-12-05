@@ -5,8 +5,8 @@
 //! per face where it is valid) plus one first-order edge term. The edge term
 //! is integrated over the same finite edge the traced scene has.
 
-use super::btm::{self, EdgePoint};
 use super::Arrival;
+use super::btm::{self, EdgePoint};
 use crate::scenes::geometry::{quad, scene_from_walls};
 use glam::{Vec3, vec3};
 use sound_engine::scene::{DiffractionEdge, SceneDescription};
@@ -35,7 +35,11 @@ impl Wedge {
     /// the edge and height `y`.
     pub fn point(&self, theta: f64, radius: f64, y: f64) -> Vec3 {
         let polar = 0.5 * self.exterior - theta;
-        vec3((radius * polar.cos()) as f32, y as f32, (radius * polar.sin()) as f32)
+        vec3(
+            (radius * polar.cos()) as f32,
+            y as f32,
+            (radius * polar.sin()) as f32,
+        )
     }
 
     /// Cylindrical coordinates of `p` around the edge.
@@ -92,7 +96,8 @@ impl Wedge {
     pub fn exact(&self, source: Vec3, receiver: Vec3) -> Vec<Arrival> {
         let (s, r) = (self.edge_point(source), self.edge_point(receiver));
         let mut arrivals = Vec::new();
-        let mut geometric = |from: Vec3| arrivals.push(Arrival::spherical(f64::from(from.distance(receiver))));
+        let mut geometric =
+            |from: Vec3| arrivals.push(Arrival::spherical(f64::from(from.distance(receiver))));
         if (s.theta - r.theta).abs() < PI {
             geometric(source);
         }

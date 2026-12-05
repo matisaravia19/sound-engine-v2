@@ -70,7 +70,13 @@ struct ArrivalCase {
 }
 
 impl ArrivalCase {
-    fn new(name: impl Into<String>, layout: &Layout, source: DVec3, listener: DVec3, bounces: u32) -> Self {
+    fn new(
+        name: impl Into<String>,
+        layout: &Layout,
+        source: DVec3,
+        listener: DVec3,
+        bounces: u32,
+    ) -> Self {
         Self {
             name: name.into(),
             layout: layout.clone(),
@@ -124,17 +130,30 @@ impl ArrivalCase {
         let traced = context.trace_bands(trace, self.source.as_vec3(), self.listener.as_vec3())?;
         let band_count = traced.band_count();
         let bounces = context.settings.bounces.unwrap_or(self.bounces);
-        let mut images =
-            self.layout.images(self.source, self.listener, bounces, SPEED_OF_SOUND * SECONDS - 1.0, band_count);
+        let mut images = self.layout.images(
+            self.source,
+            self.listener,
+            bounces,
+            SPEED_OF_SOUND * SECONDS - 1.0,
+            band_count,
+        );
         if let Some(air) = self.air {
             for image in &mut images.arrivals {
                 for (band, value) in image.amplitude.iter_mut().enumerate() {
-                    let m = f64::from(air.energy_absorption_at(band_center_hz(band, band_count) as f32));
+                    let m = f64::from(
+                        air.energy_absorption_at(band_center_hz(band, band_count) as f32),
+                    );
                     *value = *value * (-0.5 * m * image.length).exp();
                 }
             }
         }
-        Ok(compare(&traced, &images, context.settings.sample_rate, self.tolerance, self.stray))
+        Ok(compare(
+            &traced,
+            &images,
+            context.settings.sample_rate,
+            self.tolerance,
+            self.stray,
+        ))
     }
 }
 
@@ -186,7 +205,9 @@ fn compare(
     let mut in_window = vec![false; samples];
     let windows: Vec<_> = clusters
         .iter()
-        .map(|cluster| cluster.first.saturating_sub(WINDOW)..=(cluster.last + WINDOW).min(samples - 1))
+        .map(|cluster| {
+            cluster.first.saturating_sub(WINDOW)..=(cluster.last + WINDOW).min(samples - 1)
+        })
         .collect();
     for window in &windows {
         in_window[window.clone()].fill(true);
@@ -199,22 +220,42 @@ fn compare(
             .iter()
             .zip(&windows)
             .map(|(cluster, window)| {
-                let sum = window.clone().fold(Complex::ZERO, |sum, sample| sum + at(sample, band));
+                let sum = window
+                    .clone()
+                    .fold(Complex::ZERO, |sum, sample| sum + at(sample, band));
                 let expected = cluster.expected[band];
                 (sum - expected).abs() / expected.abs().max(1.0e-12)
             })
             .fold(0.0, f64::max);
-        let exact_total: f64 = images.arrivals.iter().map(|image| image.amplitude[band].abs()).sum();
-        let stray = (0..samples).filter(|&s| !in_window[s]).map(|s| at(s, band).abs()).sum::<f64>()
+        let exact_total: f64 = images
+            .arrivals
+            .iter()
+            .map(|image| image.amplitude[band].abs())
+            .sum();
+        let stray = (0..samples)
+            .filter(|&s| !in_window[s])
+            .map(|s| at(s, band).abs())
+            .sum::<f64>()
             / exact_total.max(1.0e-12);
         if checked {
-            measurements.push(Measurement::at_most(format!("arrival error {label}"), "", error, tolerance));
+            measurements.push(Measurement::at_most(
+                format!("arrival error {label}"),
+                "",
+                error,
+                tolerance,
+            ));
             measurements.push(match stray_limit {
-                Some(limit) => Measurement::at_most(format!("stray pressure {label}"), "", stray, limit),
+                Some(limit) => {
+                    Measurement::at_most(format!("stray pressure {label}"), "", stray, limit)
+                }
                 None => Measurement::report(format!("stray pressure {label}"), "", stray),
             });
         } else {
-            measurements.push(Measurement::report(format!("arrival error {label} (near an edge)"), "", error));
+            measurements.push(Measurement::report(
+                format!("arrival error {label} (near an edge)"),
+                "",
+                error,
+            ));
         }
     }
     measurements
@@ -222,12 +263,18 @@ fn compare(
 
 /// A hard surface whose absorption and phase change from band to band.
 fn banded_mirror() -> Surface {
-    Surface::mirror([0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6], [-1.5, -1.0, -0.5, 0.0, 0.4, 0.8, 1.2, 1.6])
+    Surface::mirror(
+        [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+        [-1.5, -1.0, -0.5, 0.0, 0.4, 0.8, 1.2, 1.6],
+    )
 }
 
 /// A second hard surface, different in every band.
 fn other_mirror() -> Surface {
-    Surface::mirror([0.3, 0.2, 0.15, 0.1, 0.05, 0.02, 0.01, 0.0], [0.7, 0.5, 0.3, 0.1, -0.1, -0.3, -0.5, -0.7])
+    Surface::mirror(
+        [0.3, 0.2, 0.15, 0.1, 0.05, 0.02, 0.01, 0.0],
+        [0.7, 0.5, 0.3, 0.1, -0.1, -0.3, -0.5, -0.7],
+    )
 }
 
 fn polar_point(radius: f64, angle: f64, height: f64) -> DVec3 {
@@ -245,7 +292,9 @@ fn clearest_ends(layout: &Layout, points: &[DVec3], bounces: u32) -> (DVec3, DVe
             if source.distance(listener) < 1.0 {
                 continue;
             }
-            let margin = layout.images(source, listener, bounces, SPEED_OF_SOUND * SECONDS, 8).margin[2];
+            let margin = layout
+                .images(source, listener, bounces, SPEED_OF_SOUND * SECONDS, 8)
+                .margin[2];
             if margin > best.0 {
                 best = (margin, source, listener);
             }
@@ -269,9 +318,15 @@ fn free_field() -> Vec<Case> {
     .into_iter()
     .map(|(distance, direction)| {
         let source = listener + direction.normalize() * distance;
-        ArrivalCase::new(format!("free-field-{distance}m"), &Layout::default(), source, listener, 2)
-            .exact()
-            .into_case()
+        ArrivalCase::new(
+            format!("free-field-{distance}m"),
+            &Layout::default(),
+            source,
+            listener,
+            2,
+        )
+        .exact()
+        .into_case()
     })
     .collect()
 }
@@ -296,13 +351,33 @@ fn one_mirror() -> Vec<Case> {
         ("far-apart", (-40.0, 10.0, 5.0), (40.0, -5.0, 8.0)),
     ] {
         let at = |(x, y, z)| frame.at(x, y, z);
-        let case = ArrivalCase::new(format!("mirror-{name}"), &layout, at(source), at(listener), 1);
-        let tolerance = if name == "far-apart" { LOW_BAND_TOLERANCE } else { TOLERANCE };
+        let case = ArrivalCase::new(
+            format!("mirror-{name}"),
+            &layout,
+            at(source),
+            at(listener),
+            1,
+        );
+        let tolerance = if name == "far-apart" {
+            LOW_BAND_TOLERANCE
+        } else {
+            TOLERANCE
+        };
         cases.extend(case.tolerance(tolerance).both_ways());
     }
-    let oblique = ArrivalCase::new("", &layout, frame.at(-1.0, 0.5, 1.5), frame.at(3.0, -0.2, 0.9), 1);
-    cases.push(with_settings("mirror-3-bands", oblique.clone(), |s| s.bands = 3));
-    cases.push(with_settings("mirror-65536-rays", oblique, |s| s.rays = 65_536));
+    let oblique = ArrivalCase::new(
+        "",
+        &layout,
+        frame.at(-1.0, 0.5, 1.5),
+        frame.at(3.0, -0.2, 0.9),
+        1,
+    );
+    cases.push(with_settings("mirror-3-bands", oblique.clone(), |s| {
+        s.bands = 3
+    }));
+    cases.push(with_settings("mirror-65536-rays", oblique, |s| {
+        s.rays = 65_536
+    }));
     cases
 }
 
@@ -317,8 +392,20 @@ fn wedges() -> Vec<Case> {
         let first = layout.surface(banded_mirror());
         let second = layout.surface(other_mirror());
         let foot = DVec3::new(0.0, 0.0, -60.0);
-        layout.quad(Frame::IDENTITY, foot, polar_point(60.0, 0.0, 0.0), DVec3::Z * 120.0, first);
-        layout.quad(Frame::IDENTITY, foot, polar_point(60.0, opening, 0.0), DVec3::Z * 120.0, second);
+        layout.quad(
+            Frame::IDENTITY,
+            foot,
+            polar_point(60.0, 0.0, 0.0),
+            DVec3::Z * 120.0,
+            first,
+        );
+        layout.quad(
+            Frame::IDENTITY,
+            foot,
+            polar_point(60.0, opening, 0.0),
+            DVec3::Z * 120.0,
+            second,
+        );
         let mut inside = Vec::new();
         for radius in [1.5, 2.5, 3.5, 4.5, 5.5] {
             for share in [0.15, 0.3, 0.45, 0.6, 0.75, 0.9] {
@@ -329,7 +416,11 @@ fn wedges() -> Vec<Case> {
         }
         let (source, listener) = clearest_ends(&layout, &inside, 4);
         let case = ArrivalCase::new(format!("wedge-{degrees}deg"), &layout, source, listener, 4);
-        let tolerance = if degrees == 90.0 { LOW_BAND_TOLERANCE } else { TOLERANCE };
+        let tolerance = if degrees == 90.0 {
+            LOW_BAND_TOLERANCE
+        } else {
+            TOLERANCE
+        };
         cases.extend(case.tolerance(tolerance).both_ways());
     }
     cases
@@ -344,7 +435,14 @@ fn parallel_planes() -> [Case; 2] {
     let ceiling = layout.surface(other_mirror());
     layout.plane(frame, 0.0, 150.0, floor);
     layout.plane(frame, 3.1, 150.0, ceiling);
-    ArrivalCase::new("floor-ceiling", &layout, frame.at(0.0, 0.0, 1.0), frame.at(2.3, 0.7, 2.2), 6).both_ways()
+    ArrivalCase::new(
+        "floor-ceiling",
+        &layout,
+        frame.at(0.0, 0.0, 1.0),
+        frame.at(2.3, 0.7, 2.2),
+        6,
+    )
+    .both_ways()
 }
 
 /// A rotated rectangular hall with a different floor: every image is valid
@@ -366,7 +464,8 @@ fn shoebox() -> Case {
         .quads
         .iter()
         .position(|quad| {
-            (quad.corner - frame.origin).length() < 1.0e-9 && quad.normal().dot(frame.direction(DVec3::Z)) < -0.99
+            (quad.corner - frame.origin).length() < 1.0e-9
+                && quad.normal().dot(frame.direction(DVec3::Z)) < -0.99
         })
         .expect("floor face");
     layout.quads[floor_face].surface = floor;
@@ -386,7 +485,8 @@ fn grid(frame: Frame, min: DVec3, max: DVec3, n: usize) -> Vec<DVec3> {
     for i in 0..n {
         for j in 0..n {
             for k in 0..n {
-                let local = min + (max - min) * DVec3::new(step(i, j, k), step(j, k, i), step(k, i, j));
+                let local =
+                    min + (max - min) * DVec3::new(step(i, j, k), step(j, k, i), step(k, i, j));
                 points.push(frame.at(local.x, local.y, local.z));
             }
         }
@@ -411,7 +511,14 @@ fn panels() -> Vec<Case> {
         ("thin-70deg", vec![(0.0, 0.1, 70.0, 0)]),
         ("thick-80deg", vec![(0.0, 1.5, 80.0, 1)]),
         ("source-5cm", vec![(-2.9, 0.1, 0.0, 0)]),
-        ("three-mixed", vec![(-1.5, 0.2, 30.0, 0), (0.0, 0.05, -60.0, 1), (1.6, 0.6, 75.0, 0)]),
+        (
+            "three-mixed",
+            vec![
+                (-1.5, 0.2, 30.0, 0),
+                (0.0, 0.05, -60.0, 1),
+                (1.6, 0.6, 75.0, 0),
+            ],
+        ),
     ] {
         let mut layout = Layout::default();
         let surfaces = [layout.surface(first), layout.surface(second)];
@@ -421,10 +528,17 @@ fn panels() -> Vec<Case> {
                 rotation: DQuat::from_rotation_z(f64::to_radians(degrees)),
             };
             let half = thickness / 2.0;
-            let (min, max) = (DVec3::new(-half, -20.0, -20.0), DVec3::new(half, 20.0, 20.0));
+            let (min, max) = (
+                DVec3::new(-half, -20.0, -20.0),
+                DVec3::new(half, 20.0, 20.0),
+            );
             layout.cuboid(frame, min, max, surfaces[surface], true);
         }
-        cases.extend(ArrivalCase::new(format!("panel-{name}"), &layout, source, listener, 0).exact().both_ways());
+        cases.extend(
+            ArrivalCase::new(format!("panel-{name}"), &layout, source, listener, 0)
+                .exact()
+                .both_ways(),
+        );
     }
     cases
 }
@@ -451,12 +565,29 @@ fn transmissive_wall() -> Vec<Case> {
         let mut layout = Layout::default();
         let wall = layout.surface(wall);
         let mirror = layout.surface(banded_mirror());
-        layout.cuboid(frame, DVec3::new(0.0, -15.0, -15.0), DVec3::new(0.2, 15.0, 15.0), wall, true);
-        layout.quad(frame, DVec3::new(2.5, -40.0, -40.0), DVec3::Z * 80.0, DVec3::Y * 80.0, mirror);
+        layout.cuboid(
+            frame,
+            DVec3::new(0.0, -15.0, -15.0),
+            DVec3::new(0.2, 15.0, 15.0),
+            wall,
+            true,
+        );
+        layout.quad(
+            frame,
+            DVec3::new(2.5, -40.0, -40.0),
+            DVec3::Z * 80.0,
+            DVec3::Y * 80.0,
+            mirror,
+        );
         let (front, behind) = (frame.at(-1.5, 0.4, 0.2), frame.at(-3.0, -0.5, -0.3));
-        cases.push(ArrivalCase::new(format!("wall-{name}-front"), &layout, front, behind, 4).into_case());
+        cases.push(
+            ArrivalCase::new(format!("wall-{name}-front"), &layout, front, behind, 4).into_case(),
+        );
         let (between, front) = (frame.at(1.2, 0.3, -0.2), frame.at(-2.0, -0.4, 0.5));
-        cases.extend(ArrivalCase::new(format!("wall-{name}-through"), &layout, between, front, 4).both_ways());
+        cases.extend(
+            ArrivalCase::new(format!("wall-{name}-through"), &layout, between, front, 4)
+                .both_ways(),
+        );
     }
     cases
 }
@@ -472,7 +603,13 @@ fn rough_surfaces() -> Vec<Case> {
     rough.scattering = [0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 0.2, 0.05];
     let surface = layout.surface(rough);
     layout.plane(frame, 0.0, 150.0, surface);
-    let mut plane = ArrivalCase::new("rough-plane", &layout, frame.at(-1.0, 0.5, 1.5), frame.at(3.0, -0.2, 0.9), 1);
+    let mut plane = ArrivalCase::new(
+        "rough-plane",
+        &layout,
+        frame.at(-1.0, 0.5, 1.5),
+        frame.at(3.0, -0.2, 0.9),
+        1,
+    );
     plane.tolerance = 0.05;
     plane.stray = None;
 
@@ -485,7 +622,13 @@ fn rough_surfaces() -> Vec<Case> {
     let (floor, ceiling) = (layout.surface(floor), layout.surface(ceiling));
     layout.plane(frame, 0.0, 150.0, floor);
     layout.plane(frame, 3.1, 150.0, ceiling);
-    let mut room = ArrivalCase::new("rough-floor-ceiling", &layout, frame.at(0.0, 0.0, 1.0), frame.at(2.3, 0.7, 2.2), 3);
+    let mut room = ArrivalCase::new(
+        "rough-floor-ceiling",
+        &layout,
+        frame.at(0.0, 0.0, 1.0),
+        frame.at(2.3, 0.7, 2.2),
+        3,
+    );
     room.stray = None;
 
     let mut cases = Vec::from(plane.both_ways());
@@ -499,7 +642,13 @@ fn air() -> Case {
     let mut layout = Layout::default();
     let surface = layout.surface(Surface::mirror([0.0; 8], [0.0; 8]));
     layout.plane(Frame::IDENTITY, 0.0, 150.0, surface);
-    let mut case = ArrivalCase::new("air", &layout, DVec3::new(-20.0, 3.0, 6.0), DVec3::new(25.0, -4.0, 4.0), 1);
+    let mut case = ArrivalCase::new(
+        "air",
+        &layout,
+        DVec3::new(-20.0, 3.0, 6.0),
+        DVec3::new(25.0, -4.0, 4.0),
+        1,
+    );
     case.air = Some(AirConditions::STANDARD);
     case.tolerance(LOW_BAND_TOLERANCE).into_case()
 }

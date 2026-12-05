@@ -65,7 +65,8 @@ pub fn first_order(
             let (x, m, l) = element(source, receiver, z);
             Arrival {
                 length: m + l,
-                pressure: -nu / (4.0 * PI) * beta(nu, source.theta, receiver.theta, x) * step / (m * l),
+                pressure: -nu / (4.0 * PI) * beta(nu, source.theta, receiver.theta, x) * step
+                    / (m * l),
                 gain: UNITY,
             }
         })
@@ -93,7 +94,10 @@ pub fn first_order_integral(nu: f64, a: EdgePoint, b: EdgePoint) -> EdgeIntegral
         second_axis: false,
         at: Box::new(move |z, _| {
             let (x, m, l) = element(a, b, z);
-            (m + l, -nu / (4.0 * PI) * beta(nu, a.theta, b.theta, x) / (m * l))
+            (
+                m + l,
+                -nu / (4.0 * PI) * beta(nu, a.theta, b.theta, x) / (m * l),
+            )
         }),
     }
 }
@@ -151,7 +155,10 @@ pub fn integral_levels(
 ) -> [f64; BAND_COUNT] {
     std::array::from_fn(|band| {
         let frequencies = bands.frequencies(band);
-        let ks: Vec<f64> = frequencies.iter().map(|f| 2.0 * PI * f / SPEED_OF_SOUND).collect();
+        let ks: Vec<f64> = frequencies
+            .iter()
+            .map(|f| 2.0 * PI * f / SPEED_OF_SOUND)
+            .collect();
         let k_top = 2.0 * PI * bands.upper_edge(band) / SPEED_OF_SOUND;
         let total = Mutex::new(vec![Complex::ZERO; ks.len()]);
         for integral in integrals {

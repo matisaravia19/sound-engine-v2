@@ -20,11 +20,22 @@ static GPU: Mutex<()> = Mutex::new(());
 fn check(group: &str) {
     let _guard = GPU.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let gpu = Arc::new(VkBackend::new().expect("a ray-tracing GPU"));
-    let cases: Vec<_> = bench::cases::all().into_iter().filter(|case| case.group == group).collect();
+    let cases: Vec<_> = bench::cases::all()
+        .into_iter()
+        .filter(|case| case.group == group)
+        .collect();
     assert!(!cases.is_empty(), "no cases in group {group}");
     let rows = run::run(&gpu, &cases, &[Settings::default()], &SEEDS, |_| {});
-    let failures: Vec<String> = run::failures(&rows).into_iter().map(run::describe).collect();
-    assert!(failures.is_empty(), "{} failed checks:\n{}", failures.len(), failures.join("\n"));
+    let failures: Vec<String> = run::failures(&rows)
+        .into_iter()
+        .map(run::describe)
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} failed checks:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 #[test]

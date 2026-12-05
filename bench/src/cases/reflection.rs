@@ -23,9 +23,27 @@ pub(super) fn cases() -> Vec<Case> {
     let (source, listener) = (vec3(1.1, -0.3, 0.2), vec3(2.7, 0.8, -0.4));
     let absorbing = 1.0 - ROOM_REFLECTION * ROOM_REFLECTION;
     let mut cases = vec![
-        plane("rigid-plane", source, listener, [0.0; BAND_COUNT], [0.0; BAND_COUNT]),
-        plane("rigid-plane-reversed", listener, source, [0.0; BAND_COUNT], [0.0; BAND_COUNT]),
-        plane("absorbing-plane", source, listener, [absorbing; BAND_COUNT], [0.0; BAND_COUNT]),
+        plane(
+            "rigid-plane",
+            source,
+            listener,
+            [0.0; BAND_COUNT],
+            [0.0; BAND_COUNT],
+        ),
+        plane(
+            "rigid-plane-reversed",
+            listener,
+            source,
+            [0.0; BAND_COUNT],
+            [0.0; BAND_COUNT],
+        ),
+        plane(
+            "absorbing-plane",
+            source,
+            listener,
+            [absorbing; BAND_COUNT],
+            [0.0; BAND_COUNT],
+        ),
         plane(
             "plane-band-absorption",
             source,
@@ -33,13 +51,25 @@ pub(super) fn cases() -> Vec<Case> {
             [0.05, 0.1, 0.2, 0.4, 0.6, 0.75, 0.9, 0.95],
             [0.0; BAND_COUNT],
         ),
-        plane("plane-inverted-phase", source, listener, [0.0; BAND_COUNT], [PI; BAND_COUNT]),
+        plane(
+            "plane-inverted-phase",
+            source,
+            listener,
+            [0.0; BAND_COUNT],
+            [PI; BAND_COUNT],
+        ),
         transmission(),
     ];
     for (name, rotation) in [
         ("parallel-planes", Mat4::IDENTITY),
-        ("parallel-planes-rotated-z", Mat4::from_rotation_z(FRAC_PI_2)),
-        ("parallel-planes-rotated-y", Mat4::from_rotation_y(FRAC_PI_2)),
+        (
+            "parallel-planes-rotated-z",
+            Mat4::from_rotation_z(FRAC_PI_2),
+        ),
+        (
+            "parallel-planes-rotated-y",
+            Mat4::from_rotation_y(FRAC_PI_2),
+        ),
     ] {
         cases.push(parallel_planes(name, rotation));
     }
@@ -132,7 +162,13 @@ fn parallel_planes(name: &str, rotation: Mat4) -> Case {
         source: rotation.transform_point3(source),
         listener: rotation.transform_point3(listener),
         exact: Box::new(move |bands| {
-            bands.exact(&images::parallel_planes(f64::from(LENGTH), source, listener, ORDER, reflection))
+            bands.exact(&images::parallel_planes(
+                f64::from(LENGTH),
+                source,
+                listener,
+                ORDER,
+                reflection,
+            ))
         }),
         tolerance_db: Some(ROOM_TOLERANCE_DB),
         peak_delay: None,
@@ -154,7 +190,9 @@ fn rooms() -> [Case; 2] {
         trace: Trace::new(shoebox_scene(size, absorption), 6, seconds),
         source,
         listener,
-        exact: Box::new(move |bands| bands.exact(&images::shoebox(size, source, listener, 6, reflection))),
+        exact: Box::new(move |bands| {
+            bands.exact(&images::shoebox(size, source, listener, 6, reflection))
+        }),
         tolerance_db: Some(ROOM_TOLERANCE_DB),
         peak_delay: None,
     };
@@ -166,7 +204,11 @@ fn rooms() -> [Case; 2] {
         trace: Trace::new(shoebox_scene(size, 0.0), 30, seconds),
         source,
         listener,
-        exact: Box::new(move |bands| bands.exact(&images::rigid_shoebox_within(size, source, listener, max_length))),
+        exact: Box::new(move |bands| {
+            bands.exact(&images::rigid_shoebox_within(
+                size, source, listener, max_length,
+            ))
+        }),
         tolerance_db: Some(ROOM_TOLERANCE_DB),
         peak_delay: None,
     };
@@ -178,9 +220,21 @@ fn rooms() -> [Case; 2] {
 fn solid_box(min: Vec3, max: Vec3) -> SceneDescription {
     let corner = |i: usize| {
         vec3(
-            if i & 1 == 0 { min.x } else { max.x },
-            if i & 2 == 0 { min.y } else { max.y },
-            if i & 4 == 0 { min.z } else { max.z },
+            if i & 1 == 0 {
+                min.x
+            } else {
+                max.x
+            },
+            if i & 2 == 0 {
+                min.y
+            } else {
+                max.y
+            },
+            if i & 4 == 0 {
+                min.z
+            } else {
+                max.z
+            },
         )
     };
     let faces = [
@@ -193,7 +247,16 @@ fn solid_box(min: Vec3, max: Vec3) -> SceneDescription {
     ];
     let walls = faces
         .iter()
-        .map(|&[a, b, c, d]| vec![corner(a), corner(b), corner(c), corner(a), corner(c), corner(d)])
+        .map(|&[a, b, c, d]| {
+            vec![
+                corner(a),
+                corner(b),
+                corner(c),
+                corner(a),
+                corner(c),
+                corner(d),
+            ]
+        })
         .collect();
     scene_from_walls(walls, 0.0)
 }

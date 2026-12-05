@@ -33,7 +33,11 @@ fn case(name: &str, run: fn(&Context) -> SoundResult<Vec<Measurement>>) -> Case 
     }
 }
 
-fn engine(context: &Context, channels: OutputChannels, ir_samples: usize) -> SoundResult<AuralizationEngine> {
+fn engine(
+    context: &Context,
+    channels: OutputChannels,
+    ir_samples: usize,
+) -> SoundResult<AuralizationEngine> {
     AuralizationEngine::new(
         context.gpu.clone(),
         SoundConfig {
@@ -100,7 +104,15 @@ fn two_tap_sines(context: &Context) -> SoundResult<Vec<Measurement>> {
     let mut taps = vec![0.0; IR_SAMPLES];
     taps[128] = 1.0;
     taps[152] = 1.0;
-    let ir = engine.prepare_impulse_response(&taps.iter().map(|&left| IrSample { left, right: 0.0 }).collect::<Vec<_>>())?;
+    let ir = engine.prepare_impulse_response(
+        &taps
+            .iter()
+            .map(|&left| IrSample {
+                left,
+                right: 0.0,
+            })
+            .collect::<Vec<_>>(),
+    )?;
     let mut measurements = Vec::new();
     for frequency in BAND_CENTERS_HZ.into_iter().skip(1) {
         let input = sine(f64::from(frequency), BLOCK * BLOCKS);
@@ -132,7 +144,10 @@ fn random_stereo_fir(context: &Context) -> SoundResult<Vec<Measurement>> {
     let samples: Vec<IrSample> = left
         .iter()
         .zip(&right)
-        .map(|(&left, &right)| IrSample { left, right })
+        .map(|(&left, &right)| IrSample {
+            left,
+            right,
+        })
         .collect();
     let ir = engine.prepare_impulse_response(&samples)?;
     let output = render(&mut engine, ir, input.clone(), 2, BLOCKS)?;
@@ -141,7 +156,12 @@ fn random_stereo_fir(context: &Context) -> SoundResult<Vec<Measurement>> {
         .zip(&output)
         .map(|((label, filter), output)| {
             let exact = convolve(&input, filter, output.len());
-            Measurement::at_most(format!("relative L2 {label}"), "", relative_l2(output, &exact), TOLERANCE)
+            Measurement::at_most(
+                format!("relative L2 {label}"),
+                "",
+                relative_l2(output, &exact),
+                TOLERANCE,
+            )
         })
         .collect())
 }
@@ -176,7 +196,12 @@ fn ir_update_continuity(context: &Context) -> SoundResult<Vec<Measurement>> {
         let start = (WARM + block) * BLOCK - DELAY;
         worst = worst.max(relative_l2(&output, &input[start..start + BLOCK]));
     }
-    Ok(vec![Measurement::at_most("max relative L2 per block", "", worst, TOLERANCE)])
+    Ok(vec![Measurement::at_most(
+        "max relative L2 per block",
+        "",
+        worst,
+        TOLERANCE,
+    )])
 }
 
 /// A small deterministic generator of uniform values in `[-1, 1)`.
@@ -184,7 +209,10 @@ struct Lcg(u64);
 
 impl Lcg {
     fn next(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 11) as f64 / (1_u64 << 52) as f64 - 1.0
     }
 }

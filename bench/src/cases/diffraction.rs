@@ -39,11 +39,42 @@ pub(super) fn cases() -> Vec<Case> {
         exterior,
         half_length: HALF_LENGTH,
     };
-    let (screen, corner, wedge210) = (wedge(2.0 * PI), wedge(1.5 * PI), wedge(210_f64.to_radians()));
-    let plans: [(&str, Wedge, f64, &[(f64, &str)]); 3] = [
-        ("screen", screen, 0.35, &[(0.3, "reflection"), (0.9, "lit"), (1.45, "shadow"), (1.7, "shadow")]),
-        ("corner270", corner, 0.25, &[(0.4, "reflection"), (0.9, "lit"), (1.35, "shadow"), (1.45, "shadow")]),
-        ("wedge210", wedge210, 0.1, &[(0.5, "reflection"), (0.95, "lit"), (1.14, "shadow")]),
+    let (screen, corner, wedge210) = (
+        wedge(2.0 * PI),
+        wedge(1.5 * PI),
+        wedge(210_f64.to_radians()),
+    );
+    // Name, wedge, source angle over pi, and receivers as (angle over pi, zone).
+    type Plan<'a> = (&'a str, Wedge, f64, &'a [(f64, &'a str)]);
+    let plans: [Plan; 3] = [
+        (
+            "screen",
+            screen,
+            0.35,
+            &[
+                (0.3, "reflection"),
+                (0.9, "lit"),
+                (1.45, "shadow"),
+                (1.7, "shadow"),
+            ],
+        ),
+        (
+            "corner270",
+            corner,
+            0.25,
+            &[
+                (0.4, "reflection"),
+                (0.9, "lit"),
+                (1.35, "shadow"),
+                (1.45, "shadow"),
+            ],
+        ),
+        (
+            "wedge210",
+            wedge210,
+            0.1,
+            &[(0.5, "reflection"), (0.95, "lit"), (1.14, "shadow")],
+        ),
     ];
     let mut cases = Vec::new();
     for (name, wedge, source_angle, receivers) in plans {
@@ -56,27 +87,59 @@ pub(super) fn cases() -> Vec<Case> {
                 "lit" => LIT_ZONE_DB,
                 _ => SHADOW_ZONE_DB,
             };
-            cases.push(position(format!("{name}-{zone}-{angle:.2}pi"), wedge, source, receiver(angle * PI), tolerance));
+            cases.push(position(
+                format!("{name}-{zone}-{angle:.2}pi"),
+                wedge,
+                source,
+                receiver(angle * PI),
+                tolerance,
+            ));
         }
         // Walks of ten steps over +-0.34 rad; no step lands on the boundary,
         // where the exact field jumps.
         if name != "wedge210" {
-            for (boundary, label) in [(source_angle + PI, "shadow"), (PI - source_angle, "reflection")] {
+            for (boundary, label) in [
+                (source_angle + PI, "shadow"),
+                (PI - source_angle, "reflection"),
+            ] {
                 let receivers = (0..10)
                     .map(|step| receiver(boundary + (step as f64 - 4.5) * 0.075))
                     .collect();
-                cases.push(walk(format!("{name}-{label}-walk"), wedge, source, receivers));
+                cases.push(walk(
+                    format!("{name}-{label}-walk"),
+                    wedge,
+                    source,
+                    receivers,
+                ));
             }
         }
     }
     // Shadow receivers off the symmetric plane and along the edge.
     for (name, source, receiver) in [
-        ("corner270-symmetric", vec3(-2.0, 0.0, 3.0), vec3(-2.0, 0.0, -3.0)),
-        ("corner270-axial", vec3(-2.0, 1.0, 3.0), vec3(-2.0, -1.0, -3.0)),
+        (
+            "corner270-symmetric",
+            vec3(-2.0, 0.0, 3.0),
+            vec3(-2.0, 0.0, -3.0),
+        ),
+        (
+            "corner270-axial",
+            vec3(-2.0, 1.0, 3.0),
+            vec3(-2.0, -1.0, -3.0),
+        ),
     ] {
-        cases.push(position(name.into(), corner, source, receiver, SHADOW_ZONE_DB));
+        cases.push(position(
+            name.into(),
+            corner,
+            source,
+            receiver,
+            SHADOW_ZONE_DB,
+        ));
     }
-    cases.push(reciprocity(corner, vec3(-1.0, 0.0, 2.0), vec3(-3.0, 0.0, -4.0)));
+    cases.push(reciprocity(
+        corner,
+        vec3(-1.0, 0.0, 2.0),
+        vec3(-3.0, 0.0, -4.0),
+    ));
     cases
 }
 
@@ -106,7 +169,10 @@ fn walk(name: String, wedge: Wedge, source: Vec3, receivers: Vec<Vec3>) -> Case 
         run: Box::new(move |context| {
             let bands = Bands::new();
             let exact = exact.get_or_init(|| {
-                receivers.iter().map(|&r| bands.exact(&wedge.exact(source, r))).collect()
+                receivers
+                    .iter()
+                    .map(|&r| bands.exact(&wedge.exact(source, r)))
+                    .collect()
             });
             let poses: Vec<_> = receivers.iter().map(|&r| (source, r)).collect();
             let traced: Vec<Levels> = context
@@ -127,8 +193,18 @@ fn walk(name: String, wedge: Wedge, source: Vec3, receivers: Vec<Vec3>) -> Case 
                     .zip(exact.windows(2))
                     .map(|(t, e)| ((t[1][band] - t[0][band]) - (e[1][band] - e[0][band])).abs())
                     .fold(0.0, f64::max);
-                measurements.push(Measurement::at_most(format!("max level error {center} Hz"), "dB", error, WALK_DB));
-                measurements.push(Measurement::at_most(format!("max step excess {center} Hz"), "dB", step, WALK_STEP_DB));
+                measurements.push(Measurement::at_most(
+                    format!("max level error {center} Hz"),
+                    "dB",
+                    error,
+                    WALK_DB,
+                ));
+                measurements.push(Measurement::at_most(
+                    format!("max step excess {center} Hz"),
+                    "dB",
+                    step,
+                    WALK_STEP_DB,
+                ));
             }
             Ok(measurements)
         }),

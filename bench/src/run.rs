@@ -50,7 +50,11 @@ pub fn run(
                 });
                 let (time, traces) = context.trace_time();
                 if traces > 0 && case.group != "perf" {
-                    measurements.push(Measurement::report("mean trace time", "ms", time.as_secs_f64() * 1_000.0));
+                    measurements.push(Measurement::report(
+                        "mean trace time",
+                        "ms",
+                        time.as_secs_f64() * 1_000.0,
+                    ));
                 }
                 let start = rows.len();
                 rows.extend(measurements.into_iter().map(|measurement| Row {
@@ -69,19 +73,30 @@ pub fn run(
 
 /// Rows whose check failed.
 pub fn failures(rows: &[Row]) -> Vec<&Row> {
-    rows.iter().filter(|row| row.measurement.passed() == Some(false)).collect()
+    rows.iter()
+        .filter(|row| row.measurement.passed() == Some(false))
+        .collect()
 }
 
 /// One line per row, for test output and failure lists.
 pub fn describe(row: &Row) -> String {
     let m = &row.measurement;
-    let seed = row.seed.map_or(String::new(), |seed| format!(" seed {seed}"));
-    let mut line = format!("{}{seed}: {} = {:.4} {}", row.case, m.quantity, m.value, m.unit);
+    let seed = row
+        .seed
+        .map_or(String::new(), |seed| format!(" seed {seed}"));
+    let mut line = format!(
+        "{}{seed}: {} = {:.4} {}",
+        row.case, m.quantity, m.value, m.unit
+    );
     if let Some(expected) = m.expected {
         let _ = write!(line, ", exact {expected:.4}");
     }
     if let Some(tolerance) = m.tolerance {
-        let bound = if m.expected.is_some() { "tolerance" } else { "limit" };
+        let bound = if m.expected.is_some() {
+            "tolerance"
+        } else {
+            "limit"
+        };
         let _ = write!(line, ", {bound} {tolerance}");
     }
     line
@@ -92,13 +107,20 @@ pub fn describe(row: &Row) -> String {
 pub fn summary(rows: &[Row], sweep: &[Settings]) -> String {
     let mut cases: BTreeMap<(usize, &str, &str), (usize, usize, f64)> = BTreeMap::new();
     for row in rows {
-        let entry = cases.entry((row.settings, row.group, &row.case)).or_default();
+        let entry = cases
+            .entry((row.settings, row.group, &row.case))
+            .or_default();
         if let Some(passed) = row.measurement.passed() {
             entry.0 += usize::from(passed);
             entry.1 += 1;
             let m = &row.measurement;
-            let size = m.error().map_or(m.value, f64::abs) / m.tolerance.unwrap().max(f64::MIN_POSITIVE);
-            entry.2 = entry.2.max(if size.is_nan() { f64::INFINITY } else { size });
+            let size =
+                m.error().map_or(m.value, f64::abs) / m.tolerance.unwrap().max(f64::MIN_POSITIVE);
+            entry.2 = entry.2.max(if size.is_nan() {
+                f64::INFINITY
+            } else {
+                size
+            });
         }
     }
     let mut text = String::new();
@@ -107,23 +129,41 @@ pub fn summary(rows: &[Row], sweep: &[Settings]) -> String {
         if current != Some(settings) {
             current = Some(settings);
             let _ = writeln!(text, "\n{}", label(&sweep[settings]));
-            let _ = writeln!(text, "  {:<20} {:<36} {:>9} {:>11}", "group", "case", "passed", "worst/tol");
+            let _ = writeln!(
+                text,
+                "  {:<20} {:<36} {:>9} {:>11}",
+                "group", "case", "passed", "worst/tol"
+            );
         }
         let status = if checked == 0 {
             "report".to_owned()
         } else {
             format!("{passed}/{checked}")
         };
-        let worst = if checked == 0 { String::new() } else { format!("{worst:.2}") };
-        let flag = if passed < checked { "  FAIL" } else { "" };
-        let _ = writeln!(text, "  {group:<20} {case:<36} {status:>9} {worst:>11}{flag}");
+        let worst = if checked == 0 {
+            String::new()
+        } else {
+            format!("{worst:.2}")
+        };
+        let flag = if passed < checked {
+            "  FAIL"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            text,
+            "  {group:<20} {case:<36} {status:>9} {worst:>11}{flag}"
+        );
     }
     text
 }
 
 /// Short description of settings, such as `rays=1048576 bands=8 rate=48000`.
 pub fn label(settings: &Settings) -> String {
-    let mut text = format!("rays={} bands={} rate={}", settings.rays, settings.bands, settings.sample_rate);
+    let mut text = format!(
+        "rays={} bands={} rate={}",
+        settings.rays, settings.bands, settings.sample_rate
+    );
     if let Some(radius) = settings.radius {
         let _ = write!(text, " radius={radius}");
     }
@@ -161,7 +201,8 @@ pub fn write_csv(path: &Path, rows: &[Row], sweep: &[Settings]) -> io::Result<()
             optional(m.expected),
             optional(m.error()),
             optional(m.tolerance),
-            m.passed().map_or(String::new(), |passed| passed.to_string()),
+            m.passed()
+                .map_or(String::new(), |passed| passed.to_string()),
         )?;
     }
     file.flush()
@@ -182,7 +223,9 @@ pub fn revision() -> String {
     let Some(mut revision) = git(&["rev-parse", "HEAD"]) else {
         return "unknown".into();
     };
-    if git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|status| !status.is_empty()) {
+    if git(&["status", "--porcelain", "--untracked-files=no"])
+        .is_some_and(|status| !status.is_empty())
+    {
         revision.push_str("+dirty");
     }
     revision

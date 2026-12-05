@@ -85,7 +85,8 @@ fn air_absorption() -> Case {
         exact: Box::new(move |bands: &Bands| {
             bands.levels(|frequency, _| {
                 let k = 2.0 * PI * frequency / SPEED_OF_SOUND;
-                let decibels = AirConditions::STANDARD.attenuation_db_per_meter(frequency) * distance;
+                let decibels =
+                    AirConditions::STANDARD.attenuation_db_per_meter(frequency) * distance;
                 let gain = 10_f64.powf(-decibels / 20.0);
                 Complex::from_polar(gain / distance, -k * distance)
             })

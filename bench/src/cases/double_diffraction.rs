@@ -109,7 +109,11 @@ impl Screens {
         let mut integrals = Vec::new();
         for source in [self.source, mirror(self.source)] {
             for receiver in [self.receiver, mirror(self.receiver)] {
-                integrals.push(btm::first_order_integral(NU, polar(edge, source), polar(edge, receiver)));
+                integrals.push(btm::first_order_integral(
+                    NU,
+                    polar(edge, source),
+                    polar(edge, receiver),
+                ));
             }
         }
         integrals
@@ -157,7 +161,12 @@ impl Screens {
             source: self.source.as_vec3(),
             listener: self.receiver.as_vec3(),
             exact: Box::new(move |bands: &Bands| {
-                btm::integral_levels(&self.integrals(), (-HALF_LENGTH, HALF_LENGTH), Resolution::DEFAULT, bands)
+                btm::integral_levels(
+                    &self.integrals(),
+                    (-HALF_LENGTH, HALF_LENGTH),
+                    Resolution::DEFAULT,
+                    bands,
+                )
             }),
             tolerance_db: None,
             peak_delay: None,
@@ -212,7 +221,11 @@ fn screens() -> Vec<Screens> {
         grazing,
         deep,
         floor("floor-a", dvec3(-2.0, 0.0, 0.5), dvec3(2.0, 0.0, 0.5)),
-        floor("floor-low-source", dvec3(-2.0, 0.0, 0.05), dvec3(2.0, 0.0, 1.5)),
+        floor(
+            "floor-low-source",
+            dvec3(-2.0, 0.0, 0.05),
+            dvec3(2.0, 0.0, 1.5),
+        ),
         floor("floor-far", dvec3(-2.0, 0.0, 0.5), dvec3(6.0, 0.0, 0.5)),
         floor("floor-oblique", dvec3(-2.0, 0.0, 0.5), dvec3(2.0, 3.0, 0.5)),
     ]

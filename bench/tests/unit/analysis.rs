@@ -34,7 +34,10 @@ fn two_arrivals_half_a_period_apart_cancel_at_that_frequency() {
         },
     ];
     let levels = bands.exact(&pair);
-    assert!(levels[4] < levels[3] - 3.0 && levels[4] < levels[5] - 3.0, "{levels:?}");
+    assert!(
+        levels[4] < levels[3] - 3.0 && levels[4] < levels[5] - 3.0,
+        "{levels:?}"
+    );
 }
 
 #[test]

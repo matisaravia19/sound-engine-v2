@@ -11,15 +11,22 @@ fn a_unit_impulse_has_zero_db_in_every_third_octave() {
 
 #[test]
 fn goertzel_matches_the_direct_dft() {
-    let wave: Vec<f64> = (0..500).map(|n| (n as f64 * 0.37).sin() * (-(n as f64) / 200.0).exp()).collect();
+    let wave: Vec<f64> = (0..500)
+        .map(|n| (n as f64 * 0.37).sin() * (-(n as f64) / 200.0).exp())
+        .collect();
     for bin in [3, 100, 1_000] {
         let w = 2.0 * PI * bin as f64 / ANALYSIS_LENGTH as f64;
         let (re, im) = wave
             .iter()
             .enumerate()
-            .fold((0.0, 0.0), |(re, im), (n, x)| (re + x * (w * n as f64).cos(), im - x * (w * n as f64).sin()));
+            .fold((0.0, 0.0), |(re, im), (n, x)| {
+                (re + x * (w * n as f64).cos(), im - x * (w * n as f64).sin())
+            });
         let exact = re * re + im * im;
-        assert!((bin_power(&wave, bin) - exact).abs() < 1.0e-9 * exact.max(1.0), "bin {bin}");
+        assert!(
+            (bin_power(&wave, bin) - exact).abs() < 1.0e-9 * exact.max(1.0),
+            "bin {bin}"
+        );
     }
 }
 
