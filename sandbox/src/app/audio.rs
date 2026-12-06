@@ -1,43 +1,76 @@
-//! The running engine with the sandbox's sources and their voices.
+//! The running engine with the sandbox's sources, their sounds and voices.
 use glam::Vec3;
 use sound_engine::auralization::{SoundId, VoiceId};
 use sound_engine::core::error::SoundResult;
 use sound_engine::playback::PlaybackConfig;
 use sound_engine::{ListenerPose, PointSource, SoundEngine, SoundSourceId};
-use std::path::Path;
+use std::path::PathBuf;
 
-/// Owns the engine, its player and the sources, all playing one dry sound.
-/// Dropping it stops playback.
+/// Owns the engine, its player and the sources, each playing one of the
+/// offered dry sounds. Dropping it stops playback.
 pub(super) struct AudioSession {
     /// Engine used for scene and listener updates; its worker owns GPU work.
     pub(super) engine: SoundEngine,
-    sound: SoundId,
+    sounds: Vec<Sound>,
+    /// Sound a new source starts with, as an index into `sounds`.
+    default_sound: usize,
     gain: f32,
     sources: Vec<Source>,
 }
 
-/// One engine source and the voices started from it.
+/// A WAV file a source can play, read the first time one plays it.
+struct Sound {
+    name: String,
+    path: PathBuf,
+    id: Option<SoundId>,
+}
+
+/// One engine source, its sound and the voices started from it.
 struct Source {
     id: SoundSourceId,
     position: Vec3,
+    /// Index into the session's sounds.
+    sound: usize,
     /// Voices started since the last stop; some may have finished.
     voices: Vec<VoiceId>,
 }
 
 impl AudioSession {
-    /// Loads the dry sound and starts the player, with no sources yet.
-    pub(super) fn new(mut engine: SoundEngine, sound_path: &Path, gain: f32) -> SoundResult<Self> {
-        let sound = engine.load_wav_sound(sound_path)?;
+    /// Starts the player with no sources. `sounds` are the WAV files offered;
+    /// new sources play `sounds[default_sound]`.
+    pub(super) fn new(
+        mut engine: SoundEngine,
+        sounds: Vec<PathBuf>,
+        default_sound: usize,
+        gain: f32,
+    ) -> SoundResult<Self> {
         engine.start_sound_player(PlaybackConfig {
             prefill_blocks: 3,
             max_queue_seconds: 0.064,
         })?;
+        let sounds = sounds
+            .into_iter()
+            .map(|path| Sound {
+                name: path
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                path,
+                id: None,
+            })
+            .collect();
         Ok(Self {
             engine,
-            sound,
+            sounds,
+            default_sound,
             gain,
             sources: Vec::new(),
         })
+    }
+
+    /// Names of the offered sounds, in the order source sounds index them.
+    pub(super) fn sound_names(&self) -> Vec<String> {
+        self.sounds.iter().map(|sound| sound.name.clone()).collect()
     }
 
     /// Source positions, in creation order.
@@ -45,7 +78,12 @@ impl AudioSession {
         self.sources.iter().map(|source| source.position).collect()
     }
 
-    /// Adds a source at `position`.
+    /// The sound index of every source, in creation order.
+    pub(super) fn source_sounds(&self) -> Vec<usize> {
+        self.sources.iter().map(|source| source.sound).collect()
+    }
+
+    /// Adds a source at `position`, playing the default sound.
     pub(super) fn add_source(&mut self, position: Vec3) -> SoundResult<()> {
         let id = self
             .engine
@@ -53,6 +91,7 @@ impl AudioSession {
         self.sources.push(Source {
             id,
             position,
+            sound: self.default_sound,
             voices: Vec::new(),
         });
         Ok(())
@@ -67,12 +106,15 @@ impl AudioSession {
         Ok(())
     }
 
+    /// Sets the sound source `index` plays from its next start on.
+    pub(super) fn set_sound(&mut self, index: usize, sound: usize) {
+        self.sources[index].sound = sound.min(self.sounds.len().saturating_sub(1));
+    }
+
     /// Stops the voices of source `index` and removes it.
     pub(super) fn remove_source(&mut self, index: usize) -> SoundResult<()> {
         // The engine refuses to remove a source an active voice still uses.
-        for voice in std::mem::take(&mut self.sources[index].voices) {
-            self.engine.stop_voice(voice)?;
-        }
+        self.stop_source(index)?;
         self.engine.remove_sound_source(self.sources[index].id)?;
         self.sources.remove(index);
         Ok(())
@@ -88,23 +130,42 @@ impl AudioSession {
             .try_for_each(|&position| self.add_source(position))
     }
 
-    /// Starts the sound once from every source, heard at `listener`.
-    pub(super) fn play(&mut self, listener: ListenerPose) -> SoundResult<()> {
+    /// Starts source `index`'s sound once, heard at `listener`.
+    pub(super) fn play_source(&mut self, index: usize, listener: ListenerPose) -> SoundResult<()> {
         self.engine.set_listener_pose(listener)?;
-        for source in &mut self.sources {
-            let voice = self.engine.play_sound(self.sound, source.id, self.gain)?;
-            source.voices.push(voice);
+        let sound = self.loaded_sound(self.sources[index].sound)?;
+        let source = &mut self.sources[index];
+        let voice = self.engine.play_sound(sound, source.id, self.gain)?;
+        source.voices.push(voice);
+        Ok(())
+    }
+
+    /// Starts every source's sound once, heard at `listener`.
+    pub(super) fn play(&mut self, listener: ListenerPose) -> SoundResult<()> {
+        (0..self.sources.len()).try_for_each(|index| self.play_source(index, listener))
+    }
+
+    /// Stops the voices of source `index`.
+    pub(super) fn stop_source(&mut self, index: usize) -> SoundResult<()> {
+        for voice in std::mem::take(&mut self.sources[index].voices) {
+            self.engine.stop_voice(voice)?;
         }
         Ok(())
     }
 
     /// Stops every voice.
     pub(super) fn stop(&mut self) -> SoundResult<()> {
-        for source in &mut self.sources {
-            for voice in std::mem::take(&mut source.voices) {
-                self.engine.stop_voice(voice)?;
-            }
+        (0..self.sources.len()).try_for_each(|index| self.stop_source(index))
+    }
+
+    /// The engine id of sound `index`, reading its file on first use.
+    fn loaded_sound(&mut self, index: usize) -> SoundResult<SoundId> {
+        let sound = &mut self.sounds[index];
+        if let Some(id) = sound.id {
+            return Ok(id);
         }
-        Ok(())
+        let id = self.engine.load_wav_sound(&sound.path)?;
+        sound.id = Some(id);
+        Ok(id)
     }
 }

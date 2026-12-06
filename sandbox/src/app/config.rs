@@ -46,7 +46,7 @@ pub(super) struct Options {
     pub benchmark_root: PathBuf,
     /// Catalog identifier selected at startup.
     pub scene: Option<String>,
-    /// WAV asset used by the playback controls.
+    /// WAV new sources play; the other WAV files in its folder are offered too.
     pub sound: PathBuf,
     /// Width of the editable room's doorway diffraction strips, in meters.
     pub diffraction_radius: f32,
@@ -141,6 +141,34 @@ impl Options {
         Ok(options)
     }
 
+    /// The sounds a source can play: every WAV file in the folder of
+    /// `sound`, sorted by name, and the index of `sound` among them, which
+    /// new sources start with.
+    pub(super) fn sounds(&self) -> (Vec<PathBuf>, usize) {
+        let is_wav = |path: &Path| {
+            path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("wav"))
+        };
+        let mut sounds: Vec<PathBuf> = self
+            .sound
+            .parent()
+            .and_then(|folder| std::fs::read_dir(folder).ok())
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_file() && is_wav(path))
+            .collect();
+        sounds.sort();
+        let default = match sounds.iter().position(|path| *path == self.sound) {
+            Some(index) => index,
+            None => {
+                sounds.insert(0, self.sound.clone());
+                0
+            }
+        };
+        (sounds, default)
+    }
+
     /// Applies explicit ray budgets to the default engine configuration.
     pub(super) fn engine_config(&self, sample_rate: u32) -> EngineConfig {
         let mut config = engine_config(sample_rate);
@@ -160,7 +188,8 @@ impl Options {
             "  --list-scenes                 List the scene catalog\n",
             "  --benchmark-root=PATH         Root of the optional BRAS fixtures\n",
             "  --scene=ID                    Initial scene (default: editable)\n",
-            "  --sound=PATH                  WAV asset to play\n",
+            "  --sound=PATH                  WAV new sources play; the other WAV\n",
+            "                                files in its folder are offered too\n",
             "  --volume=GAIN                 Dry-sound gain (default: 0.6)\n",
             "  --diffraction-radius=METERS   Edge-strip width (default: 1.25)\n",
             "  --rays=COUNT                  Listener rays (default: 1000000)\n",

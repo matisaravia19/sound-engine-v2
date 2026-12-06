@@ -1,5 +1,5 @@
 //! The sandbox: the camera is the listener, the room is one from the
-//! catalog, and any number of sources play one sound.
+//! catalog, and any number of sources each play their own sound.
 mod audio;
 mod camera;
 mod config;
@@ -165,6 +165,16 @@ impl App {
             Action::RemoveSource => {}
             Action::SelectSource(index) => self.selected = index.min(count.saturating_sub(1)),
             Action::NextSource => self.selected = (self.selected + 1) % count.max(1),
+            Action::SetSound(sound) if count > 0 => audio.set_sound(self.selected, sound),
+            Action::PlaySelected if count > 0 => {
+                audio.play_source(self.selected, camera::pose(camera))?;
+                self.status = format!("Reproduciendo la fuente {}", self.selected + 1);
+            }
+            Action::StopSelected if count > 0 => {
+                audio.stop_source(self.selected)?;
+                self.status = format!("Fuente {} detenida", self.selected + 1);
+            }
+            Action::SetSound(_) | Action::PlaySelected | Action::StopSelected => {}
             Action::Play => {
                 audio.play(camera::pose(camera))?;
                 self.status = format!("Reproduciendo desde {count} fuentes");
@@ -189,7 +199,12 @@ impl App {
         Ok(())
     }
 
-    fn panel_view<'a>(&'a self, sources: &'a [Vec3]) -> PanelView<'a> {
+    fn panel_view<'a>(
+        &'a self,
+        sources: &'a [Vec3],
+        source_sounds: &'a [usize],
+        sounds: &'a [String],
+    ) -> PanelView<'a> {
         PanelView {
             rooms: &self.titles,
             room: self.room,
@@ -201,6 +216,8 @@ impl App {
                 (pair.name.as_str(), index, self.loaded.pairs.len())
             }),
             sources,
+            source_sounds,
+            sounds,
             selected: self.selected,
             acoustics: self.acoustics,
             show_edges: self.show_edges,
@@ -262,7 +279,14 @@ pub(crate) fn run() -> SoundResult<()> {
         cache_reuse_meters: config.cache.reuse_distance_meters,
         cache_orientation_dot: config.cache.listener_orientation_dot_threshold,
     };
-    let mut audio = AudioSession::new(SoundEngine::new(config)?, &options.sound, options.volume)?;
+    let (sounds, default_sound) = options.sounds();
+    let mut audio = AudioSession::new(
+        SoundEngine::new(config)?,
+        sounds,
+        default_sound,
+        options.volume,
+    )?;
+    let sound_names = audio.sound_names();
     let editable = EditableRoom::new(options.diffraction_radius);
     let mut app = App {
         titles: catalog.iter().map(|entry| entry.title.clone()).collect(),
@@ -332,6 +356,7 @@ pub(crate) fn run() -> SoundResult<()> {
         app.sync_listener(&mut audio, &camera, false);
 
         let sources = audio.positions();
+        let source_sounds = audio.source_sounds();
         let mut d = rl.begin_drawing(&thread);
         d.clear_background(Color::new(18, 22, 26, 255));
         {
@@ -360,7 +385,7 @@ pub(crate) fn run() -> SoundResult<()> {
         if app.panel_open {
             actions.extend(ui::panel(
                 &mut d,
-                &app.panel_view(&sources),
+                &app.panel_view(&sources, &source_sounds, &sound_names),
                 &mut panel_state,
             ));
         }

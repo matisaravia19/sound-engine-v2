@@ -29,6 +29,12 @@ pub(super) enum Action {
     SelectSource(usize),
     /// Selects the next source.
     NextSource,
+    /// Sets the selected source's sound, an index into the offered sounds.
+    SetSound(usize),
+    /// Plays the selected source's sound.
+    PlaySelected,
+    /// Stops the selected source.
+    StopSelected,
     /// Plays the sound from every source.
     Play,
     /// Stops every voice.
@@ -53,6 +59,10 @@ pub(super) struct PanelView<'a> {
     pub pair: Option<(&'a str, usize, usize)>,
     /// Source positions.
     pub sources: &'a [Vec3],
+    /// Each source's sound, an index into `sounds`.
+    pub source_sounds: &'a [usize],
+    /// Names of the offered sounds.
+    pub sounds: &'a [String],
     /// Index of the selected source.
     pub selected: usize,
     /// Whether the room is traced.
@@ -85,6 +95,7 @@ pub(super) fn keyboard(rl: &RaylibHandle, panel_open: bool) -> Vec<Action> {
         for (key, action) in [
             (KeyboardKey::KEY_N, Action::AddSource),
             (KeyboardKey::KEY_F, Action::NextSource),
+            (KeyboardKey::KEY_R, Action::PlaySelected),
             (KeyboardKey::KEY_DELETE, Action::RemoveSource),
             (KeyboardKey::KEY_PAGE_UP, Action::StepPair(-1)),
             (KeyboardKey::KEY_PAGE_DOWN, Action::StepPair(1)),
@@ -179,7 +190,17 @@ pub(super) fn panel(
         .sources
         .iter()
         .enumerate()
-        .map(|(i, p)| format!("{}: {:.1}, {:.1}, {:.1}", i + 1, p.x, p.y, p.z))
+        .zip(view.source_sounds)
+        .map(|((i, p), &sound)| {
+            format!(
+                "{}: {} ({:.1}, {:.1}, {:.1})",
+                i + 1,
+                view.sounds[sound],
+                p.x,
+                p.y,
+                p.z
+            )
+        })
         .collect();
     let mut active = view.selected as i32;
     d.gui_list_view(
@@ -197,6 +218,36 @@ pub(super) fn panel(
     }
     if d.gui_button(half(buttons, true), "Quitar") {
         actions.push(Action::RemoveSource);
+    }
+    if let Some(&sound) = view.source_sounds.get(view.selected) {
+        let bounds = row(1.0);
+        d.gui_label(
+            Rectangle {
+                width: 80.0,
+                ..bounds
+            },
+            "Sonido",
+        );
+        let mut choice = sound as i32;
+        d.gui_combo_box(
+            Rectangle {
+                x: bounds.x + 84.0,
+                width: bounds.width - 84.0,
+                ..bounds
+            },
+            &view.sounds.join(";"),
+            &mut choice,
+        );
+        if choice as usize != sound {
+            actions.push(Action::SetSound(choice as usize));
+        }
+        let buttons = row(1.0);
+        if d.gui_button(half(buttons, false), "Reproducir esta") {
+            actions.push(Action::PlaySelected);
+        }
+        if d.gui_button(half(buttons, true), "Detener esta") {
+            actions.push(Action::StopSelected);
+        }
     }
 
     d.gui_label(row(1.0), "Audio y vista");
@@ -217,10 +268,10 @@ pub(super) fn panel(
         }
     }
     let buttons = row(1.0);
-    if d.gui_button(half(buttons, false), "Reproducir") {
+    if d.gui_button(half(buttons, false), "Reproducir todas") {
         actions.push(Action::Play);
     }
-    if d.gui_button(half(buttons, true), "Detener") {
+    if d.gui_button(half(buttons, true), "Detener todas") {
         actions.push(Action::Stop);
     }
 
@@ -287,13 +338,13 @@ pub(super) fn hud(
         );
     }
     let help = if panel_open {
-        "Tab: volver a volar | Enter: reproducir | Retroceso: detener"
+        "Tab: volver a volar | Enter: reproducir todas | Retroceso: detener todas"
     } else {
-        "WASD, raton, Espacio/Ctrl: moverse | Tab: panel | Enter: reproducir | Retroceso: detener\n\
-         N: nueva fuente | F: siguiente fuente | G (mantener): llevar fuente | Supr: quitar | \
-         RePag/AvPag: posicion | P: captura"
+        "WASD, raton, Espacio/Ctrl: moverse | Tab: panel | Enter: reproducir todas | Retroceso: detener todas\n\
+         N: nueva fuente | F: siguiente fuente | R: reproducir la elegida | G (mantener): llevar fuente\n\
+         Supr: quitar | RePag/AvPag: posicion | P: captura"
     };
-    d.draw_rectangle(8, 8, 900, 104, Color::new(12, 16, 20, 200));
+    d.draw_rectangle(8, 8, 900, 118, Color::new(12, 16, 20, 200));
     d.draw_text(lines[0], 16, 16, 20, Color::RAYWHITE);
     d.draw_text(lines[1], 16, 42, 18, Color::LIGHTGRAY);
     d.draw_text(help, 16, 68, 14, Color::GRAY);
