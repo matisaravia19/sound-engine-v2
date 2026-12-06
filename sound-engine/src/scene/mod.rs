@@ -7,6 +7,7 @@
 mod gpu;
 mod manager;
 mod materials;
+mod partitions;
 mod store;
 mod types;
 mod validation;
@@ -17,6 +18,7 @@ pub use materials::{
     AIR_IMPEDANCE, admittance_from_absorption, limp_panel_admittance,
     peak_random_incidence_absorption,
 };
+pub use partitions::Partition;
 pub use store::SceneStore;
 pub use types::{
     BAND_CENTERS_HZ, BAND_COUNT, BandComplex, BandValues, Complex, DiffractionEdge,

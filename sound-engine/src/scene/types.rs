@@ -91,7 +91,8 @@ pub type BandComplex = [Complex; BAND_COUNT];
 /// counter-clockwise seen from outside: the sound passes through on entering
 /// the object, and leaving it is free.
 ///
-/// See [`Material::from_absorption`] and [`Material::limp_panel`] for building
+/// See [`Material::from_absorption`], [`Material::limp_panel`] and
+/// [`Material::partition`] for building
 /// one from tabulated values.
 #[derive(Debug, Clone)]
 pub struct Material {
