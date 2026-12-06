@@ -1,8 +1,6 @@
 //! Interactive scene catalog. Measurement files remain optional runtime assets.
 
-mod diffraction;
-
-use bench::scenes::{bell_box, bras, geometry, read_positions, read_scene};
+use bench::scenes::{bell_box, bras, edges, geometry, read_positions, read_scene};
 use glam::{Vec3, vec3};
 use sound_engine::scene::{SceneDescription, SceneManager};
 use std::path::{Path, PathBuf};
@@ -241,7 +239,7 @@ impl Entry {
                     .iter()
                     .flat_map(|pair| [pair.source, pair.listener])
                     .collect();
-                description.diffraction_edges = diffraction::infer(&triangles, &air_points);
+                description.diffraction_edges = edges::infer(&triangles, &air_points);
                 SceneManager::new()
                     .load(description.clone())
                     .map_err(|e| e.to_string())?;

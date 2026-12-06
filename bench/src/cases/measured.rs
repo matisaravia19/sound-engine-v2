@@ -3,7 +3,8 @@
 //!
 //! `sound-engine/scripts/prepare_bras_extended.py` writes the directory: a
 //! scene and position table per setup, the measured responses, the
-//! loudspeaker's calibrated on-axis response and `setups.csv`. Each setup
+//! loudspeaker's calibrated on-axis response and `setups.csv`; the scenes
+//! are completed by [`crate::scenes::bras::read_setup`]. Each setup
 //! traces every measured pair at the measurement rate, passes the response
 //! through the loudspeaker, and compares third-octave levels with the
 //! measurement over an early window that keeps later chamber reflections
@@ -12,7 +13,8 @@
 
 use super::Case;
 use crate::case::{Context, Measurement, Settings, Trace};
-use crate::scenes::{PositionPair, read_positions, read_scene};
+use crate::scenes::PositionPair;
+use crate::scenes::bras::read_setup;
 use sound_engine::core::config::AirConditions;
 use std::cell::OnceCell;
 use std::f64::consts::PI;
@@ -49,8 +51,9 @@ pub fn cases(directory: &Path) -> io::Result<Vec<Case>> {
             number(advance)? as usize,
         );
         let window = (window * f64::from(SAMPLE_RATE)).round() as usize;
+        let (scene, positions) = read_setup(directory, name)?;
         let mut pairs = Vec::new();
-        for pair in read_positions(directory.join(format!("{name}.csv")))? {
+        for pair in positions {
             let path = directory
                 .join("measured")
                 .join(format!("{}.f32", pair.name));
@@ -63,11 +66,7 @@ pub fn cases(directory: &Path) -> io::Result<Vec<Case>> {
         }
         // The trace only needs to cover the window and the source advance.
         let seconds = (window + advance + 1) as f64 / f64::from(SAMPLE_RATE);
-        let mut trace = Trace::new(
-            read_scene(directory.join(format!("{name}.scene")))?,
-            bounces,
-            seconds,
-        );
+        let mut trace = Trace::new(scene, bounces, seconds);
         trace.air = Some(AirConditions::STANDARD);
         cases.push(setup_case(
             name.to_owned(),

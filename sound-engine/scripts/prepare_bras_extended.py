@@ -3,7 +3,9 @@
 Run download_bras_reference.ps1, prepare_bras_reference.py and
 download_bras_extended.py first. Writes, under the fixtures directory:
 
-- `<setup>.scene` and `<setup>.csv`: geometry, materials and positions;
+- `<setup>.scene` and `<setup>.csv`: geometry, materials and positions
+  (RS5 and RS6 get no `.scene`: the bench builds them, in
+  `bench/src/scenes/bras.rs`);
 - `measured/<case>.f32`: each measured response, little-endian float32 at
   44.1 kHz (pairs without a valid measurement are left out);
 - `source.f32`: the Genelec on-axis FIR scaled to 80 dB SPL at 1 kHz and 2 m;
@@ -50,6 +52,9 @@ ABSORBER_ANGLES = [0, 30, 45, 60]
 # the normal-incidence impedance tube and the angle-dependent in-situ method.
 TUBE_RANGE = (100, 4000)
 IN_SITU_RANGE = (300, 15000)
+# Setups whose geometry the bench builds itself, with transmission the scene
+# format cannot express.
+BENCH_BUILT = {"RS5", "RS6"}
 
 
 def octave_bands(name):
@@ -295,7 +300,7 @@ def geometry(scene, variant):
                 material = "mat_CR1_concrete"
             f.tri(t["vertices"], material)
         notes.append(
-            "Original surveyed room geometry and initial_estimates materials; no measured-decay fitted materials. Room diffraction edges not authored: this is a room reflection/scattering test. Genelec directivity omitted; on-axis FIR retained."
+            "Original surveyed room geometry and initial_estimates materials; no measured-decay fitted materials. Room diffraction edges not authored here: the bench infers them from the mesh. Genelec directivity omitted; on-axis FIR retained."
         )
         if scene == "CR1":
             notes.append(
@@ -326,8 +331,10 @@ def main():
     assert advance["sample_rate"] == 44100
     setups = []
     manifest = []
-    for scene in ["RS1", "RS3", "RS2", "RS4", "RS7", "CR2", "CR1", "CR3", "CR4"]:
-        for sofa in sorted((DATA / scene).glob("*RIRs*.sofa")):
+    for scene in ["RS1", "RS3", "RS2", "RS4", "RS5", "RS6", "RS7", "CR2", "CR1", "CR3", "CR4"]:
+        # prepare_bras_reference.py extracts RS5 and RS6 elsewhere.
+        folder = REFERENCE / scene if scene in BENCH_BUILT else DATA / scene
+        for sofa in sorted(folder.glob("*RIRs*.sofa")):
             if "Dodecahedron" in sofa.name:
                 continue
             variant = sofa.stem.replace(scene + "_RIRs", "").strip("_").replace("_Genelec8020c", "")
@@ -336,8 +343,11 @@ def main():
             if not variant:
                 variant = "default"
             name = scene + "_" + variant
-            f, notes = geometry(scene, variant)
-            (FIX / f"{name}.scene").write_text("\n".join(f.lines) + "\n")
+            if scene in BENCH_BUILT:
+                f, notes = None, ["Geometry, edges and mass-law transmission built by the bench."]
+            else:
+                f, notes = geometry(scene, variant)
+                (FIX / f"{name}.scene").write_text("\n".join(f.lines) + "\n")
             pairs = []
             with h5py.File(sofa) as h:
                 assert int(h["Data.SamplingRate"][0]) == 44100
@@ -386,16 +396,16 @@ def main():
                     "seconds": duration,
                     "bounces": 30 if scene.startswith("CR") or scene == "RS3" else 3,
                     "pairs": pairs,
-                    "materials": f.materials,
+                    "materials": f.materials if f else None,
                     "notes": notes,
-                    "triangles": len(f.triangles),
-                    "edges": len(f.edges),
+                    "triangles": len(f.triangles) if f else None,
+                    "edges": len(f.edges) if f else None,
                 }
             )
             setups.append(
                 [name, manifest[-1]["bounces"], window_seconds(scene), advance["advance_samples"]]
             )
-            print(name, len(pairs), "pairs", len(f.triangles), "triangles", len(f.edges), "edges")
+            print(name, len(pairs), "pairs")
     (FIX / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     with (FIX / "setups.csv").open("w", newline="") as stream:
         w = csv.writer(stream)

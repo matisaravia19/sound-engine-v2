@@ -1,7 +1,8 @@
-//! Load-time edge authoring for surveyed rooms without diffraction metadata.
+//! Diffraction edges inferred from the geometry of surveyed rooms, whose
+//! meshes come without authored edges.
 
 use glam::Vec3;
-use sound_engine::scene::DiffractionEdge;
+use sound_engine::scene::{DiffractionEdge, SceneDescription};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const WELD_METERS: f32 = 0.001;
@@ -17,7 +18,7 @@ struct Side {
 /// Authors convex creases and open screen rims in world meters, once at scene load.
 /// Known source/receiver positions anchor the air side of connected surfaces.
 /// Coplanar seams, short details and non-manifold junctions are intentionally skipped.
-pub(super) fn infer(triangles: &[[Vec3; 3]], air_points: &[Vec3]) -> Vec<DiffractionEdge> {
+pub fn infer(triangles: &[[Vec3; 3]], air_points: &[Vec3]) -> Vec<DiffractionEdge> {
     let mut vertices = Vec::new();
     let mut ids = BTreeMap::new();
     let mut unique_faces = BTreeSet::new();
@@ -235,6 +236,28 @@ fn closest_point(point: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
         .unwrap()
 }
 
+/// World-space triangles of every active object, in object order.
+pub fn triangles(description: &SceneDescription) -> Vec<[Vec3; 3]> {
+    let mut triangles = Vec::new();
+    for object in description.objects.iter().filter(|object| object.active) {
+        let Some(mesh) = description.meshes.iter().find(|m| m.id == object.mesh_id) else {
+            continue;
+        };
+        let corner = |index: usize| object.transform.transform_point3(mesh.vertices[index]);
+        if mesh.indices.is_empty() {
+            // Unindexed meshes list each triangle's three vertices in turn.
+            for first in (0..mesh.vertices.len() / 3).map(|t| 3 * t) {
+                triangles.push([corner(first), corner(first + 1), corner(first + 2)]);
+            }
+        } else {
+            for t in mesh.indices.chunks_exact(3) {
+                triangles.push([0, 1, 2].map(|k| corner(t[k] as usize)));
+            }
+        }
+    }
+    triangles
+}
+
 #[cfg(test)]
-#[path = "../../tests/unit/scenes/diffraction.rs"]
+#[path = "../../tests/unit/scenes/edges.rs"]
 mod tests;

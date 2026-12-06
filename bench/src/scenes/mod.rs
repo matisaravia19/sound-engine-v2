@@ -2,6 +2,7 @@
 
 pub mod bell_box;
 pub mod bras;
+pub mod edges;
 pub mod geometry;
 
 mod text;

@@ -1,10 +1,51 @@
-//! BRAS RS5/RS6 geometry, matching the measured-reference benchmark.
-use super::geometry;
+//! The measured BRAS setups (Aspöck et al., CC BY-SA 4.0) as the bench
+//! traces them, and the RS5/RS6 geometry built here instead of in the
+//! prepared fixtures.
+use super::{PositionPair, edges, geometry, read_positions, read_scene};
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
     BAND_CENTERS_HZ, BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription,
     SceneObject,
 };
+use std::io;
+use std::path::Path;
+
+/// Strip width of the RS5/RS6 edges, the one the prepared fixtures give
+/// their authored edges.
+const EDGE_RADIUS: f32 = 1.25;
+
+/// Scene and measured pairs of the setup `name` in a prepared fixtures
+/// directory, which holds `<name>.csv` and, except for RS5/RS6, `<name>.scene`.
+///
+/// RS5 and RS6 are built by [`scene`], with diffraction and mass-law
+/// transmission. The surveyed CR rooms come without authored edges, so
+/// theirs are inferred from the mesh, with the measured positions marking
+/// the air side.
+pub fn read_setup(
+    directory: &Path,
+    name: &str,
+) -> io::Result<(SceneDescription, Vec<PositionPair>)> {
+    let pairs = read_positions(directory.join(format!("{name}.csv")))?;
+    let setup = if name.starts_with("RS5") {
+        Some(Setup::Partition)
+    } else if name.starts_with("RS6") {
+        Some(Setup::Block)
+    } else {
+        None
+    };
+    let mut description = match setup {
+        Some(setup) => scene(setup, EDGE_RADIUS, true, true),
+        None => read_scene(directory.join(format!("{name}.scene")))?,
+    };
+    if name.starts_with("CR") && description.diffraction_edges.is_empty() {
+        let air: Vec<Vec3> = pairs
+            .iter()
+            .flat_map(|pair| [pair.source, pair.listener])
+            .collect();
+        description.diffraction_edges = edges::infer(&edges::triangles(&description), &air);
+    }
+    Ok((description, pairs))
+}
 /// Measured geometry used by the RS5 and RS6 comparisons.
 #[derive(Clone, Copy)]
 pub enum Setup {
@@ -234,3 +275,7 @@ fn limp_panel_admittance(surface_density: f32, frequency_hz: f32) -> Complex {
     let omega_mass = std::f64::consts::TAU * f64::from(frequency_hz) * f64::from(surface_density);
     Complex::new(0.0, (-2.0 * AIR_IMPEDANCE / omega_mass) as f32)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/scenes/bras.rs"]
+mod tests;
