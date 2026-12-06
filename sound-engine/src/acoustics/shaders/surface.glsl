@@ -11,6 +11,16 @@
 // diffuse reflection has no definite phase: it takes sqrt(s |R_in| |R_out|)
 // with a random sign.
 //
+// Known limitation: the factors depend on the angle, and a path continuing
+// past a surface takes them at its own incidence angle. Only the connection
+// to the source evaluates the mirror part at the exact mirror path's angle.
+// At low frequencies that connection's Fresnel zone accepts paths far from
+// the exact one, so an arrival with several bounces, or through a
+// transmissive object, takes its earlier factors averaged over a spread of
+// angles rather than at the image path's angles. Factors that change little
+// with angle (real admittances fitted to absorption tables) hide it; strongly
+// angle-dependent ones show it below a few hundred hertz.
+//
 // Paths continue past a surface by splitting (see continueFromSurface in
 // path_loop.glsl): the mirror part and the part passing through always go on,
 // each with exactly its own factor, so the echoes they form come out the same

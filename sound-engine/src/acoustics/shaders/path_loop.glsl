@@ -341,7 +341,8 @@ bool crossStrip(
 // Continues a path past a surface it entered, `normal` facing it, by
 // splitting it: the part passing through (on a transmissive object) and the
 // mirror part always go on, each with exactly its own factor at the path's
-// incidence angle (`incident`); the diffuse part is set aside with a chance
+// incidence angle (`incident`, see the known limitation in surface.glsl);
+// the diffuse part is set aside with a chance
 // equal to its share (diffuseShare), its factor over the square root of that
 // chance and a random sign: it adds in energy, which one pick at chance p
 // must carry 1 / p of. The path itself goes on as the mirror part, and stops

@@ -102,7 +102,7 @@ impl DiffuseCase {
             SPEED_OF_SOUND * SECONDS,
             band_count,
         );
-        let mut measurements = compare(&traced, &images, sample_rate, ARRIVAL_TOLERANCE, None);
+        let mut measurements = compare(&traced, &images, sample_rate, ARRIVAL_TOLERANCE, None, 0.0);
 
         let scattering: Vec<usize> = (0..self.layout.quads.len())
             .filter(|&quad| {
