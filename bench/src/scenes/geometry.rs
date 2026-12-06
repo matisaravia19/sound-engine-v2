@@ -1,31 +1,10 @@
 //! Shared planar geometry for acoustic validation scenes.
 use glam::{Mat4, Vec3, vec3};
-use sound_engine::scene::{DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject};
+use sound_engine::scene::{Material, MeshAsset, SceneDescription, SceneObject};
 
 /// Provides a geometry-free direct-path control.
 pub fn empty_scene() -> SceneDescription {
     SceneDescription::default()
-}
-
-/// Builds an X=0 reflector extending 80 m in each tangential direction.
-pub fn single_plane_scene(absorption: f32) -> SceneDescription {
-    let extent = 80.0;
-    scene_from_walls(
-        vec![quad_x(0.0, -extent, extent, -extent, extent)],
-        absorption,
-    )
-}
-
-/// Builds two parallel X planes for image-source reflection checks.
-pub fn parallel_plane_scene(length: f32, absorption: f32) -> SceneDescription {
-    let extent = 80.0;
-    scene_from_walls(
-        vec![
-            quad_x(0.0, -extent, extent, -extent, extent),
-            quad_x(length, -extent, extent, -extent, extent),
-        ],
-        absorption,
-    )
 }
 
 /// Builds six enclosing planes with uniform energy absorption.
@@ -41,46 +20,6 @@ pub fn shoebox_scene(size: Vec3, absorption: f32) -> SceneDescription {
         ],
         absorption,
     )
-}
-
-/// Builds an air wedge around +Y, bisected by +X, with absorbing faces to isolate diffraction.
-pub fn diffraction_wedge_scene(
-    exterior_wedge_angle: f32,
-    edge_half_length: f32,
-    proxy_radius: f32,
-) -> SceneDescription {
-    let face_length = 80.0;
-    let half_angle = 0.5 * exterior_wedge_angle;
-    let upper = vec3(half_angle.cos(), 0.0, half_angle.sin()) * face_length;
-    let lower = vec3(half_angle.cos(), 0.0, -half_angle.sin()) * face_length;
-    let mut scene = scene_from_walls(
-        vec![
-            quad(
-                vec3(0.0, -edge_half_length, 0.0),
-                vec3(0.0, edge_half_length, 0.0),
-                vec3(upper.x, edge_half_length, upper.z),
-                vec3(upper.x, -edge_half_length, upper.z),
-            ),
-            quad(
-                vec3(0.0, -edge_half_length, 0.0),
-                vec3(lower.x, -edge_half_length, lower.z),
-                vec3(lower.x, edge_half_length, lower.z),
-                vec3(0.0, edge_half_length, 0.0),
-            ),
-        ],
-        1.0,
-    );
-    scene.diffraction_edges.push(DiffractionEdge {
-        id: 1,
-        start: vec3(0.0, -edge_half_length, 0.0),
-        end: vec3(0.0, edge_half_length, 0.0),
-        // The solid corner is centered on -X, so the exterior
-        // wedge and its two authored shadow boundaries are bisected by +X.
-        bisector_dir: Vec3::X,
-        edge_angle_radians: exterior_wedge_angle,
-        diffraction_radius: proxy_radius,
-    });
-    scene
 }
 
 /// Packs triangle lists into one owned mesh and one broadband material,

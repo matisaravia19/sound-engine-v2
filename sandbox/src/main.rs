@@ -1,6 +1,6 @@
-//! Interactive spatial-audio playground.
+//! Interactive spatial-audio sandbox.
 mod app;
-mod scenes;
+mod rooms;
 
 fn main() -> sound_engine::core::error::SoundResult<()> {
     app::run()

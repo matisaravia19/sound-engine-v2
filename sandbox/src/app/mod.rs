@@ -1,118 +1,255 @@
-//! Interactive playground state and frame loop.
+//! The sandbox: the camera is the listener, the room is one from the
+//! catalog, and any number of sources play one sound.
 mod audio;
+mod camera;
 mod config;
-mod controls;
-mod geometry;
-mod layout;
-mod listener;
-mod poses;
 mod render;
-mod scene;
 mod snapshot;
+mod ui;
 
-use crate::scenes;
+use crate::rooms::editable::EditableRoom;
+use crate::rooms::{self, Entry, Loaded};
 use audio::AudioSession;
+use camera::{ListenerSync, looking_at};
 use config::Options;
-use controls::{
-    frame_selected_pair, handle_config_keys, handle_scene_menu, start_sound_requested,
-    sync_camera_listener_if_changed, sync_red_sphere_listener,
-};
-use geometry::to_glam;
-use listener::{ListenerController, ListenerMode};
+use glam::Vec3;
 use raylib::prelude::*;
-use render::{draw_overlay, draw_scene, draw_scene_menu};
-use scene::SceneState;
-use snapshot::{SnapshotSettings, write_snapshot};
-use sound_engine::core::error::SoundResult;
+use render::Shaded;
+use snapshot::{SnapshotScene, SnapshotSettings, write_snapshot};
+use sound_engine::SoundEngine;
+use sound_engine::core::error::{SoundError, SoundResult};
 use sound_engine::playback::SoundPlayer;
-use sound_engine::{ListenerPose, PointSource, SoundEngine};
-use std::time::Instant;
+use sound_engine::scene::SceneDescription;
+use std::time::{Duration, Instant};
+use ui::{Action, PanelState, PanelView};
 
-struct UiState {
+/// How far in front of the camera a new or carried source sits, in meters.
+const SOURCE_REACH: f32 = 1.5;
+/// Shortest time between moves of a carried source sent to the engine.
+const CARRY_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Everything the sandbox shows besides the engine and the camera.
+struct App {
+    catalog: Vec<Entry>,
+    titles: Vec<String>,
+    /// Index of the loaded entry.
+    room: usize,
+    loaded: Loaded,
+    triangles: Vec<Shaded>,
+    /// Index of the current pair, when the room has pairs.
+    pair: Option<usize>,
+    editable: EditableRoom,
+    selected: usize,
+    acoustics: bool,
+    show_edges: bool,
+    panel_open: bool,
     status: String,
-    show_bisector_planes: bool,
-    /// Wire view exposes sources and receivers inside closed benchmark rooms.
-    benchmark_wireframe: bool,
+    listener: ListenerSync,
+    last_carry: Option<Instant>,
 }
 
-struct PlaygroundState {
-    scene: SceneState,
-    /// Visible scene chooser and its highlighted entry.
-    scene_menu: bool,
-    scene_choice: usize,
-    listener: ListenerController,
-    ui: UiState,
-}
-
-impl PlaygroundState {
-    fn new(scene: SceneState) -> Self {
-        Self {
-            scene_choice: scene.index(),
-            scene,
-            scene_menu: false,
-            listener: ListenerController::default(),
-            ui: UiState {
-                status: "Ready".to_owned(),
-                show_bisector_planes: false,
-                benchmark_wireframe: true,
-            },
+impl App {
+    /// The scene the engine traces: the room, or nothing for distance only.
+    fn traced(&self, description: &SceneDescription) -> SceneDescription {
+        if self.acoustics {
+            description.clone()
+        } else {
+            SceneDescription::default()
         }
     }
 
-    fn red_sphere_listener_pose(&self) -> ListenerPose {
-        self.listener
-            .marker_pose(to_glam(self.scene.listener_position()))
+    /// Loads entry `index` into the engine, then puts the camera and the
+    /// sources at its first pair, or at the editable room's start.
+    fn select_room(
+        &mut self,
+        index: usize,
+        audio: &mut AudioSession,
+        camera: &mut Camera3D,
+    ) -> SoundResult<()> {
+        let loaded = self.catalog[index]
+            .load(&self.editable)
+            .map_err(|error| SoundError::external(error.to_string()))?;
+        audio.engine.load_scene(self.traced(&loaded.description))?;
+        self.triangles = render::triangles(&loaded.description);
+        self.room = index;
+        self.pair = (!loaded.pairs.is_empty()).then_some(0);
+        self.loaded = loaded;
+        self.status = format!(
+            "{} ({} aristas de difraccion)",
+            self.titles[index],
+            self.loaded.description.diffraction_edges.len()
+        );
+        self.go_to_start(audio, camera)
     }
 
-    fn active_listener_pose(&self, camera: &Camera3D) -> ListenerPose {
-        self.listener
-            .active_pose(to_glam(self.scene.listener_position()), camera)
+    /// Puts the camera at the current pair's listener, facing its source,
+    /// with that source as the only one; the editable room has its own start.
+    fn go_to_start(&mut self, audio: &mut AudioSession, camera: &mut Camera3D) -> SoundResult<()> {
+        let (listener, source) = match self.pair {
+            Some(index) => {
+                let pair = &self.loaded.pairs[index];
+                (pair.listener, pair.source)
+            }
+            None => self.editable.start(),
+        };
+        *camera = looking_at(listener, source);
+        self.selected = 0;
+        audio.reset_sources(&[source])?;
+        self.sync_listener(audio, camera, true);
+        Ok(())
     }
 
-    fn point_source(&self) -> PointSource {
-        PointSource::new(to_glam(self.scene.source_position()))
+    /// Sends the camera pose to the engine when it moved enough, or at once
+    /// when `immediate`.
+    fn sync_listener(&mut self, audio: &mut AudioSession, camera: &Camera3D, immediate: bool) {
+        let now = Instant::now();
+        if let Some(pose) = self.listener.pending(camera, now, immediate) {
+            match audio.engine.set_listener_pose(pose) {
+                Ok(()) => self.listener.accepted(pose, now),
+                Err(error) => self.status = format!("Error al mover el oyente: {error}"),
+            }
+        }
+    }
+
+    /// Moves the selected source in front of the camera, at most once per
+    /// interval.
+    fn carry(&mut self, audio: &mut AudioSession, camera: &Camera3D) {
+        let now = Instant::now();
+        if audio.positions().is_empty()
+            || self
+                .last_carry
+                .is_some_and(|at| now.duration_since(at) < CARRY_INTERVAL)
+        {
+            return;
+        }
+        self.last_carry = Some(now);
+        if let Err(error) = audio.move_source(self.selected, in_front(camera)) {
+            self.status = format!("Error al mover la fuente: {error}");
+        }
+    }
+
+    fn apply(
+        &mut self,
+        action: Action,
+        audio: &mut AudioSession,
+        camera: &mut Camera3D,
+    ) -> SoundResult<()> {
+        let count = audio.positions().len();
+        match action {
+            Action::TogglePanel => self.panel_open = !self.panel_open,
+            Action::SelectRoom(index) => self.select_room(index, audio, camera)?,
+            Action::StepPair(step) => {
+                if let Some(index) = self.pair {
+                    let count = self.loaded.pairs.len() as i32;
+                    let index = (index as i32 + step).rem_euclid(count) as usize;
+                    self.pair = Some(index);
+                    self.go_to_start(audio, camera)?;
+                    self.status = format!("Posicion {}", self.loaded.pairs[index].name);
+                }
+            }
+            Action::EditRoom(edited) => {
+                let description = edited.description();
+                audio.engine.load_scene(self.traced(&description))?;
+                self.editable = edited;
+                self.triangles = render::triangles(&description);
+                self.loaded.description = description;
+            }
+            Action::AddSource => {
+                audio.add_source(in_front(camera))?;
+                self.selected = count;
+            }
+            Action::RemoveSource if count > 0 => {
+                audio.remove_source(self.selected)?;
+                self.selected = self.selected.min(count.saturating_sub(2));
+            }
+            Action::RemoveSource => {}
+            Action::SelectSource(index) => self.selected = index.min(count.saturating_sub(1)),
+            Action::NextSource => self.selected = (self.selected + 1) % count.max(1),
+            Action::Play => {
+                audio.play(camera::pose(camera))?;
+                self.status = format!("Reproduciendo desde {count} fuentes");
+            }
+            Action::Stop => {
+                audio.stop()?;
+                self.status = "Detenido".into();
+            }
+            Action::SetAcoustics(on) => {
+                self.acoustics = on;
+                let description = self.loaded.description.clone();
+                audio.engine.load_scene(self.traced(&description))?;
+                self.status = if on {
+                    "Acustica de la sala activada".into()
+                } else {
+                    "Solo distancia y direccion".into()
+                };
+            }
+            Action::SetShowEdges(on) => self.show_edges = on,
+            Action::Snapshot => {}
+        }
+        Ok(())
+    }
+
+    fn panel_view<'a>(&'a self, sources: &'a [Vec3]) -> PanelView<'a> {
+        PanelView {
+            rooms: &self.titles,
+            room: self.room,
+            editable: self.catalog[self.room]
+                .is_editable()
+                .then_some(self.editable),
+            pair: self.pair.map(|index| {
+                let pair = &self.loaded.pairs[index];
+                (pair.name.as_str(), index, self.loaded.pairs.len())
+            }),
+            sources,
+            selected: self.selected,
+            acoustics: self.acoustics,
+            show_edges: self.show_edges,
+        }
     }
 }
 
-/// Runs the interactive acoustic playground and owns its audio worker.
+/// A point `SOURCE_REACH` in front of the camera.
+fn in_front(camera: &Camera3D) -> Vec3 {
+    let pose = camera::pose(camera);
+    pose.position + pose.forward * SOURCE_REACH
+}
+
+/// Runs the sandbox and owns its audio worker.
 pub(crate) fn run() -> SoundResult<()> {
     let options = Options::parse(std::env::args().skip(1))?;
     if options.help {
         Options::print_help();
         return Ok(());
     }
-    let catalog = scenes::catalog(&options.benchmark_root);
-    if options.list_scenes || options.validate_scenes {
+    let catalog = rooms::catalog(
+        &options
+            .benchmark_root
+            .join("bras-extended-20260909/fixtures"),
+    );
+    if options.list_scenes {
         for entry in &catalog {
             println!("{}: {}", entry.id, entry.title);
-            if options.validate_scenes && entry.id != "playground" {
-                let loaded = entry
-                    .load()
-                    .map_err(sound_engine::core::error::SoundError::external)?;
-                println!(
-                    "  {} triangles, {} pairs, {} diffraction edges ({} inferred)",
-                    loaded.triangles.len(),
-                    loaded.pairs.len(),
-                    loaded.description.diffraction_edges.len(),
-                    loaded.inferred_edges,
-                );
-            }
         }
         return Ok(());
     }
-    let diffraction_radius = options.diffraction_radius;
-    let mut state = PlaygroundState::new(SceneState::new(
-        catalog,
-        diffraction_radius,
-        options.scene.as_deref(),
-    )?);
+    let start = match &options.scene {
+        Some(id) => catalog
+            .iter()
+            .position(|entry| entry.id.eq_ignore_ascii_case(id))
+            .ok_or_else(|| {
+                SoundError::invalid_argument(format!("Unknown scene {id}; use --list-scenes"))
+            })?,
+        None => 0,
+    };
+
     let sample_rate = SoundPlayer::default_output_sample_rate()?;
-    let playback_gain = options.volume;
     let config = options.engine_config(sample_rate);
     println!(
-        "Playground model=ScalarGeometry, sample_rate={sample_rate}, rays={}, IR samples={}, playback_gain={playback_gain}, diffraction_radius={diffraction_radius}, bounces={}",
+        "Sandbox sample_rate={sample_rate}, rays={}, IR samples={}, playback_gain={}, diffraction_radius={}, bounces={}",
         config.acoustics.listener_ray_count,
         config.sound.ir_num_samples,
+        options.volume,
+        options.diffraction_radius,
         config.acoustics.max_bounces
     );
     let snapshot_settings = SnapshotSettings {
@@ -121,115 +258,141 @@ pub(crate) fn run() -> SoundResult<()> {
         bounces: config.acoustics.max_bounces,
         sampling_seed: config.acoustics.sampling_seed,
         ir_samples: config.sound.ir_num_samples,
-        diffraction_radius,
+        diffraction_radius: options.diffraction_radius,
         cache_reuse_meters: config.cache.reuse_distance_meters,
         cache_orientation_dot: config.cache.listener_orientation_dot_threshold,
     };
-    let mut engine = SoundEngine::new(config)?;
-    engine.load_scene(state.scene.description())?;
-    engine.set_listener_pose(state.red_sphere_listener_pose())?;
-    let mut audio = AudioSession::new(engine, state.point_source(), &options.sound, playback_gain)?;
+    let mut audio = AudioSession::new(SoundEngine::new(config)?, &options.sound, options.volume)?;
+    let editable = EditableRoom::new(options.diffraction_radius);
+    let mut app = App {
+        titles: catalog.iter().map(|entry| entry.title.clone()).collect(),
+        catalog,
+        room: 0,
+        loaded: Loaded {
+            description: SceneDescription::default(),
+            pairs: Vec::new(),
+        },
+        triangles: Vec::new(),
+        pair: None,
+        editable,
+        selected: 0,
+        acoustics: true,
+        show_edges: false,
+        panel_open: false,
+        status: String::new(),
+        listener: ListenerSync::default(),
+        last_carry: None,
+    };
+    let mut camera = looking_at(Vec3::ZERO, Vec3::NEG_X);
+    app.select_room(start, &mut audio, &mut camera)?;
 
     let (mut rl, thread) = raylib::init()
         .size(1280, 720)
-        .title("sound-engine playground / scalar diffraction")
+        .title("sound-engine sandbox")
         .resizable()
         .msaa_4x()
         .build();
-
     rl.set_target_fps(60);
     rl.disable_cursor();
+    ui::style(&mut rl);
+    let mut panel_state = PanelState::default();
 
-    let mut camera = Camera3D::perspective(
-        Vector3::new(7.0, 5.5, 8.0),
-        Vector3::new(0.0, 1.0, 0.0),
-        Vector3::new(0.0, 1.0, 0.0),
-        60.0,
-    );
-    if state.scene.benchmark().is_some() {
-        frame_selected_pair(&state, &mut camera);
-    }
     if options.camera_stress.is_some() {
-        // Start on the motion path before preparing the first voice's IR. A
-        // first-frame teleport otherwise rebuilds it immediately after playback.
-        camera.position = Vector3::new(7.0, 2.0, 0.0);
-        camera.target = Vector3::new(0.0, 1.0, 0.0);
-        state.listener.set_mode(ListenerMode::Camera);
-        sync_camera_listener_if_changed(&mut audio, &mut state, &camera, true);
-        audio.play(state.active_listener_pose(&camera))?;
+        // Start on the motion path before the first voice's IR is built; a
+        // first-frame jump would otherwise rebuild it right after playback.
+        camera = looking_at(Vec3::new(7.0, 2.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
+        app.sync_listener(&mut audio, &camera, true);
+        audio.play(camera::pose(&camera))?;
     }
     let camera_stress = options
         .camera_stress
         .map(|duration| (duration, Instant::now()));
-
     let mut frame_times = Vec::new();
 
     while !rl.window_should_close() {
         let frame_started = Instant::now();
         if let Some((duration, started)) = camera_stress {
-            let elapsed = started.elapsed().as_secs_f32();
             if started.elapsed() >= duration {
                 break;
             }
-            let angle = elapsed * 0.75;
+            let angle = started.elapsed().as_secs_f32() * 0.75;
             camera.position = Vector3::new(
                 angle.cos() * 7.0,
                 2.0 + (angle * 0.37).sin(),
                 angle.sin() * 4.0,
             );
             camera.target = Vector3::new(0.0, 1.0, 0.0);
-        } else if !state.scene_menu {
+        } else if !app.panel_open {
             rl.update_camera(&mut camera, CameraMode::CAMERA_FREE);
         }
-        handle_scene_menu(&mut rl, &mut audio, &mut state, &mut camera);
-        if !state.scene_menu {
-            handle_config_keys(&rl, &mut audio, &mut state, &camera);
+        let mut actions = ui::keyboard(&rl, app.panel_open);
+        if !app.panel_open && rl.is_key_down(KeyboardKey::KEY_G) {
+            app.carry(&mut audio, &camera);
         }
-        if state.listener.mode() == ListenerMode::Camera {
-            sync_camera_listener_if_changed(&mut audio, &mut state, &camera, false);
-        }
-        if state.listener.advance_spin(rl.get_frame_time())
-            && state.listener.mode() == ListenerMode::RedSphere
-        {
-            sync_red_sphere_listener(&mut audio, &mut state, "listener spin");
-        }
+        app.sync_listener(&mut audio, &camera, false);
 
-        if !state.scene_menu && start_sound_requested(&rl) {
-            state.ui.status = "Building IR and starting sound...".to_owned();
-            match audio.play(state.active_listener_pose(&camera)) {
-                Ok(voice_id) => {
-                    state.ui.status = format!("Started voice {voice_id}");
-                }
-                Err(error) => {
-                    state.ui.status = format!("Audio error: {error}");
+        let sources = audio.positions();
+        let mut d = rl.begin_drawing(&thread);
+        d.clear_background(Color::new(18, 22, 26, 255));
+        {
+            let mut d3 = d.begin_mode3D(camera);
+            render::draw_room(&mut d3, &app.triangles);
+            if app.show_edges {
+                render::draw_edges(&mut d3, &app.loaded.description.diffraction_edges);
+            }
+            render::draw_sources(&mut d3, &sources, app.selected);
+        }
+        let pair = app
+            .pair
+            .map(|index| format!(" | {}", app.loaded.pairs[index].name))
+            .unwrap_or_default();
+        let title = format!("{}{pair}", app.titles[app.room]);
+        let status = format!(
+            "{} fuentes | oyente {:.1}, {:.1}, {:.1} | {} FPS | {}",
+            sources.len(),
+            camera.position.x,
+            camera.position.y,
+            camera.position.z,
+            d.get_fps(),
+            app.status
+        );
+        ui::hud(&mut d, &camera, [&title, &status], &sources, app.panel_open);
+        if app.panel_open {
+            actions.extend(ui::panel(
+                &mut d,
+                &app.panel_view(&sources),
+                &mut panel_state,
+            ));
+        }
+        drop(d);
+
+        for action in actions {
+            if action == Action::Snapshot {
+                let pair = app.pair.map(|index| app.loaded.pairs[index].name.clone());
+                let scene = SnapshotScene {
+                    room_id: &app.catalog[app.room].id,
+                    room_title: &app.titles[app.room],
+                    pair: pair.as_deref(),
+                    acoustics: app.acoustics,
+                    selected: app.selected,
+                };
+                app.status = match write_snapshot(&mut audio, &scene, &camera, &snapshot_settings) {
+                    Ok(folder) => format!("Captura en {}", folder.display()),
+                    Err(error) => format!("Error en la captura: {error}"),
+                };
+                continue;
+            }
+            if let Err(error) = app.apply(action, &mut audio, &mut camera) {
+                app.status = format!("Error: {error}");
+            }
+            if action == Action::TogglePanel {
+                if app.panel_open {
+                    rl.enable_cursor();
+                } else {
+                    rl.disable_cursor();
                 }
             }
         }
-
-        if !state.scene_menu && rl.is_key_pressed(KeyboardKey::KEY_P) {
-            state.ui.status = match write_snapshot(&mut audio, &state, &camera, &snapshot_settings)
-            {
-                Ok(folder) => {
-                    println!("Debug snapshot written to {}", folder.display());
-                    format!("Debug snapshot: {}", folder.display())
-                }
-                Err(error) => format!("Debug snapshot failed: {error}"),
-            };
-        }
-
-        let mut d = rl.begin_drawing(&thread);
-        d.clear_background(Color::new(18, 22, 26, 255));
-
-        {
-            let mut d3 = d.begin_mode3D(camera);
-            draw_scene(&mut d3, &state);
-        }
-
-        draw_overlay(&mut d, &camera, &state);
-        if state.scene_menu {
-            draw_scene_menu(&mut d, &state);
-        }
-        drop(d);
         if camera_stress.is_some() {
             frame_times.push(frame_started.elapsed().as_secs_f64() * 1000.0);
         }

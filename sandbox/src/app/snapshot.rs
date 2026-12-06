@@ -1,15 +1,14 @@
 //! Debug snapshots: everything needed to reproduce what the listener hears
-//! at one moment, written to disk for offline analysis.
-use super::PlaygroundState;
+//! from one source at one moment, written to disk for offline analysis.
 use super::audio::AudioSession;
-use super::geometry::to_glam;
+use super::camera::{point, pose};
 use glam::Vec3;
 use raylib::prelude::*;
-use sound_engine::core::error::SoundResult;
+use sound_engine::PointSource;
+use sound_engine::core::error::{SoundError, SoundResult};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-
 /// Folder, under the working directory, that receives one subfolder per
 /// snapshot.
 const SNAPSHOT_ROOT: &str = "debug-snapshots";
@@ -36,17 +35,35 @@ pub(super) struct SnapshotSettings {
     pub cache_orientation_dot: f32,
 }
 
-/// Writes `snapshot.json` (scene, poses, settings) and `ir.csv` (the
-/// impulse response for the active listener and the source, the one the
-/// voices play: possibly a cached one built within the cache's reuse distance)
-/// into a new folder, and returns that folder. Building the IR waits for any background
-/// build, so the frame may stall briefly.
+/// What the snapshot records about the room and the sources.
+pub(super) struct SnapshotScene<'a> {
+    /// Catalog identifier of the room.
+    pub room_id: &'a str,
+    /// Displayed room title.
+    pub room_title: &'a str,
+    /// Name of the room's current pair, if it has pairs.
+    pub pair: Option<&'a str>,
+    /// Whether the room is traced, or only distance and direction.
+    pub acoustics: bool,
+    /// Index of the source whose response is saved.
+    pub selected: usize,
+}
+
+/// Writes `snapshot.json` (room, poses, settings) and `ir.csv` (the
+/// impulse response from the selected source to the camera, the one its
+/// voices play: possibly a cached one built within the cache's reuse
+/// distance) into a new folder, and returns that folder. Building the IR
+/// waits for any background build, so the frame may stall briefly.
 pub(super) fn write_snapshot(
     audio: &mut AudioSession,
-    state: &PlaygroundState,
+    scene: &SnapshotScene,
     camera: &Camera3D,
     settings: &SnapshotSettings,
 ) -> SoundResult<PathBuf> {
+    let sources = audio.positions();
+    let source = *sources
+        .get(scene.selected)
+        .ok_or_else(|| SoundError::invalid_state("no source to take the response from"))?;
     let unix_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis())
@@ -54,65 +71,39 @@ pub(super) fn write_snapshot(
     let folder = Path::new(SNAPSHOT_ROOT).join(format!("snapshot-{unix_ms}"));
     std::fs::create_dir_all(&folder)?;
 
-    let pose = state.active_listener_pose(camera);
-    let source = state.point_source();
+    let pose = pose(camera);
     // The background builder uses the same scene, settings and seed, so this
     // is the response the voices play at this pose.
-    let ir = audio.engine.build_impulse_response(source, pose)?;
+    let ir = audio
+        .engine
+        .build_impulse_response(PointSource::new(source), pose)?;
 
-    let entry = &state.scene.catalog()[state.scene.index()];
-    let pair = state
-        .scene
-        .benchmark()
-        .map(|scene| scene.pair().name.clone());
     let mut json = String::new();
     let _ = writeln!(json, "{{");
     let _ = writeln!(json, "  \"unix_ms\": {unix_ms},");
-    let _ = writeln!(json, "  \"scene_id\": {},", quoted(&entry.id));
-    let _ = writeln!(json, "  \"scene_title\": {},", quoted(&entry.title));
+    let _ = writeln!(json, "  \"room_id\": {},", quoted(scene.room_id));
+    let _ = writeln!(json, "  \"room_title\": {},", quoted(scene.room_title));
     let _ = writeln!(
         json,
-        "  \"benchmark_pair\": {},",
-        pair.as_deref().map_or("null".to_owned(), quoted)
+        "  \"pair\": {},",
+        scene.pair.map_or("null".to_owned(), quoted)
     );
-    let _ = writeln!(
-        json,
-        "  \"playback_mode\": {},",
-        quoted(state.scene.playback_mode().label())
-    );
-    let _ = writeln!(
-        json,
-        "  \"listener_mode\": {},",
-        quoted(state.listener.mode().label())
-    );
-    let _ = writeln!(
-        json,
-        "  \"listener_label\": {},",
-        quoted(state.scene.listener_label())
-    );
-    let _ = writeln!(
-        json,
-        "  \"source_label\": {},",
-        quoted(state.scene.source_label())
-    );
+    let _ = writeln!(json, "  \"acoustics\": {},", scene.acoustics);
     let _ = writeln!(json, "  \"listener\": {{");
     let _ = writeln!(json, "    \"position\": {},", vector(pose.position));
     let _ = writeln!(json, "    \"forward\": {},", vector(pose.forward));
     let _ = writeln!(json, "    \"up\": {}", vector(pose.up));
     let _ = writeln!(json, "  }},");
-    let _ = writeln!(json, "  \"source_position\": {},", vector(source.position));
-    let _ = writeln!(
-        json,
-        "  \"red_sphere_position\": {},",
-        vector(to_glam(state.scene.listener_position()))
-    );
+    let _ = writeln!(json, "  \"source_position\": {},", vector(source));
+    let list: Vec<String> = sources.iter().map(|&p| vector(p)).collect();
+    let _ = writeln!(json, "  \"sources\": [{}],", list.join(", "));
     let _ = writeln!(json, "  \"camera\": {{");
     let _ = writeln!(
         json,
         "    \"position\": {},",
-        vector(to_glam(camera.position))
+        vector(point(camera.position))
     );
-    let _ = writeln!(json, "    \"target\": {}", vector(to_glam(camera.target)));
+    let _ = writeln!(json, "    \"target\": {}", vector(point(camera.target)));
     let _ = writeln!(json, "  }},");
     let _ = writeln!(json, "  \"settings\": {{");
     let _ = writeln!(json, "    \"sample_rate\": {},", settings.sample_rate);

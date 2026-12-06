@@ -42,15 +42,13 @@ pub(super) struct Options {
     pub help: bool,
     /// Prints the available scene identifiers.
     pub list_scenes: bool,
-    /// Loads and validates the scene catalog without initializing audio.
-    pub validate_scenes: bool,
-    /// Root of optional measured benchmark fixtures.
+    /// Root of the optional prepared BRAS fixtures.
     pub benchmark_root: PathBuf,
     /// Catalog identifier selected at startup.
     pub scene: Option<String>,
     /// WAV asset used by the playback controls.
     pub sound: PathBuf,
-    /// Width of doorway diffraction strips, in meters.
+    /// Width of the editable room's doorway diffraction strips, in meters.
     pub diffraction_radius: f32,
     /// Linear dry-sound gain, separate from acoustic pressure.
     pub volume: f32,
@@ -68,7 +66,6 @@ impl Default for Options {
         Self {
             help: false,
             list_scenes: false,
-            validate_scenes: false,
             benchmark_root: root.join("../output"),
             scene: None,
             sound: root.join("../../circus.wav"),
@@ -90,7 +87,6 @@ impl Options {
             match argument.as_str() {
                 "--help" | "-h" => options.help = true,
                 "--list-scenes" => options.list_scenes = true,
-                "--validate-scenes" => options.validate_scenes = true,
                 _ => {
                     let (name, value) = argument.split_once('=').ok_or_else(|| {
                         SoundError::invalid_argument(format!("unknown option: {argument}"))
@@ -160,11 +156,10 @@ impl Options {
     /// Prints supported options without requiring device resources.
     pub(super) fn print_help() {
         println!(concat!(
-            "Spatial audio playground\n\n",
+            "Spatial audio sandbox\n\n",
             "  --list-scenes                 List the scene catalog\n",
-            "  --validate-scenes             Validate scene fixtures\n",
-            "  --benchmark-root=PATH         Root of optional benchmark fixtures\n",
-            "  --scene=ID                    Initial scene (default: playground)\n",
+            "  --benchmark-root=PATH         Root of the optional BRAS fixtures\n",
+            "  --scene=ID                    Initial scene (default: editable)\n",
             "  --sound=PATH                  WAV asset to play\n",
             "  --volume=GAIN                 Dry-sound gain (default: 0.6)\n",
             "  --diffraction-radius=METERS   Edge-strip width (default: 1.25)\n",
