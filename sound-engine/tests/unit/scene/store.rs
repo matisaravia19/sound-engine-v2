@@ -298,17 +298,17 @@ fn apply_updates_can_add_replace_and_remove_diffraction_edges() {
 
 #[test]
 fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
-    // Scattering outside [0, 1], non-finite admittances and admittances with a
-    // negative real part (surfaces that would add energy) are all rejected.
+    // Scattering outside [0, 1], non-finite factors and factors that give
+    // back more energy than arrives are all rejected.
     let cases: [(usize, f32); 9] = [
         (0, -0.01),
         (0, 1.01),
         (0, f32::NAN),
-        (1, -0.01),
+        (1, 1.01),
         (1, f32::NAN),
         (1, f32::INFINITY),
         (2, f32::NEG_INFINITY),
-        (3, -0.5),
+        (3, 0.7),
         (3, f32::NAN),
     ];
     for (field, value) in cases {
@@ -316,9 +316,10 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
         match field {
             // One invalid band is enough to reject the material.
             0 => material.scattering[6] = value,
-            1 => material.even_admittance[3].re = value,
-            2 => material.odd_admittance[2].im = value,
-            _ => material.odd_admittance[5].re = value,
+            1 => material.reflection[3].re = value,
+            2 => material.transmission[2].im = value,
+            // Reflection carries 0.8 of the energy (absorption 0.2); 0.7^2 more is too much.
+            _ => material.transmission[5].re = value,
         }
         let mut store = populated_store();
         let version = store.version();
@@ -334,11 +335,8 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
         );
         assert_eq!(store.version(), version);
         assert_eq!(store.materials[&1].scattering, original.scattering);
-        assert_eq!(
-            store.materials[&1].even_admittance,
-            original.even_admittance
-        );
-        assert_eq!(store.materials[&1].odd_admittance, original.odd_admittance);
+        assert_eq!(store.materials[&1].reflection, original.reflection);
+        assert_eq!(store.materials[&1].transmission, original.transmission);
         assert_eq!(
             store
                 .load(SceneDescription {
@@ -416,7 +414,7 @@ fn overflowing_edge_directions_cannot_enter_or_replace_scene_state() {
 
 #[test]
 fn load_accepts_a_transmissive_panel() {
-    // Differing admittances make a material transmissive.
+    // A nonzero transmission factor makes a material transmissive.
     SceneStore::new()
         .load(SceneDescription {
             meshes: vec![mesh(1)],

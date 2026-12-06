@@ -3,34 +3,34 @@ use crate::scene::Complex;
 use std::mem::{align_of, size_of};
 
 #[test]
-fn uploaded_material_keeps_admittances_and_clamped_scattering() {
+fn uploaded_material_keeps_its_factors_and_clamped_scattering() {
     let scattering = [0.0, 0.4, 1.0, 1.5, -0.1, 0.2, 0.5, 0.9];
     let material = Material {
         id: 1,
-        even_admittance: std::array::from_fn(|band| Complex::new(band as f32, 0.5)),
-        odd_admittance: std::array::from_fn(|band| Complex::new(0.1, -(band as f32))),
+        reflection: std::array::from_fn(|band| Complex::new(band as f32, 0.5)),
+        transmission: std::array::from_fn(|band| Complex::new(0.1, -(band as f32))),
         scattering,
     };
     let gpu = GpuMaterial::from(&material);
     for (band, value) in scattering.iter().enumerate() {
         assert_eq!(gpu.scattering[band], value.clamp(0.0, 1.0));
-        assert_eq!(gpu.even_re[band], band as f32);
-        assert_eq!(gpu.even_im[band], 0.5);
-        assert_eq!(gpu.odd_re[band], 0.1);
-        assert_eq!(gpu.odd_im[band], -(band as f32));
+        assert_eq!(gpu.reflection_re[band], band as f32);
+        assert_eq!(gpu.reflection_im[band], 0.5);
+        assert_eq!(gpu.transmission_re[band], 0.1);
+        assert_eq!(gpu.transmission_im[band], -(band as f32));
     }
 }
 
 #[test]
 fn material_gpu_record_matches_std430_layout() {
     // Read as five float[8] by OctaveMaterial: scattering, then the real and
-    // imaginary parts of the even and odd admittances.
+    // imaginary parts of the reflection and transmission factors.
     assert_eq!(size_of::<GpuMaterial>(), 160);
     assert_eq!(align_of::<GpuMaterial>(), 4);
-    assert_eq!(std::mem::offset_of!(GpuMaterial, even_re), 32);
-    assert_eq!(std::mem::offset_of!(GpuMaterial, even_im), 64);
-    assert_eq!(std::mem::offset_of!(GpuMaterial, odd_re), 96);
-    assert_eq!(std::mem::offset_of!(GpuMaterial, odd_im), 128);
+    assert_eq!(std::mem::offset_of!(GpuMaterial, reflection_re), 32);
+    assert_eq!(std::mem::offset_of!(GpuMaterial, reflection_im), 64);
+    assert_eq!(std::mem::offset_of!(GpuMaterial, transmission_re), 96);
+    assert_eq!(std::mem::offset_of!(GpuMaterial, transmission_im), 128);
 }
 
 #[test]

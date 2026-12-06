@@ -1,5 +1,5 @@
 use super::*;
-use sound_engine::scene::admittance_from_absorption;
+use sound_engine::scene::Material;
 
 const HEADER: &str = "case,sx,sy,sz,rx,ry,rz\n";
 const TRIANGLE: &str = "0 0 0 1 0 0 0 1 0";
@@ -28,8 +28,8 @@ fn scene_reader_preserves_large_identifiers_and_groups_triangles() {
     assert_eq!(scene.meshes[1].vertices.len(), 6);
     assert_eq!(scene.objects[1].material_id, 16_777_217);
     assert_eq!(
-        scene.materials[0].even_admittance,
-        [admittance_from_absorption(0.25); 8]
+        scene.materials[0].reflection,
+        Material::from_absorption(1, [0.25; 8], [0.0; 8]).reflection
     );
 }
 
@@ -39,9 +39,10 @@ fn scene_reader_reads_per_band_materials() {
         "material 1 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0 0 0 0 0.1 0.2 0.3 0.4\ntri 1 {TRIANGLE}\n"
     ))
     .unwrap();
+    let absorption = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
     assert_eq!(
-        scene.materials[0].even_admittance,
-        [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map(admittance_from_absorption)
+        scene.materials[0].reflection,
+        Material::from_absorption(1, absorption, [0.0; 8]).reflection
     );
     assert_eq!(
         scene.materials[0].scattering,
@@ -50,25 +51,8 @@ fn scene_reader_reads_per_band_materials() {
 }
 
 #[test]
-fn scene_reader_reads_admittance_materials() {
-    let scene = parse_scene(&format!(
-        "admittance 1 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0 0 0 0 0.1 0.2 0.3 0.4 0 0 0 0 0.5 0.5 0.5 0.5\ntri 1 {TRIANGLE}\n"
-    ))
-    .unwrap();
-    let material = &scene.materials[0];
-    assert_eq!(material.even_admittance[1], Complex::new(0.1, 0.0));
-    assert_eq!(material.even_admittance[6], Complex::new(0.6, 0.3));
-    assert_eq!(material.odd_admittance, material.even_admittance);
-    assert_eq!(
-        material.scattering,
-        [0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5]
-    );
-}
-
-#[test]
 fn malformed_scene_records_report_the_source_line() {
     for row in [
-        "admittance 1 0 0 0".into(),
         material("1.5", "0.2", "0"),
         material("-1", "0.2", "0"),
         material("0", "0.2", "0"),
@@ -93,9 +77,9 @@ fn scene_reader_uses_engine_validation_for_geometry_and_materials() {
             material("1", "0.2", "0"),
             material("1", "0.4", "0")
         ),
-        // Absorption only builds an admittance, which caps it; a non-finite
-        // one gives a non-finite admittance.
-        material("1", "NaN", "0"),
+        // Absorption outside [0, 1] gives more energy back than arrives.
+        material("1", "-0.1", "0"),
+        material("1", "1.1", "0"),
         material("1", "0.2", "-0.1"),
         "edge 0 0 0 0 0 0 1 0 0 6.283185307 0.2".into(),
     ] {

@@ -1,27 +1,20 @@
 //! Image sources of planar rooms.
 //!
 //! Mirroring a monopole across infinite planes is exact for rigid planes. For
-//! other planes each image takes the plane-wave reflection factor at the
-//! angle its straight unfolded path meets every plane, the geometric model
-//! the engine's materials follow; the spherical-wave correction near grazing
-//! incidence is left out by both.
+//! other planes each image takes the material's reflection factor once per
+//! plane it meets, the same at every angle, as the engine's materials do.
 
 use super::{Arrival, BandGain, gain_power};
-
-/// Pressure factor per octave of one reflection, given the cosine of the
-/// angle of incidence.
-pub type Reflection<'a> = &'a dyn Fn(f64) -> BandGain;
 use glam::{DVec3, Vec3};
 
 /// Direct sound and every image across the planes `x = 0` and `x = length`
-/// with at most `max_order` reflections, each multiplying by `reflection`
-/// at the image's angle.
+/// with at most `max_order` reflections, each multiplying by `reflection`.
 pub fn parallel_planes(
     length: f64,
     source: Vec3,
     listener: Vec3,
     max_order: u32,
-    reflection: Reflection,
+    reflection: BandGain,
 ) -> Vec<Arrival> {
     let (source, listener) = (source.as_dvec3(), listener.as_dvec3());
     let cells = max_order as i32 + 1;
@@ -36,8 +29,7 @@ pub fn parallel_planes(
                     source.z,
                 );
                 let length = image.distance(listener);
-                let cos = (image.x - listener.x).abs() / length;
-                arrivals.push(Arrival::spherical(length).times(gain_power(reflection(cos), order)));
+                arrivals.push(Arrival::spherical(length).times(gain_power(reflection, order)));
             }
         }
     }
@@ -45,28 +37,21 @@ pub fn parallel_planes(
 }
 
 /// Direct sound and every image of a closed box `[0, size]` with at most
-/// `max_order` reflections, each multiplying by `reflection` at the angle
-/// the image's path meets that wall.
+/// `max_order` reflections, each multiplying by `reflection`.
 pub fn shoebox(
     size: Vec3,
     source: Vec3,
     listener: Vec3,
     max_order: u32,
-    reflection: Reflection,
+    reflection: BandGain,
 ) -> Vec<Arrival> {
     let cells = max_order as i32 + 1;
     let listener = listener.as_dvec3();
     shoebox_images(size, source, [cells; 3])
         .filter(|&(_, orders)| orders.iter().sum::<u32>() <= max_order)
         .map(|(image, orders)| {
-            let offset = image - listener;
-            let length = offset.length();
-            let mut arrival = Arrival::spherical(length);
-            for (axis, &order) in orders.iter().enumerate() {
-                let cos = offset[axis].abs() / length;
-                arrival = arrival.times(gain_power(reflection(cos), order));
-            }
-            arrival
+            let order = orders.iter().sum::<u32>();
+            Arrival::spherical(image.distance(listener)).times(gain_power(reflection, order))
         })
         .collect()
 }

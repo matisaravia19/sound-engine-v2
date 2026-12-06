@@ -10,14 +10,6 @@
 //! only where the image solution holds, at least `FRESNEL_MARGIN` Fresnel
 //! radii from every surface edge (see [`crate::reference::geometric`]);
 //! other bands are reported.
-//!
-//! Known limitation: a factor that depends on the angle (reflection or
-//! transmission) is applied at every bounce but the last at the traced ray's
-//! own angle, while the last bounce's Fresnel zone accepts rays far from the
-//! exact path at low frequencies. A multi-bounce or through-wall arrival then
-//! takes that factor averaged over a spread of angles instead of at the
-//! image path's angle. Cases where this shows set `angle_limited_below_hz`:
-//! their lower bands are reported, not checked.
 
 use crate::case::{Case, CaseScene, Context, Measurement, Settings, Trace};
 use crate::reference::geometric::{Frame, Images, Layout, Surface, band_center_hz};
@@ -26,7 +18,6 @@ use glam::{DQuat, DVec3};
 use sound_engine::acoustics::BandResponse;
 use sound_engine::core::config::AirConditions;
 use sound_engine::core::error::SoundResult;
-use sound_engine::scene::Complex as EngineComplex;
 use std::ops::RangeInclusive;
 
 /// Response length in seconds, long enough for a 200 m path.
@@ -84,10 +75,6 @@ struct ArrivalCase {
     /// diffuse sound expected in its window.
     stray: Option<f64>,
     air: Option<AirConditions>,
-    /// Bands centred below this frequency are reported instead of checked:
-    /// there the earlier bounces' angle-dependent factors are averaged over
-    /// a wide spread of angles (see the module documentation).
-    angle_limited_below_hz: f64,
 }
 
 impl ArrivalCase {
@@ -107,13 +94,7 @@ impl ArrivalCase {
             tolerance: TOLERANCE,
             stray: Some(STRAY),
             air: None,
-            angle_limited_below_hz: 0.0,
         }
-    }
-
-    fn angle_limited_below(mut self, frequency_hz: f64) -> Self {
-        self.angle_limited_below_hz = frequency_hz;
-        self
     }
 
     fn tolerance(mut self, tolerance: f64) -> Self {
@@ -184,7 +165,6 @@ impl ArrivalCase {
             context.settings.sample_rate,
             self.tolerance,
             self.stray,
-            self.angle_limited_below_hz,
         ))
     }
 }
@@ -249,8 +229,7 @@ pub(super) fn in_arrival_windows(images: &Images, sample_rate: u32, samples: usi
 }
 
 /// Worst arrival error and stray pressure per band, checked where the
-/// Fresnel margin allows and the band is centred at or above
-/// `angle_limited_below_hz`, and reported elsewhere. Without a stray limit the
+/// Fresnel margin allows and reported elsewhere. Without a stray limit the
 /// scene scatters, and an arrival's error counts only beyond
 /// `NOISE_SPREAD` times the diffuse pressure expected in its window.
 pub(super) fn compare(
@@ -259,7 +238,6 @@ pub(super) fn compare(
     sample_rate: u32,
     tolerance: f64,
     stray_limit: Option<f64>,
-    angle_limited_below_hz: f64,
 ) -> Vec<Measurement> {
     let band_count = traced.band_count();
     let samples = traced.sample_count();
@@ -277,8 +255,7 @@ pub(super) fn compare(
         let center = band_center_hz(band, band_count);
         let label = format!("{center:.0} Hz");
         let near_edge = images.margin[band] < FRESNEL_MARGIN;
-        let angle_limited = center < angle_limited_below_hz;
-        let checked = !near_edge && !angle_limited;
+        let checked = !near_edge;
         let error = clusters
             .iter()
             .zip(&windows)
@@ -332,13 +309,8 @@ pub(super) fn compare(
                 None => Measurement::report(format!("stray pressure {label}"), "", stray),
             });
         } else {
-            let reason = if near_edge {
-                "near an edge"
-            } else {
-                "angle-averaged at low frequency"
-            };
             measurements.push(Measurement::report(
-                format!("arrival error {label} ({reason})"),
+                format!("arrival error {label} (near an edge)"),
                 "",
                 error,
             ));
@@ -347,33 +319,26 @@ pub(super) fn compare(
     measurements
 }
 
-/// An opaque surface whose admittance, and so its absorption and phase,
-/// changes from band to band: stiff and springy, then massy, then lossy.
+/// An opaque surface whose reflection, magnitude and phase, changes from
+/// band to band.
 pub(super) fn banded_mirror() -> Surface {
-    Surface::opaque([
-        EngineComplex::new(0.0, 0.0),
-        EngineComplex::new(0.02, 0.4),
-        EngineComplex::new(0.05, -0.3),
-        EngineComplex::new(0.1, 0.15),
-        EngineComplex::new(0.2, -0.6),
-        EngineComplex::new(0.3, 0.0),
-        EngineComplex::new(0.5, 0.5),
-        EngineComplex::new(0.8, -0.2),
-    ])
+    Surface::opaque(polar(
+        [1.0, 0.95, 0.9, 0.8, 0.7, 0.55, 0.4, 0.3],
+        [0.0, 0.6, -0.4, 0.25, -0.9, 0.0, 1.2, -0.3],
+    ))
 }
 
 /// A second opaque surface, different in every band.
 fn other_mirror() -> Surface {
-    Surface::opaque([
-        EngineComplex::new(0.3, -0.8),
-        EngineComplex::new(0.15, 0.2),
-        EngineComplex::new(0.1, -0.1),
-        EngineComplex::new(0.05, 0.05),
-        EngineComplex::new(0.02, -0.4),
-        EngineComplex::new(0.01, 0.3),
-        EngineComplex::new(0.005, -0.1),
-        EngineComplex::new(0.0, 0.0),
-    ])
+    Surface::opaque(polar(
+        [0.5, 0.65, 0.8, 0.9, 0.95, 0.97, 0.99, 1.0],
+        [-1.4, 0.4, -0.2, 0.1, -0.7, 0.5, -0.2, 0.0],
+    ))
+}
+
+/// Factors of magnitude `magnitude` and phase `phase` per octave.
+pub(super) fn polar(magnitude: [f64; 8], phase: [f64; 8]) -> [Complex; 8] {
+    std::array::from_fn(|octave| Complex::from_polar(magnitude[octave], phase[octave]))
 }
 
 fn polar_point(radius: f64, angle: f64, height: f64) -> DVec3 {
@@ -430,8 +395,8 @@ fn free_field() -> Vec<Case> {
     .collect()
 }
 
-/// One large tilted plane: the image arrives with `sqrt(1 - a)` at the
-/// reflection phase, at normal and grazing incidence, with either end a
+/// One large tilted plane: the image arrives with the reflection factor, at
+/// normal and grazing incidence, with either end a
 /// couple of centimetres from the plane, both ways round, in any number of
 /// traced bands, and with few rays: the mirror lobes are never narrower than
 /// one ray.
@@ -541,7 +506,6 @@ fn parallel_planes() -> [Case; 2] {
         frame.at(2.3, 0.7, 2.2),
         6,
     )
-    .angle_limited_below(100.0)
     .both_ways()
 }
 
@@ -597,33 +561,24 @@ fn grid(frame: Frame, min: DVec3, max: DVec3, n: usize) -> Vec<DVec3> {
 /// Closed panels crossed at steep angles, of different thickness and
 /// material: the direct sound takes each one's factor once.
 fn panels() -> Vec<Case> {
-    // A lossy mass with a slightly absorbing face, and a nearly lossless,
-    // springier panel.
+    // A lossy panel that lets more through at high frequencies, and a nearly
+    // lossless one that lets most through around its middle bands.
     let first = Surface::panel(
-        [EngineComplex::new(0.05, 0.0); 8],
-        [
-            EngineComplex::new(0.6, -4.0),
-            EngineComplex::new(0.5, -2.0),
-            EngineComplex::new(0.4, -1.0),
-            EngineComplex::new(0.3, -0.5),
-            EngineComplex::new(0.2, -0.25),
-            EngineComplex::new(0.1, -0.12),
-            EngineComplex::new(0.05, -0.06),
-            EngineComplex::new(0.02, -0.03),
-        ],
+        polar([0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3], [0.1; 8]),
+        polar(
+            [0.1, 0.2, 0.3, 0.4, 0.5, 0.55, 0.6, 0.65],
+            [-1.5, -1.4, -1.2, -1.0, -0.8, -0.6, -0.4, -0.2],
+        ),
     );
     let second = Surface::panel(
-        [EngineComplex::new(0.0, 0.0); 8],
-        [
-            EngineComplex::new(0.02, 6.0),
-            EngineComplex::new(0.02, 3.0),
-            EngineComplex::new(0.02, -1.5),
-            EngineComplex::new(0.02, -0.8),
-            EngineComplex::new(0.01, -0.5),
-            EngineComplex::new(0.01, -0.3),
-            EngineComplex::new(0.01, -0.2),
-            EngineComplex::new(0.01, -0.1),
-        ],
+        polar(
+            [0.99, 0.95, 0.8, 0.6, 0.5, 0.6, 0.8, 0.95],
+            [0.2, 0.3, -0.5, -0.9, -1.1, -0.9, -0.5, -0.2],
+        ),
+        polar(
+            [0.1, 0.3, 0.6, 0.8, 0.85, 0.8, 0.6, 0.3],
+            [1.4, 1.2, -1.0, -0.7, -0.5, -0.7, -1.0, -1.3],
+        ),
     );
     let (source, listener) = (DVec3::new(-3.0, 0.2, 0.1), DVec3::new(3.0, -0.3, 0.4));
     let mut cases = Vec::new();
@@ -670,26 +625,14 @@ fn panels() -> Vec<Case> {
 /// transmission at random at the wall, so every seed must hold.
 fn transmissive_wall() -> Vec<Case> {
     let wall = Surface::panel(
-        [
-            EngineComplex::new(0.3, 0.1),
-            EngineComplex::new(0.35, 0.0),
-            EngineComplex::new(0.4, -0.1),
-            EngineComplex::new(0.45, -0.2),
-            EngineComplex::new(0.5, -0.2),
-            EngineComplex::new(0.55, -0.1),
-            EngineComplex::new(0.6, 0.0),
-            EngineComplex::new(0.7, 0.1),
-        ],
-        [
-            EngineComplex::new(1.5, -3.0),
-            EngineComplex::new(1.3, -2.2),
-            EngineComplex::new(1.1, -1.6),
-            EngineComplex::new(1.0, -1.2),
-            EngineComplex::new(0.9, -0.9),
-            EngineComplex::new(0.8, -0.7),
-            EngineComplex::new(0.75, -0.5),
-            EngineComplex::new(0.7, -0.3),
-        ],
+        polar(
+            [0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35],
+            [0.3, 0.2, 0.1, 0.0, -0.1, -0.2, -0.3, -0.4],
+        ),
+        polar(
+            [0.6, 0.6, 0.55, 0.5, 0.5, 0.45, 0.4, 0.4],
+            [-1.2, -1.1, -1.0, -0.9, -0.8, -0.7, -0.6, -0.5],
+        ),
     );
     let rotated = Frame {
         origin: DVec3::new(0.5, 1.0, -0.3),
@@ -716,14 +659,11 @@ fn transmissive_wall() -> Vec<Case> {
         );
         let (front, behind) = (frame.at(-1.5, 0.4, 0.2), frame.at(-3.0, -0.5, -0.3));
         cases.push(
-            ArrivalCase::new(format!("wall-{name}-front"), &layout, front, behind, 4)
-                .angle_limited_below(200.0)
-                .into_case(),
+            ArrivalCase::new(format!("wall-{name}-front"), &layout, front, behind, 4).into_case(),
         );
         let (between, front) = (frame.at(1.2, 0.3, -0.2), frame.at(-2.0, -0.4, 0.5));
         cases.extend(
             ArrivalCase::new(format!("wall-{name}-through"), &layout, between, front, 4)
-                .angle_limited_below(700.0)
                 .both_ways(),
         );
     }

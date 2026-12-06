@@ -4,7 +4,7 @@
 use super::{PositionPair, edges, geometry, read_positions, read_scene};
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
-    BAND_CENTERS_HZ, BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription,
+    BAND_CENTERS_HZ, BAND_COUNT, DiffractionEdge, Material, MeshAsset, SceneDescription,
     SceneObject,
 };
 use std::io;
@@ -202,15 +202,10 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
         } else {
             2.0 * BLOCK_WALL_SURFACE_DENSITY
         };
-        // Rigid faces (zero even admittance); the odd one is the panel's
-        // motion as a mass.
-        Material {
-            id: 2,
-            even_admittance: [Complex::ZERO; BAND_COUNT],
-            odd_admittance: BAND_CENTERS_HZ
-                .map(|frequency| limp_panel_admittance(surface_density, frequency)),
-            scattering: [0.0; BAND_COUNT],
-        }
+        // Rigid faces: all it does not reflect passes through.
+        let transmission =
+            BAND_CENTERS_HZ.map(|frequency| limp_panel_transmission(surface_density, frequency));
+        Material::mass_divider(2, transmission, [0.0; BAND_COUNT], transmission)
     };
     scene.materials.push(material);
     scene.objects.push(SceneObject {
@@ -263,17 +258,17 @@ fn edge(
 /// Characteristic impedance of air `rho c` in kg/(m^2 s), at about 20 C.
 const AIR_IMPEDANCE: f64 = 413.0;
 
-/// Odd normalized admittance of a limp panel of `surface_density` kg/m^2 at
-/// `frequency_hz`: `2 rho c / (j omega m)`.
+/// Energy a limp panel of `surface_density` kg/m^2 lets through at
+/// `frequency_hz`, at normal incidence (the mass law):
+/// `1 / (1 + (omega m / (2 rho c))^2)`.
 ///
-/// Opposite pressures `p` and `-p` on its faces push the panel with `2p`,
-/// which moves its mass at `2p / (j omega m)`, and both faces with it. The
-/// same pressure on both faces does not move it. The panel lags the pressure,
-/// so its admittance is negative imaginary, and its transmission follows the
-/// mass law at every angle.
-fn limp_panel_admittance(surface_density: f32, frequency_hz: f32) -> Complex {
+/// Opposite pressures on its faces push the panel as a whole, which moves
+/// its mass and radiates on the far side; the phases of both factors follow
+/// from this energy (see `Material::mass_divider`).
+fn limp_panel_transmission(surface_density: f32, frequency_hz: f32) -> f32 {
     let omega_mass = std::f64::consts::TAU * f64::from(frequency_hz) * f64::from(surface_density);
-    Complex::new(0.0, (-2.0 * AIR_IMPEDANCE / omega_mass) as f32)
+    let ratio = omega_mass / (2.0 * AIR_IMPEDANCE);
+    (1.0 / (1.0 + ratio * ratio)) as f32
 }
 
 #[cfg(test)]

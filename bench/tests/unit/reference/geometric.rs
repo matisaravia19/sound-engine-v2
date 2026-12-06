@@ -49,8 +49,9 @@ fn a_right_angle_corner_has_its_three_known_images() {
 #[test]
 fn a_closed_panel_is_entered_once_and_never_reflects_inside() {
     let mut layout = Layout::default();
-    // Transmits 0.5 at phase -0.5 at normal incidence, the angle crossed here.
-    let surface = layout.surface(Surface::matched_panel(
+    // Transmits 0.5 at phase -0.5 and reflects nothing.
+    let surface = layout.surface(Surface::panel(
+        [Complex::ZERO; BAND_COUNT],
         [Complex::from_polar(0.5, -0.5); BAND_COUNT],
     ));
     layout.cuboid(
@@ -75,15 +76,14 @@ fn a_closed_panel_is_entered_once_and_never_reflects_inside() {
 
 #[test]
 fn merged_bands_average_energy_and_phase_over_their_octaves() {
-    // Three bands cover octaves 0-1, 2-4 and 5-7. Admittances chosen so that
-    // each octave reflects sqrt(1 - a) exp(j phase) at normal incidence.
+    // Three bands cover octaves 0-1, 2-4 and 5-7. Each octave reflects
+    // sqrt(1 - a) exp(j phase).
     let absorption = [0.0, 0.2, 0.1, 0.3, 0.5, 0.2, 0.4, 0.6];
     let phase = [0.2, 0.4, 3.0, -3.0, 3.1, 0.0, 0.3, 0.6];
     let surface = Surface::opaque(std::array::from_fn(|octave| {
-        let r = Complex::from_polar(f64::sqrt(1.0 - absorption[octave]), phase[octave]);
-        to_engine(divide(Complex::ONE - r, Complex::ONE + r))
+        Complex::from_polar(f64::sqrt(1.0 - absorption[octave]), phase[octave])
     }));
-    let factors = surface.factors(3, 1.0);
+    let factors = surface.factors(3);
     assert_eq!(
         [octaves(0, 3), octaves(1, 3), octaves(2, 3)],
         [0..2, 2..5, 5..8]
@@ -93,10 +93,7 @@ fn merged_bands_average_energy_and_phase_over_their_octaves() {
     // Phases near +pi and -pi average to pi, not zero.
     assert!(factors.reflection[1].arg().abs() > 3.0);
     assert!((band_center_hz(1, 3) - 500.0).abs() < 1.0e-9);
-    assert_eq!(
-        surface.factors(BAND_COUNT, 1.0).reflection.len(),
-        BAND_COUNT
-    );
+    assert_eq!(surface.factors(BAND_COUNT).reflection.len(), BAND_COUNT);
 }
 
 #[test]
@@ -121,7 +118,7 @@ fn a_lambert_plane_returns_half_the_energy_of_a_point_at_its_height() {
 #[test]
 fn a_lambert_leg_through_a_panel_carries_its_transmitted_energy() {
     // One patch, so one leg direction: a closed panel above it scales the
-    // diffuse energy by the panel's transmitted energy at that leg's angle.
+    // diffuse energy by the panel's transmitted energy.
     let mut open = Layout::default();
     let white = Surface {
         scattering: [1.0; BAND_COUNT],
@@ -130,7 +127,10 @@ fn a_lambert_leg_through_a_panel_carries_its_transmitted_energy() {
     let surface = open.surface(white);
     open.plane(Frame::IDENTITY, 0.0, 2.0, surface);
     let mut covered = open.clone();
-    let panel = Surface::matched_panel([Complex::from_polar(0.6, -0.4); BAND_COUNT]);
+    let panel = Surface::panel(
+        [Complex::ZERO; BAND_COUNT],
+        [Complex::from_polar(0.6, -0.4); BAND_COUNT],
+    );
     let index = covered.surface(panel);
     covered.cuboid(
         Frame::IDENTITY,
@@ -146,8 +146,7 @@ fn a_lambert_leg_through_a_panel_carries_its_transmitted_energy() {
             .sum()
     };
     let ratio = total(&covered) / total(&open);
-    let cos = source.normalize().z;
-    let expected = panel.transmitted_energy(1, cos)[0];
-    assert!(expected < 0.36 && expected > 0.2, "{expected}");
+    let expected = panel.transmitted_energy(1)[0];
+    assert!((expected - 0.36).abs() < 1.0e-6, "{expected}");
     assert!((ratio - expected).abs() < 1.0e-9, "{ratio} vs {expected}");
 }

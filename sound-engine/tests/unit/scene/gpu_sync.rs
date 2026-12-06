@@ -44,8 +44,7 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(gpu.rt().resource_counts(), (2, 1));
 
     let mut absorbing = material.clone();
-    absorbing.even_admittance = [Complex::real(0.75); 8];
-    absorbing.odd_admittance = absorbing.even_admittance;
+    absorbing.reflection = [Complex::real(0.75); 8];
     let resources = update(
         &gpu,
         &mut scene,
@@ -56,7 +55,7 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(resources.diffraction.blas.as_ref().unwrap().id, diffraction);
     assert_eq!(resources.diffraction_edge_buffer().buffer, edge_buffer);
     assert_eq!(
-        read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].even_re,
+        read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].reflection_re,
         [0.75; 8]
     );
 

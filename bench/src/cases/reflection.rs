@@ -8,8 +8,9 @@ use crate::reference::{
 };
 use crate::scenes::geometry::{quad_x, scene_from_walls, shoebox_scene};
 use glam::{Mat4, Vec3, vec3};
-use sound_engine::scene::{BAND_COUNT, Complex as EngineComplex, SceneDescription};
+use sound_engine::scene::{BAND_COUNT, SceneDescription};
 use std::f32::consts::FRAC_PI_2;
+use std::f64::consts::PI;
 
 /// Plane cases: a few image paths, each sampled by many rays.
 const PLANE_TOLERANCE_DB: f64 = 0.5;
@@ -19,7 +20,7 @@ const ROOM_TOLERANCE_DB: f64 = 1.5;
 /// The slab passes little at 8 kHz, where its band picks up about 1 dB
 /// from its louder neighbour during synthesis.
 const TRANSMISSION_TOLERANCE_DB: f64 = 1.5;
-/// Random-incidence absorption of the absorbing rooms' walls.
+/// Absorption of the absorbing rooms' walls.
 const ROOM_ABSORPTION: f32 = 0.36;
 
 pub(super) fn cases() -> Vec<Case> {
@@ -40,29 +41,23 @@ pub(super) fn cases() -> Vec<Case> {
             Surface::from_absorption([0.05, 0.1, 0.2, 0.4, 0.6, 0.75, 0.9, 0.95]),
         ),
         plane(
-            "plane-complex-admittance",
+            "plane-reflection-phase",
             source,
             listener,
             // Changes smoothly from band to band: band synthesis blends
             // neighbouring bands, which octave levels would pick up from
             // sharp phase jumps (the arrivals group checks those per band).
-            Surface::opaque([
-                EngineComplex::new(0.02, 0.3),
-                EngineComplex::new(0.04, 0.25),
-                EngineComplex::new(0.08, 0.18),
-                EngineComplex::new(0.15, 0.1),
-                EngineComplex::new(0.25, 0.0),
-                EngineComplex::new(0.4, -0.1),
-                EngineComplex::new(0.6, -0.2),
-                EngineComplex::new(0.9, -0.3),
-            ]),
+            Surface::opaque(std::array::from_fn(|band| {
+                let magnitude = [0.97, 0.95, 0.92, 0.88, 0.8, 0.7, 0.55, 0.4][band];
+                Complex::from_polar(magnitude, 0.6 - 0.15 * band as f64)
+            })),
         ),
-        // A very soft surface reflects with the pressure inverted.
+        // A pressure-release surface reflects with the pressure inverted.
         plane(
             "plane-inverted-phase",
             source,
             listener,
-            Surface::opaque([EngineComplex::real(1.0e4); BAND_COUNT]),
+            Surface::opaque([Complex::from_polar(1.0, PI); BAND_COUNT]),
         ),
         transmission(),
     ];
@@ -84,15 +79,14 @@ pub(super) fn cases() -> Vec<Case> {
 }
 
 /// One infinite-looking plane at `x = 0` of the given surface: the image
-/// takes its reflection at the angle the image path meets the plane.
+/// takes its reflection.
 fn plane(name: &str, source: Vec3, listener: Vec3, surface: Surface) -> Case {
     let mut scene = scene_from_walls(vec![quad_x(0.0, -80.0, 80.0, -80.0, 80.0)], 0.0);
     scene.materials[0] = surface.material(1);
     let image = vec3(-source.x, source.y, source.z);
     let direct = f64::from(source.distance(listener));
     let reflected = f64::from(image.distance(listener));
-    let cos = f64::from(listener.x - image.x) / reflected;
-    let gain = reflection_gain(&surface, cos);
+    let gain = reflection_gain(&surface);
     LevelsCase {
         name: name.into(),
         group: "reflection",
@@ -111,21 +105,20 @@ fn plane(name: &str, source: Vec3, listener: Vec3, surface: Surface) -> Case {
     .into_case()
 }
 
-/// A closed slab between source and listener that reflects nothing at
-/// normal incidence: the only path is the direct one, scaled by the
-/// transmission of each band at the angle it crosses the slab.
+/// A closed slab between source and listener that reflects nothing: the only
+/// path is the direct one, scaled by the transmission of each band.
 fn transmission() -> Case {
     let transmitted: [f64; BAND_COUNT] = [0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02];
     let phase: [f64; BAND_COUNT] = [-0.2, -0.4, -0.6, -0.8, -1.0, -1.2, -1.4, -1.5];
-    let surface = Surface::matched_panel(std::array::from_fn(|band| {
-        Complex::from_polar(transmitted[band].sqrt(), phase[band])
-    }));
+    let surface = Surface::panel(
+        [Complex::ZERO; BAND_COUNT],
+        std::array::from_fn(|band| Complex::from_polar(transmitted[band].sqrt(), phase[band])),
+    );
     let mut scene = solid_box(vec3(-0.05, -40.0, -40.0), vec3(0.05, 40.0, 40.0));
     scene.materials[0] = surface.material(1);
     let (source, listener) = (vec3(-2.0, 0.3, 0.1), vec3(3.0, -0.2, 0.4));
     let direct = f64::from(source.distance(listener));
-    let cos = f64::from(listener.x - source.x) / direct;
-    let gain = transmission_gain(&surface, cos);
+    let gain = transmission_gain(&surface);
     LevelsCase {
         name: "transmission-slab".into(),
         group: "reflection",
@@ -167,7 +160,7 @@ fn parallel_planes(name: &str, rotation: Mat4) -> Case {
                 source,
                 listener,
                 ORDER,
-                &|cos| reflection_gain(&surface, cos),
+                reflection_gain(&surface),
             ))
         }),
         tolerance_db: Some(ROOM_TOLERANCE_DB),
@@ -190,9 +183,13 @@ fn rooms() -> [Case; 2] {
         source,
         listener,
         exact: Box::new(move |bands| {
-            bands.exact(&images::shoebox(size, source, listener, 6, &|cos| {
-                reflection_gain(&surface, cos)
-            }))
+            bands.exact(&images::shoebox(
+                size,
+                source,
+                listener,
+                6,
+                reflection_gain(&surface),
+            ))
         }),
         tolerance_db: Some(ROOM_TOLERANCE_DB),
         peak_delay: None,

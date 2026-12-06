@@ -21,7 +21,7 @@ fn rs5_is_built_with_edges_and_transmission() {
         scene
             .materials
             .iter()
-            .any(|m| m.odd_admittance[0].im != 0.0)
+            .any(|m| m.transmission[0].norm_sqr() > 0.0)
     );
 }
 

@@ -63,6 +63,16 @@ impl Complex {
     pub const fn real(re: f32) -> Self {
         Self::new(re, 0.0)
     }
+
+    /// `magnitude exp(j phase)`.
+    pub fn from_polar(magnitude: f32, phase: f32) -> Self {
+        Self::new(magnitude * phase.cos(), magnitude * phase.sin())
+    }
+
+    /// Squared magnitude `re^2 + im^2`.
+    pub fn norm_sqr(self) -> f32 {
+        self.re * self.re + self.im * self.im
+    }
 }
 
 /// One complex value per octave band of [`BAND_CENTERS_HZ`].
@@ -70,60 +80,33 @@ pub type BandComplex = [Complex; BAND_COUNT];
 
 /// Acoustic material parameters referenced by scene objects.
 ///
-/// A surface is described by how easily it gives way to sound, as two
-/// normalized admittances per octave band: `Y = rho c / Z`, where `Z` is the
-/// impedance (pressure over normal particle velocity) and `rho c` that of air,
-/// with phases under the `exp(j omega t)` convention. Any wall that is the same
-/// seen from both sides is the sum of two simple responses:
+/// Per octave band, a surface reflects the complex pressure factor
+/// `reflection` and lets `transmission` through, both the same at every angle
+/// of incidence, with phases under the `exp(j omega t)` convention. Their
+/// squared magnitudes are energy fractions: `|R|^2 = 1 - absorption`, where
+/// absorption counts what passes through as tables do, and
+/// `|T|^2 = transmission`, so `|R|^2 + |T|^2 <= 1`. Of the reflected energy,
+/// the share `scattering` leaves diffusely (Lambert) and the rest specularly.
 ///
-/// - the even one, to the same pressure on both faces, which only the faces
-///   themselves give way to;
-/// - the odd one, to opposite pressures, which also moves the wall as a whole.
+/// A surface with a nonzero transmission factor in any band is transmissive,
+/// and must then be a closed mesh whose triangles wind counter-clockwise seen
+/// from outside: the sound passes through on entering the object, and
+/// leaving it is free.
 ///
-/// For a plane wave arriving at an angle with cosine `c`, each gives a
-/// reflection factor `r = (c - Y) / (c + Y)`, and the surface reflects
-/// `R = (r_even + r_odd) / 2` and lets `T = (r_even - r_odd) / 2` through, both
-/// complex pressure factors. Equal admittances make the surface opaque; zero
-/// makes it rigid. Absorption is what is neither reflected nor let through,
-/// `1 - |R|^2 - |T|^2`, which a non-negative real part in both admittances
-/// keeps non-negative. A surface whose two admittances differ in any band is
-/// transmissive, and must then be a closed mesh whose triangles wind
-/// counter-clockwise seen from outside: the sound passes through on entering
-/// the object, and leaving it is free.
-///
-/// In each admittance, the real part is loss: how much of the motion turns
-/// into heat; it must not be negative. The imaginary part is how the
-/// surface moves without losing energy: negative like a mass, which lags the
-/// pressure, positive like a spring, which leads it. So, per band:
-///
-/// - even real part: how much the faces absorb. For a real admittance the
-///   random-incidence absorption is 0.016 at 0.002, 0.073 at 0.01, 0.30 at
-///   0.05, 0.49 at 0.1, and peaks at 0.95 at 0.64; larger values absorb less
-///   again.
-/// - even imaginary part: the faces' springiness or mass; it changes the
-///   phase of the reflection and how absorption varies with angle. Tables do
-///   not give it, so it is usually zero.
-/// - odd real part: the loss while the whole wall moves, which includes the
-///   faces' own; usually equal to the even real part.
-/// - odd imaginary part: how easily the whole wall moves, which is what lets
-///   sound through. A wall that moves as a mass `m` (kg/m^2) at angular
-///   frequency `omega` has `-2 rho c / (omega m)`. With hard
-///   faces, `-0.1` gives a random-incidence transmission loss of 13 dB,
-///   `-0.01` 30 dB, `-0.001` 49 dB: about 17 dB more per factor of ten.
-///
-/// [`Material::from_absorption`] builds an opaque surface from tabulated
-/// absorption; `Material::concrete_block_wall` and the other presets give
-/// measured walls, doors and windows.
+/// [`Material::from_absorption`] and [`Material::new`] build a material from
+/// tabulated energy fractions and phases; `Material::concrete_block_wall` and
+/// the other presets give measured walls, doors and windows.
 #[derive(Debug, Clone)]
 pub struct Material {
     /// Application-provided material identifier.
     pub id: MaterialId,
-    /// Normalized admittance to the same pressure on both faces, per octave
-    /// band. Its real part must be non-negative.
-    pub even_admittance: BandComplex,
-    /// Normalized admittance to opposite pressures on the two faces, per
-    /// octave band. Its real part must be non-negative.
-    pub odd_admittance: BandComplex,
+    /// Pressure factor of the whole reflection (specular and diffuse parts)
+    /// per octave band: `|R|^2 = 1 - absorption`, at the reflection's phase.
+    pub reflection: BandComplex,
+    /// Pressure factor of passing through per octave band, applied once on
+    /// entering the object: `|T|^2 = transmission`, at its phase. Zero makes
+    /// the surface opaque.
+    pub transmission: BandComplex,
     /// Fraction in `[0, 1]` per octave band of the reflected energy scattered
     /// diffusely (Lambert); the remainder reflects specularly.
     pub scattering: BandValues,

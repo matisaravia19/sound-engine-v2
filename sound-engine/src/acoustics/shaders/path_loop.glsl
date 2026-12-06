@@ -147,17 +147,14 @@ void settleBend(inout ListenerPath path) {
 }
 
 // Connects a surface hit to the source through both parts of its response:
-// the specular Fresnel window, at the mirror path's length and phase and with
-// the reflection at the mirror path's angle, and the Lambert lobe,
-// sqrt(s |R_in| |R_out| cos / PI) / d, at its own route's length with a
-// random sign. `incident` is the response at the path's own incidence angle.
-// The lobe starts a disordered wave, so it takes the weight of one (see
-// `deposit_weight`), whatever wave reached the surface.
+// the specular Fresnel window, at the mirror path's length and phase, and the
+// Lambert lobe, sqrt(s cos / PI) |R| / d, at its own route's length with a
+// random sign. The lobe starts a disordered wave, so it takes the weight of
+// one (see `deposit_weight`), whatever wave reached the surface.
 void connectSurfaceToSource(
     inout ListenerPath path,
     SceneMaterial material,
-    vec3 normal,
-    SurfaceResponse incident
+    vec3 normal
 ) {
     vec3 to_source = pc.source_position - path.vertex;
     float source_distance = length(to_source);
@@ -168,7 +165,6 @@ void connectSurfaceToSource(
 
     float weights[BAND_COUNT];
     float mirror_length;
-    float mirror_cosine;
     specularWeights(
         path.vertex,
         normal,
@@ -176,14 +172,10 @@ void connectSurfaceToSource(
         path.distance - path.spreading_start,
         path.ray_solid_angle,
         weights,
-        mirror_length,
-        mirror_cosine
+        mirror_length
     );
     if (anyPositive(weights)) {
-        BandAmplitude mirror = specularAmplitude(
-            material,
-            surfaceResponse(material, mirror_cosine).reflection
-        );
+        BandAmplitude mirror = specularAmplitude(material);
         connectToSource(
             path,
             origin,
@@ -194,12 +186,7 @@ void connectSurfaceToSource(
 
     float cos_out = dot(to_source, normal) / source_distance;
     float diffuse[BAND_COUNT];
-    diffuseAmplitude(
-        material,
-        incident.reflection,
-        surfaceResponse(material, cos_out).reflection,
-        diffuse
-    );
+    diffuseAmplitude(material, diffuse);
     if (anyPositive(diffuse)) {
         float lambert = sqrt(cos_out / PI) / source_distance;
         float weight = randomSign(path.random_state) * lambert * sqrt(listenerMeasure());
@@ -340,31 +327,28 @@ bool crossStrip(
 
 // Continues a path past a surface it entered, `normal` facing it, by
 // splitting it: the part passing through (on a transmissive object) and the
-// mirror part always go on, each with exactly its own factor at the path's
-// incidence angle (`incident`, see the known limitation in surface.glsl);
-// the diffuse part is set aside with a chance
-// equal to its share (diffuseShare), its factor over the square root of that
-// chance and a random sign: it adds in energy, which one pick at chance p
-// must carry 1 / p of. The path itself goes on as the mirror part, and stops
-// if the surface has none.
+// mirror part always go on, each with exactly its own factor; the diffuse
+// part is set aside with a chance equal to its share (diffuseShare), its
+// factor over the square root of that chance and a random sign: it adds in
+// energy, which one pick at chance p must carry 1 / p of. The path itself
+// goes on as the mirror part, and stops if the surface has none.
 bool continueFromSurface(
     inout ListenerPath path,
     SceneMaterial material,
     vec3 normal,
-    vec3 position,
-    SurfaceResponse incident
+    vec3 position
 ) {
     if (isTransmissive(material)) {
         // Straight through: the unfolded path and the point its sound
         // spreads from are unchanged, as after a mirror reflection.
         ListenerPath through = path;
-        through.amplitude = multiplied(path.amplitude, incident.transmission);
+        through.amplitude = multiplied(path.amplitude, material.transmission);
         through.origin = position - normal * RAY_EPSILON;
         through.random_state = hashState(path.random_state ^ THROUGH_STREAM);
         setAside(through);
     }
 
-    float diffuse_share = diffuseShare(material, path.amplitude, incident.reflection);
+    float diffuse_share = diffuseShare(material, path.amplitude);
     if (diffuse_share > 0.0 && randomFloat(path.random_state) < diffuse_share) {
         ListenerPath diffuse = path;
         diffuse.random_state = hashState(path.random_state ^ DIFFUSE_STREAM);
@@ -372,12 +356,7 @@ bool continueFromSurface(
         float cos_out = dot(direction, normal);
         if (finiteVector(direction) && cos_out > 0.0) {
             float factors[BAND_COUNT];
-            diffuseAmplitude(
-                material,
-                incident.reflection,
-                surfaceResponse(material, cos_out).reflection,
-                factors
-            );
+            diffuseAmplitude(material, factors);
             diffuse.amplitude = scaled(
                 scaled(diffuse.amplitude, factors),
                 randomSign(diffuse.random_state) / sqrt(diffuse_share)
@@ -394,7 +373,7 @@ bool continueFromSurface(
         }
     }
 
-    BandAmplitude mirror = specularAmplitude(material, incident.reflection);
+    BandAmplitude mirror = specularAmplitude(material);
     if (!(strongestPower(mirror) > 0.0)) {
         return false;
     }
@@ -463,15 +442,14 @@ bool tracePathStep(inout ListenerPath path) {
         return false;
     }
     ++path.reflections;
-    // The local response works on the incident side.
+    // The response is taken on the incident side.
     if (!entering) {
         normal = -normal;
     }
-    SurfaceResponse incident = surfaceResponse(material, dot(path.direction, normal));
-    connectSurfaceToSource(path, material, normal, incident);
+    connectSurfaceToSource(path, material, normal);
     // Past the limit no branch could interact, and so add anything, again.
     if (path.reflections >= pc.max_bounces) {
         return false;
     }
-    return continueFromSurface(path, material, normal, position, incident);
+    return continueFromSurface(path, material, normal, position);
 }

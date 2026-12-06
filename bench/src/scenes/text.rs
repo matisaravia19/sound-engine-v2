@@ -2,8 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use sound_engine::scene::{
-    BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager,
-    SceneObject,
+    BAND_COUNT, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager, SceneObject,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -96,19 +95,6 @@ fn parse_scene_row(
                 absorption,
                 scattering,
             ));
-        }
-        // An opaque material given directly: eight real parts and eight
-        // imaginary parts of its normalized admittance, then eight scattering
-        // values, from 62.5 Hz to 8 kHz.
-        ["admittance", id, values @ ..] if values.len() == 3 * BAND_COUNT => {
-            let values = numbers::<{ 3 * BAND_COUNT }>(values)?;
-            let admittance =
-                std::array::from_fn(|band| Complex::new(values[band], values[BAND_COUNT + band]));
-            let mut scattering = [0.0; BAND_COUNT];
-            scattering.copy_from_slice(&values[2 * BAND_COUNT..]);
-            scene
-                .materials
-                .push(Material::opaque(material_id(id)?, admittance, scattering));
         }
         ["tri", id, coordinates @ ..] => {
             let coordinates = numbers::<9>(coordinates)?;

@@ -1,40 +1,61 @@
 use super::*;
 
-#[test]
-fn fitted_admittance_reproduces_the_tabulated_absorption() {
-    for absorption in [0.0, 0.01, 0.05, 0.2, 0.5, 0.8, 0.95] {
-        let y = admittance_from_absorption(absorption);
-        assert_eq!(y.im, 0.0);
-        let fitted = random_incidence_absorption(f64::from(y.re));
-        assert!(
-            (fitted - f64::from(absorption)).abs() < 1.0e-5,
-            "{absorption} gave {fitted}"
-        );
-    }
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1.0e-6
 }
 
 #[test]
-fn fitted_admittance_takes_the_stiff_branch_and_caps_at_the_peak() {
-    assert!(admittance_from_absorption(0.9).re < PEAK_ADMITTANCE as f32);
-    let peak = admittance_from_absorption(1.0);
-    assert!((f64::from(peak.re) - PEAK_ADMITTANCE).abs() < 1.0e-6);
-    assert!((peak_random_incidence_absorption() - 0.951).abs() < 1.0e-3);
-    assert!(admittance_from_absorption(f32::NAN).re.is_nan());
-}
-
-#[test]
-fn builders_set_both_admittances() {
+fn builders_turn_energy_fractions_into_pressure_factors() {
     let rigid = Material::rigid(3);
-    assert_eq!(rigid.even_admittance, [Complex::ZERO; BAND_COUNT]);
-    assert_eq!(rigid.odd_admittance, rigid.even_admittance);
+    assert_eq!(rigid.reflection, [Complex::real(1.0); BAND_COUNT]);
+    assert_eq!(rigid.transmission, [Complex::ZERO; BAND_COUNT]);
 
-    let opaque = Material::from_absorption(4, [0.3; BAND_COUNT], [0.2; BAND_COUNT]);
-    assert_eq!(opaque.even_admittance, opaque.odd_admittance);
+    let opaque = Material::from_absorption(4, [0.36; BAND_COUNT], [0.2; BAND_COUNT]);
+    assert!(close(opaque.reflection[0].re, 0.8) && opaque.reflection[0].im == 0.0);
+    assert_eq!(opaque.transmission, [Complex::ZERO; BAND_COUNT]);
     assert_eq!(opaque.scattering, [0.2; BAND_COUNT]);
+
+    let phased = Material::new(
+        5,
+        [0.5; BAND_COUNT],
+        [0.0; BAND_COUNT],
+        [0.25; BAND_COUNT],
+        [0.3; BAND_COUNT],
+        [-1.0; BAND_COUNT],
+    );
+    assert!(close(phased.reflection[2].norm_sqr(), 0.5));
+    assert!(close(
+        phased.reflection[2].im.atan2(phased.reflection[2].re),
+        0.3
+    ));
+    assert!(close(phased.transmission[2].norm_sqr(), 0.25));
+    assert!(close(
+        phased.transmission[2].im.atan2(phased.transmission[2].re),
+        -1.0
+    ));
 }
 
 #[test]
-fn presets_are_passive_mass_like_dividers() {
+fn mass_divider_phases_are_a_limp_panels() {
+    // b = 1 lets half through: the panel reflects 1 / (1 - j) and passes
+    // -j / (1 - j), at PI / 4 and -PI / 4.
+    let divider =
+        Material::mass_divider(6, [0.6; BAND_COUNT], [0.0; BAND_COUNT], [0.5; BAND_COUNT]);
+    let quarter = std::f32::consts::FRAC_PI_4;
+    assert!(close(
+        divider.reflection[0].im.atan2(divider.reflection[0].re),
+        quarter
+    ));
+    assert!(close(
+        divider.transmission[0].im.atan2(divider.transmission[0].re),
+        -quarter
+    ));
+    assert!(close(divider.reflection[0].norm_sqr(), 0.4));
+    assert!(close(divider.transmission[0].norm_sqr(), 0.5));
+}
+
+#[test]
+fn presets_are_passive_dividers_that_lag() {
     for preset in [
         Material::concrete_block_wall(5),
         Material::drywall_wall(5),
@@ -44,10 +65,9 @@ fn presets_are_passive_mass_like_dividers() {
         Material::double_glazed_window(5),
     ] {
         for band in 0..BAND_COUNT {
-            let (even, odd) = (preset.even_admittance[band], preset.odd_admittance[band]);
-            assert!(even.re >= 0.0 && even.im == 0.0);
-            assert_eq!(even.re, odd.re);
-            assert!(odd.im < 0.0);
+            let (r, t) = (preset.reflection[band], preset.transmission[band]);
+            assert!(r.norm_sqr() + t.norm_sqr() <= 1.0 + 1.0e-6);
+            assert!(t.norm_sqr() > 0.0 && t.im < 0.0);
         }
     }
 }

@@ -1,84 +1,86 @@
-//! Builders of [`Material`]s from the real values acoustic tables give.
+//! Builders of [`Material`]s from the energy fractions acoustic tables give.
 //!
-//! Tables give energy fractions without phase, averaged over every angle of
-//! incidence, so they do not determine an admittance. These builders add the
-//! simplest assumption that does, and state it: a locally reacting surface
-//! with a real admittance. Transmissive dividers come ready-made in
-//! `presets`, or set both admittances directly.
+//! Tables give absorption, transmission and scattering per band, without
+//! phase. The builders take them as they are, the same at every angle, and
+//! add phases only where they are given or where a stated model sets them
+//! ([`Material::mass_divider`]).
 
-use super::types::{BAND_COUNT, BandComplex, BandValues, Complex, Material, MaterialId};
-
-/// Real admittance with the largest random-incidence absorption.
-const PEAK_ADMITTANCE: f64 = 0.638_2;
-
-/// Largest random-incidence absorption a real admittance gives, about 0.951.
-pub fn peak_random_incidence_absorption() -> f32 {
-    random_incidence_absorption(PEAK_ADMITTANCE) as f32
-}
-
-/// Absorption of a real normalized admittance `y` averaged over a diffuse
-/// field (Paris' formula), in closed form:
-/// `8 y (1 + y / (1 + y) - 2 y ln(1 + 1 / y))`.
-fn random_incidence_absorption(y: f64) -> f64 {
-    if y <= 0.0 {
-        return 0.0;
-    }
-    8.0 * y * (1.0 + y / (1.0 + y) - 2.0 * y * (1.0 / y).ln_1p())
-}
-
-/// Real normalized admittance whose random-incidence absorption is
-/// `absorption`, the value absorption tables give.
-///
-/// The average rises with the admittance up to about 0.951, at an admittance
-/// of 0.638, and falls after it, so most values have two solutions: this
-/// takes the smaller admittance (the stiffer surface). Values above the peak
-/// get the peak. A real admittance reflects without a phase change at normal
-/// incidence; the phase it gives at other angles, down to an inverted
-/// reflection at grazing incidence, follows from that assumption. A
-/// non-finite input gives a non-finite admittance, which scene validation
-/// rejects.
-pub fn admittance_from_absorption(absorption: f32) -> Complex {
-    if !absorption.is_finite() {
-        return Complex::real(f32::NAN);
-    }
-    let target = f64::from(absorption).max(0.0);
-    if target >= random_incidence_absorption(PEAK_ADMITTANCE) {
-        return Complex::real(PEAK_ADMITTANCE as f32);
-    }
-    // Monotonic on [0, PEAK_ADMITTANCE]; 64 halvings reach f64 resolution.
-    let (mut low, mut high) = (0.0, PEAK_ADMITTANCE);
-    for _ in 0..64 {
-        let middle = 0.5 * (low + high);
-        if random_incidence_absorption(middle) < target {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    Complex::real((0.5 * (low + high)) as f32)
-}
+use super::types::{BAND_COUNT, BandValues, Complex, Material, MaterialId};
 
 impl Material {
     /// A rigid, smooth surface: it reflects everything, unchanged.
     pub fn rigid(id: MaterialId) -> Self {
-        Self::opaque(id, [Complex::ZERO; BAND_COUNT], [0.0; BAND_COUNT])
+        Self::from_absorption(id, [0.0; BAND_COUNT], [0.0; BAND_COUNT])
     }
 
-    /// An opaque surface with one admittance per band for both faces.
-    pub fn opaque(id: MaterialId, admittance: BandComplex, scattering: BandValues) -> Self {
+    /// An opaque surface from absorption and scattering coefficients per
+    /// octave band, reflecting without a phase change. Absorption outside
+    /// `[0, 1]` gives a material that scene validation rejects.
+    pub fn from_absorption(id: MaterialId, absorption: BandValues, scattering: BandValues) -> Self {
+        Self::new(
+            id,
+            absorption,
+            scattering,
+            [0.0; BAND_COUNT],
+            [0.0; BAND_COUNT],
+            [0.0; BAND_COUNT],
+        )
+    }
+
+    /// A surface from energy fractions and phases per octave band:
+    /// `absorption` (counting what passes through, as tables do),
+    /// `scattering` of the reflected energy, `transmission` (at most
+    /// `absorption`), and the phases in radians that the reflected and the
+    /// transmitted pressure gain. Fractions that give more energy back than
+    /// arrives give a material that scene validation rejects.
+    pub fn new(
+        id: MaterialId,
+        absorption: BandValues,
+        scattering: BandValues,
+        transmission: BandValues,
+        reflection_phase: BandValues,
+        transmission_phase: BandValues,
+    ) -> Self {
         Self {
             id,
-            even_admittance: admittance,
-            odd_admittance: admittance,
+            reflection: std::array::from_fn(|band| {
+                Complex::from_polar((1.0 - absorption[band]).sqrt(), reflection_phase[band])
+            }),
+            transmission: std::array::from_fn(|band| {
+                Complex::from_polar(transmission[band].sqrt(), transmission_phase[band])
+            }),
             scattering,
         }
     }
 
-    /// An opaque surface from tabulated random-incidence absorption and
-    /// scattering coefficients per octave band, with the real admittance of
-    /// [`admittance_from_absorption`].
-    pub fn from_absorption(id: MaterialId, absorption: BandValues, scattering: BandValues) -> Self {
-        Self::opaque(id, absorption.map(admittance_from_absorption), scattering)
+    /// A divider that lets sound through by moving as a whole, like a limp
+    /// mass, from its absorption, scattering and transmission per octave
+    /// band.
+    ///
+    /// The phases are those of a limp panel at normal incidence. A panel that
+    /// moves at `2p / (j omega m)` under the pressure difference reflects
+    /// `1 / (1 - j b)` and lets through `-j b / (1 - j b)` for
+    /// `b = 2 rho c / (omega m)`, so `transmission = b^2 / (1 + b^2)` sets
+    /// `b`, and with it both phases: `atan b` for the reflection and
+    /// `atan b - PI / 2` for the transmission, which lags almost a quarter
+    /// period behind for any heavy wall. The magnitudes stay the given ones.
+    pub fn mass_divider(
+        id: MaterialId,
+        absorption: BandValues,
+        scattering: BandValues,
+        transmission: BandValues,
+    ) -> Self {
+        let b = transmission.map(|tau| (tau / (1.0 - tau)).sqrt());
+        let reflection_phase = b.map(f32::atan);
+        let transmission_phase = reflection_phase.map(|phase| phase - std::f32::consts::FRAC_PI_2);
+        Self::new(
+            id,
+            absorption,
+            scattering,
+            transmission,
+            reflection_phase,
+            transmission_phase,
+        )
     }
 }
 

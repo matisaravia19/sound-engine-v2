@@ -145,22 +145,19 @@ impl Arrival {
     }
 }
 
-/// Mirror reflection gain per octave of `surface` for a plane wave meeting
-/// it at an angle of cosine `cos`: `sqrt(1 - s) R` (see
-/// [`geometric::Surface::response`]).
-pub fn reflection_gain(surface: &geometric::Surface, cos: f64) -> BandGain {
+/// Mirror reflection gain per octave of `surface`: `sqrt(1 - s) R`.
+pub fn reflection_gain(surface: &geometric::Surface) -> BandGain {
     std::array::from_fn(|octave| {
         let mirror = (1.0 - f64::from(surface.scattering[octave]))
             .max(0.0)
             .sqrt();
-        surface.response(octave, cos).0 * mirror
+        surface.response(octave).0 * mirror
     })
 }
 
-/// Transmission gain per octave of `surface` for a plane wave entering it
-/// at an angle of cosine `cos`.
-pub fn transmission_gain(surface: &geometric::Surface, cos: f64) -> BandGain {
-    std::array::from_fn(|octave| surface.response(octave, cos).1)
+/// Transmission gain per octave of `surface`.
+pub fn transmission_gain(surface: &geometric::Surface) -> BandGain {
+    std::array::from_fn(|octave| surface.response(octave).1)
 }
 
 /// `gain` applied `order` times.

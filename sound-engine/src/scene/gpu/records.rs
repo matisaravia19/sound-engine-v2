@@ -5,22 +5,21 @@ use crate::scene::{BAND_COUNT, DiffractionEdge, Material};
 use glam::{Mat4, Vec3};
 
 /// Per-octave material matching `OctaveMaterial` in the acoustic shaders,
-/// which evaluate the reflection and transmission factors at each hit's angle
-/// and merge octaves into the traced bands. Admittances are split into real
-/// and imaginary arrays so every field is a plain `float[8]`.
+/// which merge octaves into the traced bands. Complex factors are split into
+/// real and imaginary arrays so every field is a plain `float[8]`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub(super) struct GpuMaterial {
     /// Fraction of reflected energy scattered diffusely, per band.
     pub(super) scattering: [f32; BAND_COUNT],
-    /// Real part of the even admittance, per band.
-    pub(super) even_re: [f32; BAND_COUNT],
-    /// Imaginary part of the even admittance, per band.
-    pub(super) even_im: [f32; BAND_COUNT],
-    /// Real part of the odd admittance, per band.
-    pub(super) odd_re: [f32; BAND_COUNT],
-    /// Imaginary part of the odd admittance, per band.
-    pub(super) odd_im: [f32; BAND_COUNT],
+    /// Real part of the reflection factor, per band.
+    pub(super) reflection_re: [f32; BAND_COUNT],
+    /// Imaginary part of the reflection factor, per band.
+    pub(super) reflection_im: [f32; BAND_COUNT],
+    /// Real part of the transmission factor, per band.
+    pub(super) transmission_re: [f32; BAND_COUNT],
+    /// Imaginary part of the transmission factor, per band.
+    pub(super) transmission_im: [f32; BAND_COUNT],
 }
 
 impl From<&Material> for GpuMaterial {
@@ -28,10 +27,10 @@ impl From<&Material> for GpuMaterial {
     fn from(material: &Material) -> Self {
         Self {
             scattering: material.scattering.map(|value| value.clamp(0.0, 1.0)),
-            even_re: material.even_admittance.map(|y| y.re),
-            even_im: material.even_admittance.map(|y| y.im),
-            odd_re: material.odd_admittance.map(|y| y.re),
-            odd_im: material.odd_admittance.map(|y| y.im),
+            reflection_re: material.reflection.map(|r| r.re),
+            reflection_im: material.reflection.map(|r| r.im),
+            transmission_re: material.transmission.map(|t| t.re),
+            transmission_im: material.transmission.map(|t| t.im),
         }
     }
 }

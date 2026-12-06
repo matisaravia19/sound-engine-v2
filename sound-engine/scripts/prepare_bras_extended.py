@@ -17,16 +17,11 @@ Then run `cargo run --release -p bench -- --bras <fixtures directory>`.
 Geometry uses source drawings or the original SketchUp mesh, never measured IRs.
 Materials are given per traced octave band (62.5 Hz to 8 kHz) from the
 arithmetic mean of the published third-octave coefficients inside each octave.
-How the absorption becomes an admittance depends on what BRAS measured
-(documentation, Table 5):
-
-- room materials and the floor tiles keep their absorption (`material`
-  records), which the bench reads as random-incidence values;
-- MDF boards were measured at normal incidence in an impedance tube, so their
-  real admittance solves the normal-incidence relation (`admittance` records);
-- the stone-wool absorber was measured at 0 (tube), 30, 45 and 60 degrees, so
-  its complex admittance is fitted to every angle valid in a band
-  (`admittance` records).
+The engine's materials are the same at every angle, so each one takes the
+absorption BRAS gives for it (documentation, Table 5): room materials and
+floor tiles their tabulated values, MDF boards their normal-incidence tube
+measurement, and the stone-wool absorber, measured at 0 (tube), 30, 45 and
+60 degrees, the mean of the angles valid in each band.
 """
 
 import csv
@@ -35,7 +30,6 @@ from pathlib import Path
 
 import h5py
 import numpy as np
-from scipy.optimize import least_squares
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "output/measured-reference-research"
@@ -74,53 +68,15 @@ def octave_bands(name):
     return bands[:, 0], bands[:, 1]
 
 
-def normal_incidence_admittance(alpha):
-    """Real admittance y with normal-incidence absorption 4y / (1 + y)^2.
+def absorber_absorption():
+    """Per-octave absorption of the stone-wool absorber from its four angles.
 
-    y and 1 / y give the same absorption; this takes y <= 1, the stiffer
-    surface, as the bench's random-incidence fit does.
-    """
-    alpha = np.clip(alpha, 0, 1)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        y = (2 - alpha - 2 * np.sqrt(1 - alpha)) / alpha
-    return np.where(alpha > 0, y, 0.0)
-
-
-def oblique_absorption(g, b, cosine):
-    """Absorption of a locally reacting surface of admittance g + jb."""
-    return 4 * g * cosine / ((cosine + g) ** 2 + b**2)
-
-
-def fit_admittance(angles, alpha):
-    """Least-squares admittance g + jb to absorption measured at `angles`.
-
-    Absorption depends on b only through b^2, so the sign of b is chosen:
-    b >= 0, the spring-like reactance of a porous layer on a rigid backing
-    thinner than a quarter wavelength (Masovic 2021, eq. 8.13).
-    """
-    cosine = np.cos(np.radians(angles))
-    best = None
-    for g0 in [0.05, 0.2, 0.5, 1, 2]:
-        for b0 in [0, 0.3, 1]:
-            fit = least_squares(
-                lambda p: oblique_absorption(p[0], p[1], cosine) - alpha,
-                [g0, b0],
-                bounds=([0, 0], [np.inf, np.inf]),
-            )
-            if best is None or fit.cost < best.cost:
-                best = fit
-    return best.x, float(np.sqrt(np.mean(best.fun**2)))
-
-
-def absorber_admittance():
-    """Per-octave admittance of the stone-wool absorber from its four angles.
-
-    A band uses the measurements whose documented valid range holds its
-    centre: two or more give a complex fit, the tube alone (or no valid one,
-    below 100 Hz, where BRAS extrapolated) a real normal-incidence value.
+    A band takes the mean of the measurements whose documented valid range
+    holds its centre, or the tube's value where none does (below 100 Hz,
+    where BRAS extrapolated).
     """
     alpha = np.array([octave_bands(f"{ABSORBER}_{a:02d}deg")[0] for a in ABSORBER_ANGLES])
-    admittance, residual = [], []
+    absorption = []
     for band, f in enumerate(OCTAVES):
         valid = [
             i
@@ -129,14 +85,8 @@ def absorber_admittance():
             <= f
             <= (TUBE_RANGE if angle == 0 else IN_SITU_RANGE)[1]
         ]
-        if len(valid) >= 2:
-            (g, b), rms = fit_admittance([ABSORBER_ANGLES[i] for i in valid], alpha[valid, band])
-            admittance.append(complex(g, b))
-            residual.append(rms)
-        else:
-            admittance.append(complex(normal_incidence_admittance(alpha[0, band])))
-            residual.append(None)
-    return np.array(admittance), residual
+        absorption.append(alpha[valid, band].mean() if valid else alpha[0, band])
+    return np.array(absorption)
 
 
 class Fixture:
@@ -150,24 +100,14 @@ class Fixture:
             mid = len(self.materials) + 1
             entry = {"id": mid}
             if name == ABSORBER:
-                admittance, entry["fit_rms"] = absorber_admittance()
+                alpha = absorber_absorption()
                 _, scatter = octave_bands(f"{ABSORBER}_00deg")
-            elif name.endswith("_plane_00deg"):
-                alpha, scatter = octave_bands(name)
-                admittance = normal_incidence_admittance(alpha).astype(complex)
-                entry["normal_absorption"] = alpha.tolist()
             else:
-                admittance = None
                 alpha, scatter = octave_bands(name)
-                entry["absorption"] = alpha.tolist()
+            entry["absorption"] = alpha.tolist()
             entry["scattering"] = scatter.tolist()
-            if admittance is None:
-                values = " ".join(f"{v:.9g}" for v in [*alpha, *scatter])
-                self.lines.append(f"material {mid} {values}")
-            else:
-                entry["admittance"] = [[v.real, v.imag] for v in admittance]
-                values = [*admittance.real, *admittance.imag, *scatter]
-                self.lines.append(f"admittance {mid} " + " ".join(f"{v:.9g}" for v in values))
+            values = " ".join(f"{v:.9g}" for v in [*alpha, *scatter])
+            self.lines.append(f"material {mid} {values}")
             self.materials[name] = entry
         return self.materials[name]["id"]
 
@@ -227,7 +167,7 @@ def geometry(scene, variant):
                 ABSORBER,
             )
             notes.append(
-                "SOFA heights retained; geometry translated -20 mm to the absorber top reference. Absorber 4.206 x 4.208 m footprint; admittance fitted to the absorber's measured angles."
+                "SOFA heights retained; geometry translated -20 mm to the absorber top reference. Absorber 4.206 x 4.208 m footprint; absorption the mean of the absorber's valid measured angles."
             )
         else:
             f.floor(-0.24)
@@ -246,7 +186,7 @@ def geometry(scene, variant):
         )
         f.plate(0, 1.02 - size / 2, 1.02 + size / 2, -size / 2, size / 2, m)
         notes.append(
-            "25 mm plate represented by its front plane and four thin-screen edges; supporting stand omitted as allowed by BRAS documentation. Absorber admittance fitted to its measured angles."
+            "25 mm plate represented by its front plane and four thin-screen edges; supporting stand omitted as allowed by BRAS documentation. Absorber absorption the mean of its valid measured angles."
         )
     elif scene == "RS3":
         for x in [0, 10]:

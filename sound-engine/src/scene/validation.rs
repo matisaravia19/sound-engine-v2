@@ -11,9 +11,12 @@ pub(super) fn validate_mesh(mesh: &MeshAsset) -> SoundResult<()> {
     )
 }
 
-/// Checks finite scattering in the unit interval and finite admittances with
-/// a non-negative real part: a surface that gives back more energy than it
-/// receives is not physical.
+/// Tolerance on `|R|^2 + |T|^2 <= 1`, for factors built in single precision
+/// from fractions that sum to one.
+const ENERGY_TOLERANCE: f32 = 1.0e-5;
+
+/// Checks finite scattering in the unit interval and finite factors that do
+/// not give back more energy than arrives: `|R|^2 + |T|^2 <= 1` per band.
 pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
     if material
         .scattering
@@ -25,16 +28,12 @@ pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
             material.id
         )));
     }
-    for (name, admittances) in [
-        ("even", material.even_admittance),
-        ("odd", material.odd_admittance),
-    ] {
-        if admittances
-            .iter()
-            .any(|y| !y.re.is_finite() || !y.im.is_finite() || y.re < 0.0)
-        {
+    for (reflection, transmission) in material.reflection.iter().zip(&material.transmission) {
+        let energy = reflection.norm_sqr() + transmission.norm_sqr();
+        if !energy.is_finite() || energy > 1.0 + ENERGY_TOLERANCE {
             return Err(SoundError::invalid_argument(format!(
-                "Material {} {name} admittance must be finite with a non-negative real part",
+                "Material {} reflection and transmission must be finite and carry at most the \
+                 arriving energy",
                 material.id
             )));
         }
