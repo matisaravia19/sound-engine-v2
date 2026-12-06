@@ -47,7 +47,7 @@ pub(crate) struct Loaded {
 pub(crate) fn catalog(fixtures: &Path) -> Vec<Entry> {
     let mut entries = vec![Entry {
         id: "editable".into(),
-        title: "Sala editable".into(),
+        title: "Editable room".into(),
         kind: Kind::Editable,
     }];
     entries.extend(bench_rooms());
@@ -159,24 +159,24 @@ fn shared_name(names: &[String]) -> String {
 
 fn measured_title(name: &str) -> &str {
     match name {
-        "RS1_Absorbing" => "RS1: suelo absorbente",
-        "RS1_Diffuse" => "RS1: suelo con perfiles",
-        "RS1_Rigid" => "RS1: suelo rigido",
-        "RS2_1mPlate_absorbing" => "RS2: placa absorbente de 1 m",
-        "RS2_1mPlate_rigid" => "RS2: placa rigida de 1 m",
-        "RS2_2mPlate_absorbing" => "RS2: placa absorbente de 2 m",
-        "RS2_2mPlate_rigid" => "RS2: placa rigida de 2 m",
-        "RS3_default" => "RS3: dos placas enfrentadas",
-        "RS4_offCenter" => "RS4: paneles, fuera del centro",
-        "RS4_onCenter" => "RS4: paneles, centrado",
-        "RS5_default" => "RS5: tabique",
-        "RS6_default" => "RS6: bloque",
-        "RS7_default" => "RS7: fila de obstaculos",
-        "CR1_DoorAngle1" => "CR1: recintos acoplados, puerta 1",
-        "CR1_DoorAngle3" => "CR1: recintos acoplados, puerta 3",
-        "CR2_room" => "CR2: sala de seminarios",
-        "CR3_room" => "CR3: sala de musica de camara",
-        "CR4_room" => "CR4: auditorio",
+        "RS1_Absorbing" => "RS1: absorbing floor",
+        "RS1_Diffuse" => "RS1: profiled floor",
+        "RS1_Rigid" => "RS1: rigid floor",
+        "RS2_1mPlate_absorbing" => "RS2: 1 m absorbing plate",
+        "RS2_1mPlate_rigid" => "RS2: 1 m rigid plate",
+        "RS2_2mPlate_absorbing" => "RS2: 2 m absorbing plate",
+        "RS2_2mPlate_rigid" => "RS2: 2 m rigid plate",
+        "RS3_default" => "RS3: two facing plates",
+        "RS4_offCenter" => "RS4: panels, off centre",
+        "RS4_onCenter" => "RS4: panels, centred",
+        "RS5_default" => "RS5: partition",
+        "RS6_default" => "RS6: block",
+        "RS7_default" => "RS7: row of obstacles",
+        "CR1_DoorAngle1" => "CR1: coupled rooms, door 1",
+        "CR1_DoorAngle3" => "CR1: coupled rooms, door 3",
+        "CR2_room" => "CR2: seminar room",
+        "CR3_room" => "CR3: chamber music hall",
+        "CR4_room" => "CR4: auditorium",
         _ => name,
     }
 }

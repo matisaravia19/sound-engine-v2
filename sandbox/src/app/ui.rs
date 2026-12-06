@@ -154,7 +154,7 @@ pub(super) fn panel(
         ..bounds
     };
 
-    d.gui_label(row(1.0), "Sala");
+    d.gui_label(row(1.0), "Room");
     let mut active = view.room as i32;
     let mut focus = -1;
     // The extended list takes any number of items; the `;`-joined one
@@ -175,17 +175,17 @@ pub(super) fn panel(
     }
 
     if let Some((name, index, count)) = view.pair {
-        d.gui_label(row(1.0), &format!("Posicion {}/{count}: {name}", index + 1));
+        d.gui_label(row(1.0), &format!("Position {}/{count}: {name}", index + 1));
         let buttons = row(1.0);
-        if d.gui_button(half(buttons, false), "< Anterior") {
+        if d.gui_button(half(buttons, false), "< Previous") {
             actions.push(Action::StepPair(-1));
         }
-        if d.gui_button(half(buttons, true), "Siguiente >") {
+        if d.gui_button(half(buttons, true), "Next >") {
             actions.push(Action::StepPair(1));
         }
     }
 
-    d.gui_label(row(1.0), "Fuentes");
+    d.gui_label(row(1.0), "Sources");
     let labels: Vec<String> = view
         .sources
         .iter()
@@ -213,10 +213,10 @@ pub(super) fn panel(
         actions.push(Action::SelectSource(active as usize));
     }
     let buttons = row(1.0);
-    if d.gui_button(half(buttons, false), "Agregar") {
+    if d.gui_button(half(buttons, false), "Add") {
         actions.push(Action::AddSource);
     }
-    if d.gui_button(half(buttons, true), "Quitar") {
+    if d.gui_button(half(buttons, true), "Remove") {
         actions.push(Action::RemoveSource);
     }
     if let Some(&sound) = view.source_sounds.get(view.selected) {
@@ -226,7 +226,7 @@ pub(super) fn panel(
                 width: 80.0,
                 ..bounds
             },
-            "Sonido",
+            "Sound",
         );
         let mut choice = sound as i32;
         d.gui_combo_box(
@@ -242,22 +242,22 @@ pub(super) fn panel(
             actions.push(Action::SetSound(choice as usize));
         }
         let buttons = row(1.0);
-        if d.gui_button(half(buttons, false), "Reproducir esta") {
+        if d.gui_button(half(buttons, false), "Play this one") {
             actions.push(Action::PlaySelected);
         }
-        if d.gui_button(half(buttons, true), "Detener esta") {
+        if d.gui_button(half(buttons, true), "Stop this one") {
             actions.push(Action::StopSelected);
         }
     }
 
-    d.gui_label(row(1.0), "Audio y vista");
+    d.gui_label(row(1.0), "Audio and view");
     for (label, value, action) in [
         (
-            "Acustica de la sala",
+            "Room acoustics",
             view.acoustics,
             Action::SetAcoustics as fn(bool) -> Action,
         ),
-        ("Mostrar aristas", view.show_edges, Action::SetShowEdges),
+        ("Show edges", view.show_edges, Action::SetShowEdges),
     ] {
         let mut bounds = row(1.0);
         bounds.width = bounds.height;
@@ -268,22 +268,22 @@ pub(super) fn panel(
         }
     }
     let buttons = row(1.0);
-    if d.gui_button(half(buttons, false), "Reproducir todas") {
+    if d.gui_button(half(buttons, false), "Play all") {
         actions.push(Action::Play);
     }
-    if d.gui_button(half(buttons, true), "Detener todas") {
+    if d.gui_button(half(buttons, true), "Stop all") {
         actions.push(Action::Stop);
     }
 
     if let Some(room) = view.editable {
-        d.gui_label(row(1.0), "Sala editable");
+        d.gui_label(row(1.0), "Editable room");
         let mut edited = room;
         for (label, value) in [
-            ("Techo", &mut edited.ceiling),
-            ("Paredes exteriores", &mut edited.walls),
-            ("Tabique", &mut edited.divider),
-            ("Puerta cerrada", &mut edited.door_closed),
-            ("Difraccion en la puerta", &mut edited.diffraction),
+            ("Ceiling", &mut edited.ceiling),
+            ("Outer walls", &mut edited.walls),
+            ("Divider", &mut edited.divider),
+            ("Door closed", &mut edited.door_closed),
+            ("Diffraction at the door", &mut edited.diffraction),
         ] {
             let mut bounds = row(1.0);
             bounds.width = bounds.height;
@@ -338,11 +338,11 @@ pub(super) fn hud(
         );
     }
     let help = if panel_open {
-        "Tab: volver a volar | Enter: reproducir todas | Retroceso: detener todas"
+        "Tab: fly again | Enter: play all | Backspace: stop all"
     } else {
-        "WASD, raton, Espacio/Ctrl: moverse | Tab: panel | Enter: reproducir todas | Retroceso: detener todas\n\
-         N: nueva fuente | F: siguiente fuente | R: reproducir la elegida | G (mantener): llevar fuente\n\
-         Supr: quitar | RePag/AvPag: posicion | P: captura"
+        "WASD, mouse, Space/Ctrl: move | Tab: panel | Enter: play all | Backspace: stop all\n\
+         N: new source | F: next source | R: play the selected one | G (hold): carry the source\n\
+         Delete: remove | PageUp/PageDown: position | P: snapshot"
     };
     d.draw_rectangle(8, 8, 900, 118, Color::new(12, 16, 20, 200));
     d.draw_text(lines[0], 16, 16, 20, Color::RAYWHITE);

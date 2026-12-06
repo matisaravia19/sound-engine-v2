@@ -40,5 +40,5 @@ fn measured_setups_come_from_the_setups_table() {
     let catalog = catalog(&directory);
     let entry = catalog.last().unwrap();
     assert_eq!(entry.id, "bras/RS5_default");
-    assert_eq!(entry.title, "BRAS RS5: tabique");
+    assert_eq!(entry.title, "BRAS RS5: partition");
 }

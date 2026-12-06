@@ -75,7 +75,7 @@ impl App {
         self.pair = (!loaded.pairs.is_empty()).then_some(0);
         self.loaded = loaded;
         self.status = format!(
-            "{} ({} aristas de difraccion)",
+            "{} ({} diffraction edges)",
             self.titles[index],
             self.loaded.description.diffraction_edges.len()
         );
@@ -106,7 +106,7 @@ impl App {
         if let Some(pose) = self.listener.pending(camera, now, immediate) {
             match audio.engine.set_listener_pose(pose) {
                 Ok(()) => self.listener.accepted(pose, now),
-                Err(error) => self.status = format!("Error al mover el oyente: {error}"),
+                Err(error) => self.status = format!("Could not move the listener: {error}"),
             }
         }
     }
@@ -124,7 +124,7 @@ impl App {
         }
         self.last_carry = Some(now);
         if let Err(error) = audio.move_source(self.selected, in_front(camera)) {
-            self.status = format!("Error al mover la fuente: {error}");
+            self.status = format!("Could not move the source: {error}");
         }
     }
 
@@ -144,7 +144,7 @@ impl App {
                     let index = (index as i32 + step).rem_euclid(count) as usize;
                     self.pair = Some(index);
                     self.go_to_start(audio, camera)?;
-                    self.status = format!("Posicion {}", self.loaded.pairs[index].name);
+                    self.status = format!("Position {}", self.loaded.pairs[index].name);
                 }
             }
             Action::EditRoom(edited) => {
@@ -168,29 +168,29 @@ impl App {
             Action::SetSound(sound) if count > 0 => audio.set_sound(self.selected, sound),
             Action::PlaySelected if count > 0 => {
                 audio.play_source(self.selected, camera::pose(camera))?;
-                self.status = format!("Reproduciendo la fuente {}", self.selected + 1);
+                self.status = format!("Playing source {}", self.selected + 1);
             }
             Action::StopSelected if count > 0 => {
                 audio.stop_source(self.selected)?;
-                self.status = format!("Fuente {} detenida", self.selected + 1);
+                self.status = format!("Source {} stopped", self.selected + 1);
             }
             Action::SetSound(_) | Action::PlaySelected | Action::StopSelected => {}
             Action::Play => {
                 audio.play(camera::pose(camera))?;
-                self.status = format!("Reproduciendo desde {count} fuentes");
+                self.status = format!("Playing from {count} sources");
             }
             Action::Stop => {
                 audio.stop()?;
-                self.status = "Detenido".into();
+                self.status = "Stopped".into();
             }
             Action::SetAcoustics(on) => {
                 self.acoustics = on;
                 let description = self.loaded.description.clone();
                 audio.engine.load_scene(self.traced(&description))?;
                 self.status = if on {
-                    "Acustica de la sala activada".into()
+                    "Room acoustics on".into()
                 } else {
-                    "Solo distancia y direccion".into()
+                    "Distance and direction only".into()
                 };
             }
             Action::SetShowEdges(on) => self.show_edges = on,
@@ -373,7 +373,7 @@ pub(crate) fn run() -> SoundResult<()> {
             .unwrap_or_default();
         let title = format!("{}{pair}", app.titles[app.room]);
         let status = format!(
-            "{} fuentes | oyente {:.1}, {:.1}, {:.1} | {} FPS | {}",
+            "{} sources | listener {:.1}, {:.1}, {:.1} | {} FPS | {}",
             sources.len(),
             camera.position.x,
             camera.position.y,
@@ -402,8 +402,8 @@ pub(crate) fn run() -> SoundResult<()> {
                     selected: app.selected,
                 };
                 app.status = match write_snapshot(&mut audio, &scene, &camera, &snapshot_settings) {
-                    Ok(folder) => format!("Captura en {}", folder.display()),
-                    Err(error) => format!("Error en la captura: {error}"),
+                    Ok(folder) => format!("Snapshot in {}", folder.display()),
+                    Err(error) => format!("Snapshot failed: {error}"),
                 };
                 continue;
             }
