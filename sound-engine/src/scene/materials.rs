@@ -7,10 +7,6 @@
 //! `presets`, or set both admittances directly.
 
 use super::types::{BAND_COUNT, BandComplex, BandValues, Complex, Material, MaterialId};
-use std::f64::consts::TAU;
-
-/// Characteristic impedance of air `rho c` in kg/(m^2 s), at about 20 C.
-pub const AIR_IMPEDANCE: f32 = 413.0;
 
 /// Real admittance with the largest random-incidence absorption.
 const PEAK_ADMITTANCE: f64 = 0.638_2;
@@ -60,19 +56,6 @@ pub fn admittance_from_absorption(absorption: f32) -> Complex {
         }
     }
     Complex::real((0.5 * (low + high)) as f32)
-}
-
-/// Odd normalized admittance of a limp panel of `surface_density` kg/m^2 at
-/// `frequency_hz`: `2 rho c / (j omega m)`.
-///
-/// Opposite pressures `p` and `-p` on its faces push the panel with `2p`,
-/// which moves its mass at `2p / (j omega m)`, and both faces with it. The
-/// same pressure on both faces does not move it. The panel lags the pressure,
-/// so its admittance is negative imaginary, and its transmission follows the
-/// mass law at every angle.
-pub fn limp_panel_admittance(surface_density: f32, frequency_hz: f32) -> Complex {
-    let omega_mass = TAU * f64::from(frequency_hz) * f64::from(surface_density);
-    Complex::new(0.0, (-2.0 * f64::from(AIR_IMPEDANCE) / omega_mass) as f32)
 }
 
 impl Material {

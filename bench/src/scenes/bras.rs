@@ -3,7 +3,7 @@ use super::geometry;
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
     BAND_CENTERS_HZ, BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription,
-    SceneObject, limp_panel_admittance,
+    SceneObject,
 };
 /// Measured geometry used by the RS5 and RS6 comparisons.
 #[derive(Clone, Copy)]
@@ -217,4 +217,20 @@ fn edge(
         edge_angle_radians: angle,
         diffraction_radius: radius,
     }
+}
+
+/// Characteristic impedance of air `rho c` in kg/(m^2 s), at about 20 C.
+const AIR_IMPEDANCE: f64 = 413.0;
+
+/// Odd normalized admittance of a limp panel of `surface_density` kg/m^2 at
+/// `frequency_hz`: `2 rho c / (j omega m)`.
+///
+/// Opposite pressures `p` and `-p` on its faces push the panel with `2p`,
+/// which moves its mass at `2p / (j omega m)`, and both faces with it. The
+/// same pressure on both faces does not move it. The panel lags the pressure,
+/// so its admittance is negative imaginary, and its transmission follows the
+/// mass law at every angle.
+fn limp_panel_admittance(surface_density: f32, frequency_hz: f32) -> Complex {
+    let omega_mass = std::f64::consts::TAU * f64::from(frequency_hz) * f64::from(surface_density);
+    Complex::new(0.0, (-2.0 * AIR_IMPEDANCE / omega_mass) as f32)
 }

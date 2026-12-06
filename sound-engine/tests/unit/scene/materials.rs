@@ -23,17 +23,6 @@ fn fitted_admittance_takes_the_stiff_branch_and_caps_at_the_peak() {
 }
 
 #[test]
-fn limp_panel_follows_the_normal_incidence_mass_law() {
-    // T = Y / (1 + Y) at normal incidence with a rigid even part, which is
-    // 1 / (1 + j omega m / (2 rho c)).
-    let (mass, frequency) = (10.0, 500.0);
-    let y = limp_panel_admittance(mass, frequency);
-    let ratio = TAU * f64::from(frequency) * f64::from(mass) / (2.0 * f64::from(AIR_IMPEDANCE));
-    assert_eq!(y.re, 0.0);
-    assert!((f64::from(-y.im) - 1.0 / ratio).abs() < 1.0e-6);
-}
-
-#[test]
 fn builders_set_both_admittances() {
     let rigid = Material::rigid(3);
     assert_eq!(rigid.even_admittance, [Complex::ZERO; BAND_COUNT]);

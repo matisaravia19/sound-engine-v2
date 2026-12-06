@@ -14,10 +14,7 @@ mod validation;
 
 pub use gpu::GpuSceneResources;
 pub use manager::SceneManager;
-pub use materials::{
-    AIR_IMPEDANCE, admittance_from_absorption, limp_panel_admittance,
-    peak_random_incidence_absorption,
-};
+pub use materials::{admittance_from_absorption, peak_random_incidence_absorption};
 pub use store::SceneStore;
 pub use types::{
     BAND_CENTERS_HZ, BAND_COUNT, BandComplex, BandValues, Complex, DiffractionEdge,

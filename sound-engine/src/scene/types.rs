@@ -107,8 +107,7 @@ pub type BandComplex = [Complex; BAND_COUNT];
 ///   faces' own; usually equal to the even real part.
 /// - odd imaginary part: how easily the whole wall moves, which is what lets
 ///   sound through. A wall that moves as a mass `m` (kg/m^2) at angular
-///   frequency `omega` has `-2 rho c / (omega m)`
-///   ([`limp_panel_admittance`](super::limp_panel_admittance)). With hard
+///   frequency `omega` has `-2 rho c / (omega m)`. With hard
 ///   faces, `-0.1` gives a random-incidence transmission loss of 13 dB,
 ///   `-0.01` 30 dB, `-0.001` 49 dB: about 17 dB more per factor of ten.
 ///
