@@ -50,8 +50,25 @@ fn scene_reader_reads_per_band_materials() {
 }
 
 #[test]
+fn scene_reader_reads_admittance_materials() {
+    let scene = parse_scene(&format!(
+        "admittance 1 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0 0 0 0 0.1 0.2 0.3 0.4 0 0 0 0 0.5 0.5 0.5 0.5\ntri 1 {TRIANGLE}\n"
+    ))
+    .unwrap();
+    let material = &scene.materials[0];
+    assert_eq!(material.even_admittance[1], Complex::new(0.1, 0.0));
+    assert_eq!(material.even_admittance[6], Complex::new(0.6, 0.3));
+    assert_eq!(material.odd_admittance, material.even_admittance);
+    assert_eq!(
+        material.scattering,
+        [0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5]
+    );
+}
+
+#[test]
 fn malformed_scene_records_report_the_source_line() {
     for row in [
+        "admittance 1 0 0 0".into(),
         material("1.5", "0.2", "0"),
         material("-1", "0.2", "0"),
         material("0", "0.2", "0"),
