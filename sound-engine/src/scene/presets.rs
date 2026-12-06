@@ -1,16 +1,24 @@
 //! Ready-made room dividers (walls, doors, windows) from published
 //! measurements.
 //!
-//! Each preset writes out its factors per octave band (63 Hz to 8 kHz). The
-//! reflection is real, `sqrt(1 - absorption)`, where the absorption counts
-//! what passes through, as tables do; where the quoted absorption is below
-//! the transmitted share, it is raised to that share. The transmission is
-//! `-j sqrt(tau)`, for the transmitted energy `tau = 10^(-loss / 10)` of the
-//! quoted transmission loss: a quarter period behind, as the mass law gives
-//! for a heavy wall. With the two a quarter period apart,
+//! Each preset writes out its factors per octave band (63 Hz to 8 kHz): the
+//! magnitude of its reflection, `sqrt(1 - absorption)`, where the absorption
+//! counts what passes through, as tables do (where the quoted absorption is
+//! below the transmitted share, it is raised to that share); the magnitude
+//! of its transmission, `sqrt(tau)`, for the transmitted energy
+//! `tau = 10^(-loss / 10)` of the quoted transmission loss; and the phase of
+//! its reflection. The phases are those of a limp panel, a wall moved as a
+//! whole by the pressure difference across it (the mass law), that lets
+//! through the same `tau`: such a panel reflects `1 / (1 - j b)` and passes
+//! `-j b / (1 - j b)` for `b = 2 rho c / (omega m)`, so its reflection leads
+//! by `atan b = asin |T|` and its transmission lags a quarter period behind
+//! the reflection. Light walls and low bands, which let more through, depart
+//! most from a quarter period of lag.
+//!
+//! With the transmission a quarter period from the reflection,
 //! `|R + T|^2 = |R - T|^2 = |R|^2 + |T|^2 <= 1`, so the divider is passive
-//! whichever side the sound comes from. Values are rounded down to keep that
-//! bound.
+//! whichever side the sound comes from. Magnitudes are rounded down to keep
+//! that bound.
 //!
 //! Transmission loss: laboratory measurements in one-third octaves, turned
 //! into octaves by averaging the transmitted energy of the thirds measured
@@ -28,19 +36,24 @@
 //! a box with some thickness.
 
 use super::types::{BandValues, Complex, Material, MaterialId};
+use std::f32::consts::FRAC_PI_2;
 
-/// A divider that reflects `reflection` and lets through
-/// `-j transmission`, both magnitudes per octave band.
+/// A divider with the magnitudes `reflection` and `transmission` per octave
+/// band, its reflection at `phase` and its transmission a quarter period
+/// behind.
 fn divider(
     id: MaterialId,
     reflection: BandValues,
     transmission: BandValues,
+    phase: BandValues,
     scattering: BandValues,
 ) -> Material {
     Material {
         id,
-        reflection: reflection.map(Complex::real),
-        transmission: transmission.map(|magnitude| Complex::new(0.0, -magnitude)),
+        reflection: std::array::from_fn(|band| Complex::from_polar(reflection[band], phase[band])),
+        transmission: std::array::from_fn(|band| {
+            Complex::from_polar(transmission[band], phase[band] - FRAC_PI_2)
+        }),
         scattering,
     }
 }
@@ -67,6 +80,9 @@ impl Material {
             [
                 0.0209, 0.0166, 0.0127, 0.00603, 0.0032, 0.00145, 0.000822, 0.000822,
             ],
+            [
+                0.0209, 0.0166, 0.0127, 0.0060, 0.0032, 0.0015, 0.0008, 0.0008,
+            ],
             SMOOTH_SCATTERING,
         )
     }
@@ -88,6 +104,9 @@ impl Material {
             [
                 0.129, 0.2238, 0.0462, 0.00684, 0.00204, 0.0106, 0.0055, 0.00216,
             ],
+            [
+                0.1294, 0.2257, 0.0462, 0.0068, 0.0020, 0.0106, 0.0055, 0.0022,
+            ],
             [0.05, 0.05, 0.05, 0.05, 0.07, 0.09, 0.13, 0.19],
         )
     }
@@ -106,6 +125,9 @@ impl Material {
                 0.9674, 0.9762, 0.9803, 0.9813, 0.9705, 0.9279, 0.9066, 0.9093,
             ],
             [0.1, 0.0724, 0.0447, 0.0363, 0.049, 0.0525, 0.0347, 0.0178],
+            [
+                0.1002, 0.0725, 0.0447, 0.0363, 0.0490, 0.0525, 0.0347, 0.0178,
+            ],
             SMOOTH_SCATTERING,
         )
     }
@@ -124,6 +146,9 @@ impl Material {
                 0.9674, 0.9734, 0.9803, 0.9813, 0.9705, 0.9279, 0.9066, 0.9093,
             ],
             [0.224, 0.229, 0.186, 0.141, 0.133, 0.0741, 0.0389, 0.0316],
+            [
+                0.2259, 0.2311, 0.1871, 0.1415, 0.1334, 0.0742, 0.0389, 0.0316,
+            ],
             SMOOTH_SCATTERING,
         )
     }
@@ -144,6 +169,9 @@ impl Material {
             [
                 0.0631, 0.0776, 0.075, 0.0513, 0.0363, 0.0219, 0.0473, 0.0282,
             ],
+            [
+                0.0631, 0.0777, 0.0751, 0.0513, 0.0363, 0.0219, 0.0473, 0.0282,
+            ],
             GLASS_SCATTERING,
         )
     }
@@ -163,6 +191,9 @@ impl Material {
             ],
             [
                 0.0398, 0.0562, 0.0741, 0.0288, 0.0148, 0.0174, 0.0122, 0.00501,
+            ],
+            [
+                0.0398, 0.0562, 0.0742, 0.0288, 0.0148, 0.0174, 0.0122, 0.0050,
             ],
             GLASS_SCATTERING,
         )

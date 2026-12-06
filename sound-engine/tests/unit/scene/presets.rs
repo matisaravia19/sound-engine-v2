@@ -2,7 +2,7 @@ use super::*;
 use crate::scene::BAND_COUNT;
 
 #[test]
-fn presets_are_passive_dividers_that_lag_a_quarter_period() {
+fn presets_are_passive_dividers_with_a_limp_panels_phases() {
     for preset in [
         Material::concrete_block_wall(5),
         Material::drywall_wall(5),
@@ -13,9 +13,14 @@ fn presets_are_passive_dividers_that_lag_a_quarter_period() {
     ] {
         for band in 0..BAND_COUNT {
             let (r, t) = (preset.reflection[band], preset.transmission[band]);
-            assert_eq!((r.im, t.re), (0.0, 0.0));
+            // The reflection leads by asin |T|, as a limp panel letting
+            // through the same energy does.
+            let lead = r.im.atan2(r.re);
+            assert!((lead - t.norm_sqr().sqrt().asin()).abs() < 1.0e-3);
+            // The transmission is a quarter period behind, so
+            // |R + T|^2 = |R - T|^2 = |R|^2 + |T|^2.
+            assert!((r.re * t.re + r.im * t.im).abs() < 1.0e-6);
             assert!(t.im < 0.0);
-            // A quarter period apart, |R + T|^2 = |R - T|^2 = |R|^2 + |T|^2.
             assert!(r.norm_sqr() + t.norm_sqr() <= 1.0 + 1.0e-6);
         }
     }
