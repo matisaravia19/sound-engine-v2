@@ -1,4 +1,5 @@
 use super::*;
+use sound_engine::scene::admittance_from_absorption;
 
 const HEADER: &str = "case,sx,sy,sz,rx,ry,rz\n";
 const TRIANGLE: &str = "0 0 0 1 0 0 0 1 0";
@@ -26,7 +27,10 @@ fn scene_reader_preserves_large_identifiers_and_groups_triangles() {
     assert_eq!(scene.meshes[1].id, 16_777_217);
     assert_eq!(scene.meshes[1].vertices.len(), 6);
     assert_eq!(scene.objects[1].material_id, 16_777_217);
-    assert_eq!(scene.materials[0].absorption, [0.25; 8]);
+    assert_eq!(
+        scene.materials[0].even_admittance,
+        [admittance_from_absorption(0.25); 8]
+    );
 }
 
 #[test]
@@ -36,8 +40,8 @@ fn scene_reader_reads_per_band_materials() {
     ))
     .unwrap();
     assert_eq!(
-        scene.materials[0].absorption,
-        [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+        scene.materials[0].even_admittance,
+        [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map(admittance_from_absorption)
     );
     assert_eq!(
         scene.materials[0].scattering,
@@ -72,7 +76,9 @@ fn scene_reader_uses_engine_validation_for_geometry_and_materials() {
             material("1", "0.2", "0"),
             material("1", "0.4", "0")
         ),
-        material("1", "1.1", "0"),
+        // Absorption only builds an admittance, which caps it; a non-finite
+        // one gives a non-finite admittance.
+        material("1", "NaN", "0"),
         material("1", "0.2", "-0.1"),
         "edge 0 0 0 0 0 0 1 0 0 6.283185307 0.2".into(),
     ] {

@@ -6,15 +6,20 @@
 
 mod gpu;
 mod manager;
+mod materials;
 mod store;
 mod types;
 mod validation;
 
 pub use gpu::GpuSceneResources;
 pub use manager::SceneManager;
+pub use materials::{
+    AIR_IMPEDANCE, admittance_from_absorption, limp_panel_admittance,
+    peak_random_incidence_absorption,
+};
 pub use store::SceneStore;
 pub use types::{
-    BAND_CENTERS_HZ, BAND_COUNT, BandValues, DiffractionEdge, DiffractionEdgeId, Material,
-    MaterialId, MeshAsset, MeshId, ObjectId, SceneDescription, SceneObject, SceneUpdate,
-    SceneUpdates, SceneVersion,
+    BAND_CENTERS_HZ, BAND_COUNT, BandComplex, BandValues, Complex, DiffractionEdge,
+    DiffractionEdgeId, Material, MaterialId, MeshAsset, MeshId, ObjectId, SceneDescription,
+    SceneObject, SceneUpdate, SceneUpdates, SceneVersion,
 };

@@ -3,9 +3,10 @@
 //! Without diffraction edges the tracer models geometric acoustics, whose
 //! exact answer for flat surfaces is the image-source sum: every valid image
 //! arrives at its own delay with `1 / D` times the pressure factors of what
-//! it meets, `sqrt((1 - absorption)(1 - scattering))` at the reflection phase
-//! per reflection and `sqrt(transmission)` at the transmission phase per
-//! closed object entered. [`Layout::images`] enumerates them with full
+//! it meets, each evaluated at the angle the image path meets it:
+//! `sqrt(1 - scattering) R` per reflection and `T` per closed object
+//! entered, with `R` and `T` from the material's two admittances (see
+//! [`Surface::response`]). [`Layout::images`] enumerates them with full
 //! validity and occlusion checks.
 //!
 //! That answer is sharp at the edges of surfaces; real sound, and the
@@ -21,7 +22,8 @@
 use super::{Complex, SPEED_OF_SOUND};
 use glam::{DQuat, DVec3, Mat4};
 use sound_engine::scene::{
-    BAND_CENTERS_HZ, BAND_COUNT, Material, MeshAsset, SceneDescription, SceneObject,
+    BAND_CENTERS_HZ, BAND_COUNT, BandComplex, Complex as EngineComplex, Material, MeshAsset,
+    SceneDescription, SceneObject, admittance_from_absorption,
 };
 use std::f64::consts::PI;
 use std::ops::Range;
@@ -39,98 +41,190 @@ pub fn band_center_hz(band: usize, count: usize) -> f64 {
     f64::from(BAND_CENTERS_HZ[octaves.start]) * 2_f64.powf(0.5 * (octaves.len() - 1) as f64)
 }
 
-/// Per-octave acoustic coefficients of one surface, as a scene material
-/// holds them.
+/// Per-octave admittances and scattering of one surface, as a scene
+/// material holds them.
 #[derive(Debug, Clone, Copy)]
 pub struct Surface {
-    /// Energy fraction not reflected, transmission included.
-    pub absorption: [f32; BAND_COUNT],
+    /// Normalized admittance to the same pressure on both faces.
+    pub even: BandComplex,
+    /// Normalized admittance to opposite pressures on the faces.
+    pub odd: BandComplex,
     /// Fraction of the reflected energy scattered diffusely.
     pub scattering: [f32; BAND_COUNT],
-    /// Energy fraction let through on entering a closed object.
-    pub transmission: [f32; BAND_COUNT],
-    /// Phase in radians of the transmitted pressure.
-    pub transmission_phase: [f32; BAND_COUNT],
-    /// Phase in radians of the specularly reflected pressure.
-    pub reflection_phase: [f32; BAND_COUNT],
 }
 
 impl Surface {
-    /// A smooth, opaque surface.
-    pub fn mirror(absorption: [f32; BAND_COUNT], reflection_phase: [f32; BAND_COUNT]) -> Self {
+    /// A smooth, opaque surface with the given admittance per octave.
+    pub fn opaque(admittance: BandComplex) -> Self {
         Self {
-            absorption,
+            even: admittance,
+            odd: admittance,
             scattering: [0.0; BAND_COUNT],
-            transmission: [0.0; BAND_COUNT],
-            transmission_phase: [0.0; BAND_COUNT],
-            reflection_phase,
         }
     }
 
-    /// An object that lets part of the sound through and absorbs the rest.
-    pub fn panel(transmission: [f32; BAND_COUNT], transmission_phase: [f32; BAND_COUNT]) -> Self {
+    /// A smooth, rigid surface.
+    pub fn rigid() -> Self {
+        Self::opaque([EngineComplex::ZERO; BAND_COUNT])
+    }
+
+    /// A smooth, opaque surface from random-incidence absorption, as
+    /// `Material::from_absorption` builds it.
+    pub fn from_absorption(absorption: [f32; BAND_COUNT]) -> Self {
+        Self::opaque(absorption.map(admittance_from_absorption))
+    }
+
+    /// An object that lets part of the sound through.
+    pub fn panel(even: BandComplex, odd: BandComplex) -> Self {
         Self {
-            transmission,
-            transmission_phase,
-            ..Self::mirror([1.0; BAND_COUNT], [0.0; BAND_COUNT])
+            even,
+            odd,
+            scattering: [0.0; BAND_COUNT],
         }
     }
 
-    fn material(&self, id: u32) -> Material {
+    /// A panel that reflects nothing at normal incidence and lets through
+    /// `transmission` (complex, magnitude below one) per octave: the even
+    /// reflection factor is `transmission` and the odd one its negative,
+    /// so `Y_odd = 1 / Y_even`. Away from normal incidence it reflects a
+    /// little.
+    pub fn matched_panel(transmission: [Complex; BAND_COUNT]) -> Self {
+        let even = transmission.map(|t| {
+            // Y = (1 - r) / (1 + r) for r = t.
+            let (one_minus, one_plus) = (Complex::ONE - t, Complex::ONE + t);
+            to_engine(divide(one_minus, one_plus))
+        });
+        let odd = transmission.map(|t| {
+            let (one_minus, one_plus) = (Complex::ONE - t, Complex::ONE + t);
+            to_engine(divide(one_plus, one_minus))
+        });
+        Self::panel(even, odd)
+    }
+
+    /// The scene material of this surface.
+    pub fn material(&self, id: u32) -> Material {
         Material {
             id,
-            absorption: self.absorption,
+            even_admittance: self.even,
+            odd_admittance: self.odd,
             scattering: self.scattering,
-            transmission: self.transmission,
-            transmission_phase: self.transmission_phase,
-            reflection_phase: self.reflection_phase,
         }
+    }
+
+    /// Reflection and transmission pressure factors `(R, T)` of one octave
+    /// for a plane wave meeting the surface at an angle of cosine `cos`:
+    /// `r = (c - Y) / (c + Y)` for each admittance, `R = (r_even + r_odd) / 2`
+    /// and `T = (r_even - r_odd) / 2`. The cosine is floored as the tracer
+    /// floors it, so a rigid surface reflects fully even at grazing.
+    pub fn response(&self, octave: usize, cos: f64) -> (Complex, Complex) {
+        let c = cos.abs().max(MIN_COSINE);
+        let mode = |y: EngineComplex| {
+            let y = from_engine(y);
+            divide(
+                Complex {
+                    re: c - y.re,
+                    im: -y.im,
+                },
+                Complex {
+                    re: c + y.re,
+                    im: y.im,
+                },
+            )
+        };
+        let (even, odd) = (mode(self.even[octave]), mode(self.odd[octave]));
+        ((even + odd) * 0.5, (even - odd) * 0.5)
     }
 
     /// Pressure factors of a mirror reflection and of entering the object,
-    /// per traced band. Bands of several octaves take the octaves' mean
-    /// energy fractions at their mean phase on the circle, as the tracer
-    /// merges materials.
-    pub fn factors(&self, band_count: usize) -> Factors {
-        let mean = |values: &[f32; BAND_COUNT], octaves: Range<usize>| {
-            let count = octaves.len() as f64;
-            octaves.map(|octave| f64::from(values[octave])).sum::<f64>() / count
-        };
-        let phase = |values: &[f32; BAND_COUNT], octaves: Range<usize>| {
-            let (sin, cos) = octaves.fold((0.0, 0.0), |(sin, cos), octave| {
-                let (s, c) = f64::from(values[octave]).sin_cos();
-                (sin + s, cos + c)
-            });
-            sin.atan2(cos)
-        };
-        let reflected = self.absorption.map(|a| 1.0 - a);
+    /// per traced band, at an angle of cosine `cos`. Bands of several
+    /// octaves take the octaves' mean energy at their mean phase on the
+    /// circle, as the tracer merges them; the mirror share
+    /// `sqrt(1 - s)` uses the octaves' mean scattering.
+    pub fn factors(&self, band_count: usize, cos: f64) -> Factors {
         let mut factors = Factors::default();
         for band in 0..band_count {
             let octaves = octaves(band, band_count);
-            let mirror =
-                mean(&reflected, octaves.clone()) * (1.0 - mean(&self.scattering, octaves.clone()));
-            factors.reflection.push(Complex::from_polar(
-                mirror.max(0.0).sqrt(),
-                phase(&self.reflection_phase, octaves.clone()),
-            ));
-            factors.transmission.push(Complex::from_polar(
-                mean(&self.transmission, octaves.clone()).sqrt(),
-                phase(&self.transmission_phase, octaves),
-            ));
+            let scattering = mean(&self.scattering, octaves.clone());
+            let reflection = merge(octaves.clone().map(|o| self.response(o, cos).0));
+            let transmission = merge(octaves.map(|o| self.response(o, cos).1));
+            factors
+                .reflection
+                .push(reflection * (1.0 - scattering).max(0.0).sqrt());
+            factors.transmission.push(transmission);
         }
         factors
     }
 
+    /// Mean scattering of each traced band.
+    fn band_scattering(&self, band_count: usize) -> Vec<f64> {
+        (0..band_count)
+            .map(|band| mean(&self.scattering, octaves(band, band_count)))
+            .collect()
+    }
+
+    /// Merged reflection magnitude of each traced band at `cos`.
+    fn reflection_magnitudes(&self, band_count: usize, cos: f64) -> Vec<f64> {
+        (0..band_count)
+            .map(|band| merge(octaves(band, band_count).map(|o| self.response(o, cos).0)).abs())
+            .collect()
+    }
+
+    /// Merged transmitted energy of each traced band at `cos`.
+    fn transmitted_energy(&self, band_count: usize, cos: f64) -> Vec<f64> {
+        (0..band_count)
+            .map(|band| merge(octaves(band, band_count).map(|o| self.response(o, cos).1)).power())
+            .collect()
+    }
+
     fn reflects(&self) -> bool {
-        self.absorption
-            .iter()
-            .zip(self.scattering)
-            .any(|(&a, s)| a < 1.0 && s < 1.0)
+        self.scattering.iter().any(|&s| s < 1.0)
     }
 
     fn transmits(&self) -> bool {
-        self.transmission.iter().any(|&value| value > 0.0)
+        self.even != self.odd
     }
+}
+
+/// Smallest incidence cosine the tracer evaluates a surface at.
+const MIN_COSINE: f64 = 1.0e-6;
+
+/// Mean of `values` over `octaves`.
+fn mean(values: &[f32; BAND_COUNT], octaves: Range<usize>) -> f64 {
+    let count = octaves.len() as f64;
+    octaves.map(|octave| f64::from(values[octave])).sum::<f64>() / count
+}
+
+/// Merges octave factors into one band as the tracer does: the root of their
+/// mean energy, at the direction of the sum of their unit phasors.
+fn merge(values: impl Iterator<Item = Complex>) -> Complex {
+    let (mut energy, mut direction, mut count) = (0.0, Complex::ZERO, 0.0);
+    for value in values {
+        energy += value.power();
+        if value.abs() > 0.0 {
+            direction += value * (1.0 / value.abs());
+        }
+        count += 1.0;
+    }
+    Complex::from_polar((energy / count).sqrt(), direction.arg())
+}
+
+fn divide(a: Complex, b: Complex) -> Complex {
+    let power = b.power();
+    Complex {
+        re: (a.re * b.re + a.im * b.im) / power,
+        im: (a.im * b.re - a.re * b.im) / power,
+    }
+}
+
+fn from_engine(value: EngineComplex) -> Complex {
+    Complex {
+        re: f64::from(value.re),
+        im: f64::from(value.im),
+    }
+}
+
+fn to_engine(value: Complex) -> EngineComplex {
+    EngineComplex::new(value.re as f32, value.im as f32)
 }
 
 /// Pressure factors of a surface per traced band.
@@ -378,11 +472,6 @@ impl Layout {
     ) -> Images {
         let mut search = Search {
             layout: self,
-            factors: self
-                .surfaces
-                .iter()
-                .map(|s| s.factors(band_count))
-                .collect(),
             source,
             listener,
             max_bounces,
@@ -399,7 +488,9 @@ impl Layout {
     /// Expected energy per traced band and output sample of the sound that
     /// quad `diffuse` scatters once (Lambert) on its way from `source` to
     /// `listener`, with no other reflection:
-    /// `R s cos_in cos_out / (PI r_in^2 r_out^2) dA` per patch of the quad,
+    /// `s |R_in| |R_out| cos_in cos_out / (PI r_in^2 r_out^2) dA` per patch of
+    /// the quad, with the reflection magnitudes at the angles of both legs as
+    /// the tracer weights a diffuse reflection,
     /// summed over a `cells` x `cells` grid, at the sample of `r_in + r_out`.
     /// Diffuse arrivals have random phases, so these energies add.
     ///
@@ -421,22 +512,9 @@ impl Layout {
         samples: usize,
         cells: usize,
     ) -> Vec<Vec<f64>> {
-        let mean = |values: &[f32; BAND_COUNT], band: usize| {
-            let octaves = octaves(band, band_count);
-            let count = octaves.len() as f64;
-            octaves.map(|octave| f64::from(values[octave])).sum::<f64>() / count
-        };
         let quad = &self.quads[diffuse];
         let surface = &self.surfaces[quad.surface];
-        // Merged per band as the tracer merges materials: R and s separately.
-        let scattered: Vec<f64> = (0..band_count)
-            .map(|band| (1.0 - mean(&surface.absorption, band)) * mean(&surface.scattering, band))
-            .collect();
-        let transmitted: Vec<Vec<f64>> = self
-            .surfaces
-            .iter()
-            .map(|s| (0..band_count).map(|b| mean(&s.transmission, b)).collect())
-            .collect();
+        let scattering = surface.band_scattering(band_count);
         // Transmitted energy factor per band of a leg and the objects it
         // enters, or None when an opaque quad blocks it.
         let leg = |start: DVec3, end: DVec3| -> Option<(Vec<f64>, u32)> {
@@ -455,9 +533,13 @@ impl Layout {
                 if !(other.closed && self.surfaces[other.surface].transmits()) {
                     return None;
                 }
-                if (end - start).dot(other.normal()) < 0.0 {
+                let direction = (end - start).normalize();
+                let cos = direction.dot(other.normal());
+                if cos < 0.0 {
                     entered += 1;
-                    for (own, t) in factor.iter_mut().zip(&transmitted[other.surface]) {
+                    let transmitted =
+                        self.surfaces[other.surface].transmitted_energy(band_count, cos);
+                    for (own, t) in factor.iter_mut().zip(transmitted) {
                         *own *= t;
                     }
                 }
@@ -496,8 +578,11 @@ impl Layout {
                     continue;
                 }
                 let geometry = (cos_in * cos_out).abs() / (PI * r_in * r_in * r_out * r_out) * area;
+                let reflected_in = surface.reflection_magnitudes(band_count, cos_in);
+                let reflected_out = surface.reflection_magnitudes(band_count, cos_out);
                 for band in 0..band_count {
-                    energy[band][sample] += scattered[band] * into[band] * out[band] * geometry;
+                    let scattered = scattering[band] * reflected_in[band] * reflected_out[band];
+                    energy[band][sample] += scattered * into[band] * out[band] * geometry;
                 }
             }
         }
@@ -508,7 +593,6 @@ impl Layout {
 /// State of one image search.
 struct Search<'a> {
     layout: &'a Layout,
-    factors: Vec<Factors>,
     source: DVec3,
     listener: DVec3,
     max_bounces: u32,
@@ -603,10 +687,13 @@ impl Search<'_> {
                     continue;
                 };
                 let at = travelled + t * segment;
-                if quad.closed && self.layout.surfaces[quad.surface].transmits() {
+                let surface = &self.layout.surfaces[quad.surface];
+                if quad.closed && surface.transmits() {
                     conditions.push((signed.abs(), at));
-                    if signed > 0.0 && (end - start).dot(quad.normal()) < 0.0 {
-                        multiply(&mut amplitude, &self.factors[quad.surface].transmission);
+                    let cos = (end - start).normalize().dot(quad.normal());
+                    if signed > 0.0 && cos < 0.0 {
+                        let factors = surface.factors(band_count, cos);
+                        multiply(&mut amplitude, &factors.transmission);
                         // Only the tracer's own path segments spend
                         // interactions; the final connection to the source
                         // does not.
@@ -621,7 +708,11 @@ impl Search<'_> {
             if let Some(index) = end_quad {
                 let quad = &quads[index];
                 conditions.push((quad.signed_inside(end), travelled + segment));
-                multiply(&mut amplitude, &self.factors[quad.surface].reflection);
+                // The reflection's angle: the unfolded path meets the plane
+                // at the same angle it leaves it.
+                let cos = (end - start).normalize().dot(quad.normal());
+                let factors = self.layout.surfaces[quad.surface].factors(band_count, cos);
+                multiply(&mut amplitude, &factors.reflection);
             }
             travelled += segment;
             start = end;

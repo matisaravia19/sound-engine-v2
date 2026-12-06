@@ -125,14 +125,7 @@ fn apply_updates_can_add_reassign_and_remove_materials_in_order() {
     store
         .apply_updates(SceneUpdates {
             updates: vec![
-                SceneUpdate::AddMaterial(Material {
-                    id: 2,
-                    absorption: [0.4; 8],
-                    scattering: [0.2; 8],
-                    transmission: [0.0; 8],
-                    transmission_phase: [0.0; 8],
-                    reflection_phase: [0.0; 8],
-                }),
+                SceneUpdate::AddMaterial(Material::from_absorption(2, [0.4; 8], [0.2; 8])),
                 SceneUpdate::SetMaterial {
                     id: 10,
                     material_id: 2,
@@ -173,14 +166,7 @@ fn populated_store() -> SceneStore {
     store
         .load(SceneDescription {
             meshes: vec![mesh(1), mesh(2)],
-            materials: vec![Material {
-                id: 1,
-                absorption: [0.2; 8],
-                scattering: [0.1; 8],
-                transmission: [0.0; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-            }],
+            materials: vec![Material::from_absorption(1, [0.2; 8], [0.1; 8])],
             objects: vec![object(10, 1), object(20, 2)],
             diffraction_edges: Vec::new(),
         })
@@ -228,14 +214,7 @@ fn load_accepts_valid_diffraction_edges() {
     store
         .load(SceneDescription {
             meshes: vec![mesh(1)],
-            materials: vec![Material {
-                id: 1,
-                absorption: [0.2; 8],
-                scattering: [0.1; 8],
-                transmission: [0.0; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-            }],
+            materials: vec![Material::from_absorption(1, [0.2; 8], [0.1; 8])],
             objects: vec![object(10, 1)],
             diffraction_edges: vec![edge(1)],
         })
@@ -253,14 +232,7 @@ fn load_rejects_invalid_diffraction_edges() {
     let error = store
         .load(SceneDescription {
             meshes: vec![mesh(1)],
-            materials: vec![Material {
-                id: 1,
-                absorption: [0.2; 8],
-                scattering: [0.1; 8],
-                transmission: [0.0; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-            }],
+            materials: vec![Material::from_absorption(1, [0.2; 8], [0.1; 8])],
             objects: vec![object(10, 1)],
             diffraction_edges: vec![invalid],
         })
@@ -279,14 +251,7 @@ fn load_rejects_diffraction_angles_outside_exterior_range() {
         let error = store
             .load(SceneDescription {
                 meshes: vec![mesh(1)],
-                materials: vec![Material {
-                    id: 1,
-                    absorption: [0.2; 8],
-                    scattering: [0.1; 8],
-                    transmission: [0.0; 8],
-                    transmission_phase: [0.0; 8],
-                    reflection_phase: [0.0; 8],
-                }],
+                materials: vec![Material::from_absorption(1, [0.2; 8], [0.1; 8])],
                 objects: vec![object(10, 1)],
                 diffraction_edges: vec![invalid],
             })
@@ -333,50 +298,58 @@ fn apply_updates_can_add_replace_and_remove_diffraction_edges() {
 
 #[test]
 fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
-    for value in [-0.01, 1.01, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-        for field in 0..3 {
-            let mut material = Material {
-                id: 1,
-                absorption: [0.2; 8],
-                scattering: [0.1; 8],
-                transmission: [0.0; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-            };
-            match field {
-                // One invalid band is enough to reject the material.
-                0 => material.absorption[3] = value,
-                1 => material.scattering[6] = value,
-                _ => material.transmission[2] = value,
-            }
-            let mut store = populated_store();
-            let version = store.version();
-            let original = store.materials[&1].clone();
-            assert_eq!(
-                store
-                    .apply_updates(SceneUpdates {
-                        updates: vec![SceneUpdate::ReplaceMaterial(material.clone())],
-                    })
-                    .unwrap_err()
-                    .code(),
-                ErrorCode::InvalidArgument
-            );
-            assert_eq!(store.version(), version);
-            assert_eq!(store.materials[&1].absorption, original.absorption);
-            assert_eq!(store.materials[&1].scattering, original.scattering);
-            assert_eq!(store.materials[&1].transmission, original.transmission);
-            assert_eq!(
-                store
-                    .load(SceneDescription {
-                        materials: vec![material],
-                        ..Default::default()
-                    })
-                    .unwrap_err()
-                    .code(),
-                ErrorCode::InvalidArgument
-            );
-            assert_eq!(store.version(), version);
+    // Scattering outside [0, 1], non-finite admittances and admittances with a
+    // negative real part (surfaces that would add energy) are all rejected.
+    let cases: [(usize, f32); 9] = [
+        (0, -0.01),
+        (0, 1.01),
+        (0, f32::NAN),
+        (1, -0.01),
+        (1, f32::NAN),
+        (1, f32::INFINITY),
+        (2, f32::NEG_INFINITY),
+        (3, -0.5),
+        (3, f32::NAN),
+    ];
+    for (field, value) in cases {
+        let mut material = Material::from_absorption(1, [0.2; 8], [0.1; 8]);
+        match field {
+            // One invalid band is enough to reject the material.
+            0 => material.scattering[6] = value,
+            1 => material.even_admittance[3].re = value,
+            2 => material.odd_admittance[2].im = value,
+            _ => material.odd_admittance[5].re = value,
         }
+        let mut store = populated_store();
+        let version = store.version();
+        let original = store.materials[&1].clone();
+        assert_eq!(
+            store
+                .apply_updates(SceneUpdates {
+                    updates: vec![SceneUpdate::ReplaceMaterial(material.clone())],
+                })
+                .unwrap_err()
+                .code(),
+            ErrorCode::InvalidArgument
+        );
+        assert_eq!(store.version(), version);
+        assert_eq!(store.materials[&1].scattering, original.scattering);
+        assert_eq!(
+            store.materials[&1].even_admittance,
+            original.even_admittance
+        );
+        assert_eq!(store.materials[&1].odd_admittance, original.odd_admittance);
+        assert_eq!(
+            store
+                .load(SceneDescription {
+                    materials: vec![material],
+                    ..Default::default()
+                })
+                .unwrap_err()
+                .code(),
+            ErrorCode::InvalidArgument
+        );
+        assert_eq!(store.version(), version);
     }
 }
 
@@ -442,22 +415,15 @@ fn overflowing_edge_directions_cannot_enter_or_replace_scene_state() {
 }
 
 #[test]
-fn load_rejects_transmission_above_absorption() {
-    // Transmitted energy is part of what a surface does not reflect.
-    let error = SceneStore::new()
+fn load_accepts_a_transmissive_panel() {
+    // Differing admittances make a material transmissive; a lossless panel
+    // (purely imaginary odd admittance) is valid.
+    SceneStore::new()
         .load(SceneDescription {
             meshes: vec![mesh(1)],
-            materials: vec![Material {
-                id: 1,
-                absorption: [0.3; 8],
-                scattering: [0.0; 8],
-                transmission: [0.5; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-            }],
+            materials: vec![Material::limp_panel(1, 10.0, [0.0; 8], [0.0; 8])],
             objects: vec![object(10, 1)],
             diffraction_edges: Vec::new(),
         })
-        .unwrap_err();
-    assert_eq!(error.code(), ErrorCode::InvalidArgument);
+        .unwrap();
 }

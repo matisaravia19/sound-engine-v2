@@ -145,15 +145,22 @@ impl Arrival {
     }
 }
 
-/// Band gain of a surface that reflects `1 - absorption` of the energy in
-/// each band with the given phase (radians): `sqrt(1 - a) * exp(j phase)`.
-pub fn reflection_gain(absorption: [f32; BAND_COUNT], phase: [f32; BAND_COUNT]) -> BandGain {
-    std::array::from_fn(|band| {
-        Complex::from_polar(
-            (1.0 - f64::from(absorption[band])).max(0.0).sqrt(),
-            f64::from(phase[band]),
-        )
+/// Mirror reflection gain per octave of `surface` for a plane wave meeting
+/// it at an angle of cosine `cos`: `sqrt(1 - s) R` (see
+/// [`geometric::Surface::response`]).
+pub fn reflection_gain(surface: &geometric::Surface, cos: f64) -> BandGain {
+    std::array::from_fn(|octave| {
+        let mirror = (1.0 - f64::from(surface.scattering[octave]))
+            .max(0.0)
+            .sqrt();
+        surface.response(octave, cos).0 * mirror
     })
+}
+
+/// Transmission gain per octave of `surface` for a plane wave entering it
+/// at an angle of cosine `cos`.
+pub fn transmission_gain(surface: &geometric::Surface, cos: f64) -> BandGain {
+    std::array::from_fn(|octave| surface.response(octave, cos).1)
 }
 
 /// `gain` applied `order` times.

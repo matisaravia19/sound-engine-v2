@@ -1,6 +1,6 @@
 //! Validation of authored records before scene storage or incremental replacement.
 
-use super::types::{BandValues, DiffractionEdge, Material, MeshAsset};
+use super::types::{DiffractionEdge, Material, MeshAsset};
 use crate::core::error::{SoundError, SoundResult};
 
 /// Checks complete triangle data and valid indices before storing a mesh.
@@ -11,43 +11,33 @@ pub(super) fn validate_mesh(mesh: &MeshAsset) -> SoundResult<()> {
     )
 }
 
-/// Checks finite acoustic coefficients in the authored unit interval, with
-/// transmission bounded by absorption, and finite phases.
+/// Checks finite scattering in the unit interval and finite admittances with
+/// a non-negative real part: a surface that gives back more energy than it
+/// receives is not physical.
 pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
-    let bands = |name, values: BandValues| values.map(|value| (name, value));
-    for (name, value) in bands("absorption", material.absorption)
-        .into_iter()
-        .chain(bands("scattering", material.scattering))
-        .chain(bands("transmission", material.transmission))
-    {
-        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-            return Err(SoundError::invalid_argument(format!(
-                "Material {} {name} must be finite and in [0, 1]",
-                material.id
-            )));
-        }
-    }
-    for (name, phases) in [
-        ("transmission", material.transmission_phase),
-        ("reflection", material.reflection_phase),
-    ] {
-        if phases.iter().any(|phase| !phase.is_finite()) {
-            return Err(SoundError::invalid_argument(format!(
-                "Material {} {name} phase must be finite",
-                material.id
-            )));
-        }
-    }
     if material
-        .transmission
+        .scattering
         .iter()
-        .zip(material.absorption)
-        .any(|(transmission, absorption)| *transmission > absorption)
+        .any(|value| !value.is_finite() || !(0.0..=1.0).contains(value))
     {
         return Err(SoundError::invalid_argument(format!(
-            "Material {} transmission must not exceed absorption",
+            "Material {} scattering must be finite and in [0, 1]",
             material.id
         )));
+    }
+    for (name, admittances) in [
+        ("even", material.even_admittance),
+        ("odd", material.odd_admittance),
+    ] {
+        if admittances
+            .iter()
+            .any(|y| !y.re.is_finite() || !y.im.is_finite() || y.re < 0.0)
+        {
+            return Err(SoundError::invalid_argument(format!(
+                "Material {} {name} admittance must be finite with a non-negative real part",
+                material.id
+            )));
+        }
     }
     Ok(())
 }

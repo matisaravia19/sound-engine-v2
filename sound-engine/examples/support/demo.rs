@@ -44,14 +44,7 @@ pub fn box_room_scene() -> SceneDescription {
             vertices: box_room_vertices(vec3(10.0, 3.0, 14.0)),
             indices: Vec::new(),
         }],
-        materials: vec![Material {
-            id: 1,
-            absorption: [0.08; 8],
-            scattering: [0.15; 8],
-            transmission: [0.0; 8],
-            transmission_phase: [0.0; 8],
-            reflection_phase: [0.0; 8],
-        }],
+        materials: vec![Material::from_absorption(1, [0.08; 8], [0.15; 8])],
         objects: vec![SceneObject {
             id: 1,
             mesh_id: 1,

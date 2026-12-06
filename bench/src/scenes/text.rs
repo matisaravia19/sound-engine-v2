@@ -90,14 +90,11 @@ fn parse_scene_row(
             let mut scattering = [0.0; BAND_COUNT];
             absorption.copy_from_slice(&values[..BAND_COUNT]);
             scattering.copy_from_slice(&values[BAND_COUNT..]);
-            scene.materials.push(Material {
-                id: material_id(id)?,
+            scene.materials.push(Material::from_absorption(
+                material_id(id)?,
                 absorption,
                 scattering,
-                transmission: [0.0; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-            });
+            ));
         }
         ["tri", id, coordinates @ ..] => {
             let coordinates = numbers::<9>(coordinates)?;

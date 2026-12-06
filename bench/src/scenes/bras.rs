@@ -1,10 +1,7 @@
 //! BRAS RS5/RS6 geometry, matching the measured-reference benchmark.
 use super::geometry;
 use glam::{Mat4, Vec3, vec3};
-use sound_engine::scene::{
-    BAND_CENTERS_HZ, BandValues, DiffractionEdge, Material, MeshAsset, SceneDescription,
-    SceneObject,
-};
+use sound_engine::scene::{DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject};
 /// Measured geometry used by the RS5 and RS6 comparisons.
 #[derive(Clone, Copy)]
 pub enum Setup {
@@ -26,7 +23,7 @@ const BELOW_FLOOR: f32 = -0.01;
 const PARTITION_HALF_THICKNESS: f32 = 0.0001;
 
 /// Builds the measured screen or block as a closed solid, with optional
-/// authored diffraction edges and optional mass-law transmission.
+/// authored diffraction edges and optional limp-panel (mass-law) transmission.
 pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -> SceneDescription {
     // BRAS uses Z up. Positions.csv explicitly maps (X,Y,Z) to engine (X,Z,Y).
     let mut scene =
@@ -150,29 +147,20 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
         vertices: walls,
         indices: Vec::new(),
     });
-    // Rigid apart from the transmitted energy, which leaves the reflection.
-    let panel = if !transmission {
-        Panel::default()
-    } else if matches!(setup, Setup::Partition) {
-        mass_law(PARTITION_SURFACE_DENSITY)
+    // Rigid faces; with transmission, a limp panel. Crossing the hollow
+    // block passes two walls: their cavity is ignored and they count as one
+    // panel of their combined mass.
+    let material = if !transmission {
+        Material::rigid(2)
     } else {
-        // Crossing the hollow block passes two walls; their cavity is ignored.
-        // Reflection sees the outer wall alone.
-        let wall = mass_law(BLOCK_WALL_SURFACE_DENSITY);
-        Panel {
-            transmission: wall.transmission.map(|tau| tau * tau),
-            transmission_phase: wall.transmission_phase.map(|phi| 2.0 * phi),
-            ..wall
-        }
+        let surface_density = if matches!(setup, Setup::Partition) {
+            PARTITION_SURFACE_DENSITY
+        } else {
+            2.0 * BLOCK_WALL_SURFACE_DENSITY
+        };
+        Material::limp_panel(2, surface_density, [0.0; 8], [0.0; 8])
     };
-    scene.materials.push(Material {
-        id: 2,
-        absorption: panel.transmission,
-        scattering: [0.0; 8],
-        transmission: panel.transmission,
-        transmission_phase: panel.transmission_phase,
-        reflection_phase: panel.reflection_phase,
-    });
+    scene.materials.push(material);
     scene.objects.push(SceneObject {
         id: 2,
         mesh_id: 2,
@@ -184,30 +172,6 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
         scene.diffraction_edges = edges;
     }
     scene
-}
-
-/// Per-band response of a panel; the default is rigid.
-#[derive(Default)]
-struct Panel {
-    transmission: BandValues,
-    transmission_phase: BandValues,
-    reflection_phase: BandValues,
-}
-
-/// Normal-incidence response of a limp panel per octave band. With
-/// x = omega m / 2 rho c it transmits t = 1 / (1 + j x), the energy fraction
-/// 1 / (1 + x^2) at phase -atan(x), and reflects r = 1 - t = j x / (1 + j x),
-/// at phase atan(1 / x). BRAS gives only surface densities; stiffness and
-/// coincidence are ignored.
-fn mass_law(surface_density: f32) -> Panel {
-    const AIR_IMPEDANCE: f32 = 1.21 * 343.0;
-    let ratio = BAND_CENTERS_HZ
-        .map(|frequency| std::f32::consts::PI * frequency * surface_density / AIR_IMPEDANCE);
-    Panel {
-        transmission: ratio.map(|x| 1.0 / (1.0 + x * x)),
-        transmission_phase: ratio.map(|x| -x.atan()),
-        reflection_phase: ratio.map(|x| (1.0 / x).atan()),
-    }
 }
 
 /// Closed axis-aligned box whose triangles wind counter-clockwise seen from

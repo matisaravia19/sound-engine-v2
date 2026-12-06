@@ -12,14 +12,7 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
         vertices: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
         indices: vec![],
     };
-    let material = Material {
-        id: 1,
-        absorption: [0.2; 8],
-        scattering: [0.0; 8],
-        transmission: [0.0; 8],
-        transmission_phase: [0.0; 8],
-        reflection_phase: [0.0; 8],
-    };
+    let material = Material::from_absorption(1, [0.2; 8], [0.0; 8]);
     let object = SceneObject {
         id: 10,
         mesh_id: 1,
@@ -51,7 +44,8 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(gpu.rt().resource_counts(), (2, 1));
 
     let mut absorbing = material.clone();
-    absorbing.absorption = [0.75; 8];
+    absorbing.even_admittance = [Complex::real(0.75); 8];
+    absorbing.odd_admittance = absorbing.even_admittance;
     let resources = update(
         &gpu,
         &mut scene,
@@ -62,8 +56,8 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(resources.diffraction.blas.as_ref().unwrap().id, diffraction);
     assert_eq!(resources.diffraction_edge_buffer().buffer, edge_buffer);
     assert_eq!(
-        read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].reflection,
-        [0.25; 8]
+        read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].even_re,
+        [0.75; 8]
     );
 
     // Inserting/removing a lower material ID shifts sorted GPU indices even

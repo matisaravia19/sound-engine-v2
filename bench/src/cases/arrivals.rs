@@ -18,6 +18,7 @@ use glam::{DQuat, DVec3};
 use sound_engine::acoustics::BandResponse;
 use sound_engine::core::config::AirConditions;
 use sound_engine::core::error::SoundResult;
+use sound_engine::scene::Complex as EngineComplex;
 use std::ops::RangeInclusive;
 
 /// Response length in seconds, long enough for a 200 m path.
@@ -170,6 +171,10 @@ struct Cluster {
     first: usize,
     last: usize,
     expected: Vec<Complex>,
+    /// Sum of the arrivals' magnitudes per band, the scale errors are
+    /// measured against: arrivals that cancel (a direct sound and its
+    /// inverted grazing reflection) leave a sum too small to divide by.
+    scale: Vec<f64>,
 }
 
 /// Exact arrivals grouped where their windows overlap, with each group's
@@ -190,11 +195,15 @@ fn clusters(
                 for (sum, value) in cluster.expected.iter_mut().zip(&arrival.amplitude) {
                     *sum += *value;
                 }
+                for (scale, value) in cluster.scale.iter_mut().zip(&arrival.amplitude) {
+                    *scale += value.abs();
+                }
             }
             _ => clusters.push(Cluster {
                 first: sample,
                 last: sample,
                 expected: arrival.amplitude.clone(),
+                scale: arrival.amplitude.iter().map(|value| value.abs()).collect(),
             }),
         }
     }
@@ -268,7 +277,7 @@ pub(super) fn compare(
                 } else {
                     0.0
                 };
-                ((sum - expected).abs() - noise).max(0.0) / expected.abs().max(1.0e-12)
+                ((sum - expected).abs() - noise).max(0.0) / cluster.scale[band].max(1.0e-12)
             })
             .fold(0.0, f64::max);
         let exact_total: f64 = images
@@ -305,20 +314,33 @@ pub(super) fn compare(
     measurements
 }
 
-/// A hard surface whose absorption and phase change from band to band.
+/// An opaque surface whose admittance, and so its absorption and phase,
+/// changes from band to band: stiff and springy, then massy, then lossy.
 pub(super) fn banded_mirror() -> Surface {
-    Surface::mirror(
-        [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
-        [-1.5, -1.0, -0.5, 0.0, 0.4, 0.8, 1.2, 1.6],
-    )
+    Surface::opaque([
+        EngineComplex::new(0.0, 0.0),
+        EngineComplex::new(0.02, 0.4),
+        EngineComplex::new(0.05, -0.3),
+        EngineComplex::new(0.1, 0.15),
+        EngineComplex::new(0.2, -0.6),
+        EngineComplex::new(0.3, 0.0),
+        EngineComplex::new(0.5, 0.5),
+        EngineComplex::new(0.8, -0.2),
+    ])
 }
 
-/// A second hard surface, different in every band.
+/// A second opaque surface, different in every band.
 fn other_mirror() -> Surface {
-    Surface::mirror(
-        [0.3, 0.2, 0.15, 0.1, 0.05, 0.02, 0.01, 0.0],
-        [0.7, 0.5, 0.3, 0.1, -0.1, -0.3, -0.5, -0.7],
-    )
+    Surface::opaque([
+        EngineComplex::new(0.3, -0.8),
+        EngineComplex::new(0.15, 0.2),
+        EngineComplex::new(0.1, -0.1),
+        EngineComplex::new(0.05, 0.05),
+        EngineComplex::new(0.02, -0.4),
+        EngineComplex::new(0.01, 0.3),
+        EngineComplex::new(0.005, -0.1),
+        EngineComplex::new(0.0, 0.0),
+    ])
 }
 
 fn polar_point(radius: f64, angle: f64, height: f64) -> DVec3 {
@@ -541,13 +563,33 @@ fn grid(frame: Frame, min: DVec3, max: DVec3, n: usize) -> Vec<DVec3> {
 /// Closed panels crossed at steep angles, of different thickness and
 /// material: the direct sound takes each one's factor once.
 fn panels() -> Vec<Case> {
+    // A lossy mass with a slightly absorbing face, and a nearly lossless,
+    // springier panel.
     let first = Surface::panel(
-        [0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01],
-        [-0.2, -0.4, -0.6, -0.8, -1.0, -1.2, -1.4, -1.5],
+        [EngineComplex::new(0.05, 0.0); 8],
+        [
+            EngineComplex::new(0.6, -4.0),
+            EngineComplex::new(0.5, -2.0),
+            EngineComplex::new(0.4, -1.0),
+            EngineComplex::new(0.3, -0.5),
+            EngineComplex::new(0.2, -0.25),
+            EngineComplex::new(0.1, -0.12),
+            EngineComplex::new(0.05, -0.06),
+            EngineComplex::new(0.02, -0.03),
+        ],
     );
     let second = Surface::panel(
-        [0.9, 0.8, 0.6, 0.4, 0.3, 0.2, 0.15, 0.1],
-        [0.1, 0.0, -0.1, -0.3, -0.6, -0.9, -1.2, -2.0],
+        [EngineComplex::new(0.0, 0.0); 8],
+        [
+            EngineComplex::new(0.02, 6.0),
+            EngineComplex::new(0.02, 3.0),
+            EngineComplex::new(0.02, -1.5),
+            EngineComplex::new(0.02, -0.8),
+            EngineComplex::new(0.01, -0.5),
+            EngineComplex::new(0.01, -0.3),
+            EngineComplex::new(0.01, -0.2),
+            EngineComplex::new(0.01, -0.1),
+        ],
     );
     let (source, listener) = (DVec3::new(-3.0, 0.2, 0.1), DVec3::new(3.0, -0.3, 0.4));
     let mut cases = Vec::new();
@@ -593,13 +635,28 @@ fn panels() -> Vec<Case> {
 /// sound through it, each with its own factors. Paths pick reflection or
 /// transmission at random at the wall, so every seed must hold.
 fn transmissive_wall() -> Vec<Case> {
-    let wall = Surface {
-        absorption: [0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95],
-        scattering: [0.0; 8],
-        transmission: [0.5, 0.45, 0.4, 0.35, 0.3, 0.25, 0.2, 0.15],
-        transmission_phase: [-0.3, -0.5, -0.7, -0.9, -1.1, -1.3, -1.5, -1.7],
-        reflection_phase: [0.2, 0.1, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5],
-    };
+    let wall = Surface::panel(
+        [
+            EngineComplex::new(0.3, 0.1),
+            EngineComplex::new(0.35, 0.0),
+            EngineComplex::new(0.4, -0.1),
+            EngineComplex::new(0.45, -0.2),
+            EngineComplex::new(0.5, -0.2),
+            EngineComplex::new(0.55, -0.1),
+            EngineComplex::new(0.6, 0.0),
+            EngineComplex::new(0.7, 0.1),
+        ],
+        [
+            EngineComplex::new(1.5, -3.0),
+            EngineComplex::new(1.3, -2.2),
+            EngineComplex::new(1.1, -1.6),
+            EngineComplex::new(1.0, -1.2),
+            EngineComplex::new(0.9, -0.9),
+            EngineComplex::new(0.8, -0.7),
+            EngineComplex::new(0.75, -0.5),
+            EngineComplex::new(0.7, -0.3),
+        ],
+    );
     let rotated = Frame {
         origin: DVec3::new(0.5, 1.0, -0.3),
         rotation: DQuat::from_axis_angle(DVec3::new(1.0, 0.4, -0.6).normalize(), 1.1),
@@ -637,7 +694,7 @@ fn transmissive_wall() -> Vec<Case> {
 }
 
 /// Rough surfaces keep the mirror share of every reflection,
-/// `sqrt((1 - a)(1 - s))`. Paths past a rough wall pick mirror or scattered
+/// `sqrt(1 - s) R`. Paths past a rough wall pick mirror or scattered
 /// at random, so every seed must hold. The scattered part has random signs,
 /// so it only adds noise around the arrivals and the stray check is off.
 fn rough_surfaces() -> Vec<Case> {
@@ -684,7 +741,7 @@ fn rough_surfaces() -> Vec<Case> {
 /// `exp(-m L / 2)` of its pressure over its own length `L`, band by band.
 fn air() -> Case {
     let mut layout = Layout::default();
-    let surface = layout.surface(Surface::mirror([0.0; 8], [0.0; 8]));
+    let surface = layout.surface(Surface::rigid());
     layout.plane(Frame::IDENTITY, 0.0, 150.0, surface);
     let mut case = ArrivalCase::new(
         "air",

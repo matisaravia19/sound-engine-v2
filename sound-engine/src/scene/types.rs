@@ -38,29 +38,74 @@ pub const BAND_CENTERS_HZ: [f32; BAND_COUNT] =
 /// One coefficient per octave band of [`BAND_CENTERS_HZ`].
 pub type BandValues = [f32; BAND_COUNT];
 
+/// A complex number in single precision.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Complex {
+    /// Real part.
+    pub re: f32,
+    /// Imaginary part.
+    pub im: f32,
+}
+
+impl Complex {
+    /// Zero.
+    pub const ZERO: Self = Self::new(0.0, 0.0);
+
+    /// `re + j im`.
+    pub const fn new(re: f32, im: f32) -> Self {
+        Self {
+            re,
+            im,
+        }
+    }
+
+    /// A real number.
+    pub const fn real(re: f32) -> Self {
+        Self::new(re, 0.0)
+    }
+}
+
+/// One complex value per octave band of [`BAND_CENTERS_HZ`].
+pub type BandComplex = [Complex; BAND_COUNT];
+
 /// Acoustic material parameters referenced by scene objects.
+///
+/// A surface is described by how easily it gives way to sound, as two
+/// normalized admittances per octave band: `Y = rho c / Z`, where `Z` is the
+/// impedance (pressure over normal particle velocity) and `rho c` that of air,
+/// with phases under the `exp(j omega t)` convention. Any wall that is the same
+/// seen from both sides is the sum of two simple responses:
+///
+/// - the even one, to the same pressure on both faces, which only the faces
+///   themselves give way to;
+/// - the odd one, to opposite pressures, which also moves the wall as a whole.
+///
+/// For a plane wave arriving at an angle with cosine `c`, each gives a
+/// reflection factor `r = (c - Y) / (c + Y)`, and the surface reflects
+/// `R = (r_even + r_odd) / 2` and lets `T = (r_even - r_odd) / 2` through, both
+/// complex pressure factors. Equal admittances make the surface opaque; zero
+/// makes it rigid. Absorption is what is neither reflected nor let through,
+/// `1 - |R|^2 - |T|^2`, which a non-negative real part in both admittances
+/// keeps non-negative. A surface whose two admittances differ in any band is
+/// transmissive, and must then be a closed mesh whose triangles wind
+/// counter-clockwise seen from outside: the sound passes through on entering
+/// the object, and leaving it is free.
+///
+/// See [`Material::from_absorption`] and [`Material::limp_panel`] for building
+/// one from tabulated values.
 #[derive(Debug, Clone)]
 pub struct Material {
     /// Application-provided material identifier.
     pub id: MaterialId,
-    /// Absorbed energy fraction in `[0, 1]` per octave band; the remainder is
-    /// reflected.
-    pub absorption: BandValues,
+    /// Normalized admittance to the same pressure on both faces, per octave
+    /// band. Its real part must be non-negative.
+    pub even_admittance: BandComplex,
+    /// Normalized admittance to opposite pressures on the two faces, per
+    /// octave band. Its real part must be non-negative.
+    pub odd_admittance: BandComplex,
     /// Fraction in `[0, 1]` per octave band of the reflected energy scattered
     /// diffusely (Lambert); the remainder reflects specularly.
     pub scattering: BandValues,
-    /// Energy fraction per octave band that passes through the object, part of
-    /// `absorption`: at most `absorption` in every band. It is applied once on
-    /// entering the object, so a transmissive object must be a closed mesh
-    /// whose triangles wind counter-clockwise seen from outside.
-    pub transmission: BandValues,
-    /// Phase in radians per octave band that the transmitted pressure gains
-    /// relative to the incident pressure, under the `exp(j omega t)`
-    /// convention: a limp panel lags, so its phase is negative.
-    pub transmission_phase: BandValues,
-    /// Phase in radians per octave band that specularly reflected pressure
-    /// gains relative to the incident pressure, under the same convention.
-    pub reflection_phase: BandValues,
 }
 
 /// One placeable object instance in world space.

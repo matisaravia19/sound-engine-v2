@@ -80,7 +80,7 @@ fn quantiles(name: &str, times: &[Duration]) -> Vec<Measurement> {
 /// the swept settings to eight reflections unless they say otherwise.
 fn trace_room() -> Case {
     let mut layout = Layout::default();
-    let mut wall = Surface::mirror([0.2; 8], [0.0; 8]);
+    let mut wall = Surface::from_absorption([0.2; 8]);
     wall.scattering = [0.3; 8];
     let wall = layout.surface(wall);
     layout.cuboid(
@@ -303,14 +303,7 @@ fn voice_updates(channels: OutputChannels) -> Case {
 /// 16 edges.
 fn scene_edits() -> Case {
     case("scene-edits", |context| {
-        let material = Material {
-            id: 1,
-            absorption: [0.2; 8],
-            scattering: [0.0; 8],
-            transmission: [0.0; 8],
-            transmission_phase: [0.0; 8],
-            reflection_phase: [0.0; 8],
-        };
+        let material = Material::from_absorption(1, [0.2; 8], [0.0; 8]);
         let object = |id: u32, transform| SceneObject {
             id,
             mesh_id: 1,
@@ -377,10 +370,7 @@ fn scene_edits() -> Case {
             } else {
                 0.8
             };
-            let replacement = Material {
-                absorption: [absorption; 8],
-                ..material.clone()
-            };
+            let replacement = Material::from_absorption(1, [absorption; 8], [0.0; 8]);
             synced(
                 &mut scene,
                 SceneUpdates {

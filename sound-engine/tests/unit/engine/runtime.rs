@@ -187,14 +187,9 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
     let version = engine.load_scene(SceneDescription::default()).unwrap();
     let updated = engine
         .apply_scene_updates(SceneUpdates {
-            updates: vec![SceneUpdate::AddMaterial(Material {
-                id: 1,
-                absorption: [0.2; 8],
-                scattering: [0.0; 8],
-                transmission: [0.0; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-            })],
+            updates: vec![SceneUpdate::AddMaterial(Material::from_absorption(
+                1, [0.2; 8], [0.0; 8],
+            ))],
         })
         .unwrap();
     assert!(updated > version);

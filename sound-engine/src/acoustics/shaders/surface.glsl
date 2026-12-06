@@ -2,12 +2,14 @@
 // Surface reflection
 // -----------------------------------------------------------------------------
 //
-// A surface reflects R = 1 - absorption of the incident energy: a fraction s
-// (the scattering coefficient) diffusely (Lambert) and 1 - s specularly. A
-// transmissive object also lets a part T of its absorption through, on
-// entering it. All are given per band, and a path's amplitude takes
-// the square root of the energy fraction of what it does, at that part's
-// phase. A diffuse reflection has no definite phase: it takes a random sign.
+// A surface reflects the pressure factor R of a plane wave at the angle it
+// meets it, from its admittances (surfaceResponse in materials.glsl): a
+// share s of that energy (the scattering coefficient) diffusely (Lambert)
+// and 1 - s specularly. A transmissive object also lets T through, on
+// entering it. A path's amplitude takes the factor of what it does: the
+// mirror part sqrt(1 - s) R at R's phase, the part passing through T. A
+// diffuse reflection has no definite phase: it takes sqrt(s |R_in| |R_out|)
+// with a random sign.
 //
 // Paths continue past a surface by splitting (see continueFromSurface in
 // path_loop.glsl): the mirror part and the part passing through always go on,
@@ -24,16 +26,17 @@ float randomSign(inout uint random_state) {
 }
 
 // Diffuse share of the energy a path's reflection sends on, weighted by the
-// energy the path carries in each band: the chance that the path sets aside a
-// diffuse branch. One direction serves all bands, so the branch's amplitude
-// takes each band's diffuse factor over this chance.
-float diffuseShare(SceneMaterial material, BandAmplitude amplitude) {
+// energy the path carries in each band and reflects at its incidence angle
+// (`reflection`): the chance that the path sets aside a diffuse branch. One
+// direction serves all bands, so the branch's amplitude takes each band's
+// diffuse factor over this chance.
+float diffuseShare(SceneMaterial material, BandAmplitude amplitude, BandAmplitude reflection) {
     float reflected = 0.0;
     float diffuse = 0.0;
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        float power = bandPower(amplitude, band) * clamp(material.reflection[band], 0.0, 1.0);
+        float power = bandPower(amplitude, band) * bandPower(reflection, band);
         reflected += power;
-        diffuse += power * clamp(material.scattering[band], 0.0, 1.0);
+        diffuse += power * material.scattering[band];
     }
     if (!(reflected > 0.0)) {
         return 0.0;
@@ -106,6 +109,9 @@ float planeShareOfLobe(float kappa, float sin_elevation) {
 // the source once; no earlier vertex is revisited. `mirror_length` returns the
 // unfolded length from that point to the source through the mirror point: the
 // delay of the reflection, which every hit in its zone shares.
+// `mirror_cosine` returns the cosine of the angle the mirror path meets the
+// plane at: the reflection forms at the mirror point, so its factor is
+// evaluated at that angle rather than at the hit's own.
 void specularWeights(
     vec3 position,
     vec3 normal,
@@ -113,12 +119,14 @@ void specularWeights(
     float spreading_distance,
     float ray_solid_angle,
     out float weights[BAND_COUNT],
-    out float mirror_length
+    out float mirror_length,
+    out float mirror_cosine
 ) {
     for (uint band = 0u; band < BAND_COUNT; ++band) {
         weights[band] = 0.0;
     }
     mirror_length = 0.0;
+    mirror_cosine = 1.0;
     float cos_in = -dot(incoming_direction, normal);
     float source_height = dot(pc.source_position - position, normal);
     if (cos_in <= DIRECTION_EPSILON || source_height <= RAY_EPSILON
@@ -139,8 +147,10 @@ void specularWeights(
     vec3 chord = incoming_direction - unfolded / total;
     float one_minus_cos = 0.5 * dot(chord, chord);
     float cone_scale = from_mirror / (to_mirror * total);
-    // Sine of the mirror direction's elevation over the plane's horizon.
+    // Sine of the mirror direction's elevation over the plane's horizon,
+    // which is the cosine of its angle of incidence.
     float sin_elevation = (origin_height + source_height) / total;
+    mirror_cosine = sin_elevation;
     for (uint band = 0u; band < BAND_COUNT; ++band) {
         float cone = max(pc.speed_of_sound / bandCenterHz(band) * cone_scale, ray_solid_angle);
         // A lobe wider than the sphere is uniform anyway; the floor keeps

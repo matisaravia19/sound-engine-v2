@@ -83,7 +83,8 @@ pub fn diffraction_wedge_scene(
     scene
 }
 
-/// Packs triangle lists into one owned mesh and one broadband material.
+/// Packs triangle lists into one owned mesh and one broadband material,
+/// built from random-incidence `absorption` (`Material::from_absorption`).
 pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, absorption: f32) -> SceneDescription {
     let mut vertices = Vec::new();
     for wall in walls {
@@ -95,14 +96,7 @@ pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, absorption: f32) -> SceneDescript
             vertices,
             indices: Vec::new(),
         }],
-        materials: vec![Material {
-            id: 1,
-            absorption: [absorption; 8],
-            scattering: [0.0; 8],
-            transmission: [0.0; 8],
-            transmission_phase: [0.0; 8],
-            reflection_phase: [0.0; 8],
-        }],
+        materials: vec![Material::from_absorption(1, [absorption; 8], [0.0; 8])],
         objects: vec![SceneObject {
             id: 1,
             mesh_id: 1,

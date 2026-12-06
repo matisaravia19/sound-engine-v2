@@ -1,9 +1,7 @@
 //! Editable room geometry and coordinate conversion.
 use glam::{Mat4, Vec3, vec3};
 use raylib::prelude::{Color, Vector3};
-use sound_engine::scene::{
-    BAND_CENTERS_HZ, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject,
-};
+use sound_engine::scene::{DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject};
 
 /// Half-width shared by room construction and floor rendering, in meters.
 pub(super) const ROOM_HALF_X: f32 = 8.0;
@@ -14,12 +12,12 @@ const WALL_THICKNESS: f32 = 0.25;
 const DOOR_HALF_WIDTH: f32 = 1.0;
 const ROOF_THICKNESS: f32 = 0.2;
 /// Surface density of the divider wall, in kg/m^2: a single light partition
-/// sheet, so the wall leaks bass but blocks treble.
+/// sheet, so the wall leaks bass but blocks treble. As a limp panel it loses
+/// 6 dB per octave and lags the incident pressure, at every angle.
 const PARTITION_SURFACE_DENSITY: f32 = 10.0;
-/// Absorption shared by all room surfaces, including the divider.
+/// Random-incidence absorption shared by all room surfaces, including the
+/// divider's faces.
 const WALL_ABSORPTION: f32 = 0.18;
-/// Characteristic impedance of air, in kg/(m^2 s).
-const AIR_IMPEDANCE: f32 = 413.0;
 
 /// Display geometry and acoustic edge definitions for the editable room.
 pub(super) struct PlaygroundScene {
@@ -211,15 +209,13 @@ pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
     SceneDescription {
         meshes: vec![scene.acoustic_mesh.asset(1), scene.partition_mesh.asset(2)],
         materials: vec![
-            Material {
-                id: 1,
-                absorption: [WALL_ABSORPTION; 8],
-                scattering: [0.12; 8],
-                transmission: [0.0; 8],
-                transmission_phase: [0.0; 8],
-                reflection_phase: [0.0; 8],
-            },
-            partition_material(2),
+            Material::from_absorption(1, [WALL_ABSORPTION; 8], [0.12; 8]),
+            Material::limp_panel(
+                2,
+                PARTITION_SURFACE_DENSITY,
+                [WALL_ABSORPTION; 8],
+                [0.12; 8],
+            ),
         ],
         objects: vec![
             SceneObject {
@@ -238,36 +234,6 @@ pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
             },
         ],
         diffraction_edges: scene.diffraction_edges.clone(),
-    }
-}
-
-/// Divider wall as a limp panel of [`PARTITION_SURFACE_DENSITY`].
-///
-/// The transmitted energy follows the field-incidence mass law,
-/// `TL = 20 log10(m f) - 47` dB, which loses 6 dB per octave: about 9 dB at
-/// 62.5 Hz and 51 dB at 8 kHz, an audible low pass. The coincidence dip of a
-/// stiff sheet is left out so the filter stays monotonic. The phase is that
-/// of a limp panel, `-atan(omega m / 2 rho c)`: the mass lags the incident
-/// pressure, by nearly a quarter period above the lowest bands.
-fn partition_material(id: u32) -> Material {
-    let mass = PARTITION_SURFACE_DENSITY;
-    let transmission = BAND_CENTERS_HZ.map(|frequency| {
-        let loss_db = 20.0 * (mass * frequency).log10() - 47.0;
-        10f32.powf(-loss_db / 10.0)
-    });
-    let transmission_phase = BAND_CENTERS_HZ.map(|frequency| {
-        let omega = std::f32::consts::TAU * frequency;
-        -(omega * mass / (2.0 * AIR_IMPEDANCE)).atan()
-    });
-    Material {
-        id,
-        // Transmission is part of absorption; the mass law stays far below
-        // the shared wall absorption in every band.
-        absorption: transmission.map(|value| value.max(WALL_ABSORPTION)),
-        scattering: [0.12; 8],
-        transmission,
-        transmission_phase,
-        reflection_phase: [0.0; 8],
     }
 }
 

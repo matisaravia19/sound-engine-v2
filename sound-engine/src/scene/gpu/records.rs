@@ -4,34 +4,34 @@ use crate::gpu::rt::RtAabbSpec;
 use crate::scene::{BAND_COUNT, DiffractionEdge, Material};
 use glam::{Mat4, Vec3};
 
-/// Per-octave energy coefficients and phases matching `OctaveMaterial` in the
-/// acoustic shaders, which merge them into the traced bands when they read
-/// them. The shaders take the square root of each energy fraction as a
-/// pressure factor.
+/// Per-octave material matching `OctaveMaterial` in the acoustic shaders,
+/// which evaluate the reflection and transmission factors at each hit's angle
+/// and merge octaves into the traced bands. Admittances are split into real
+/// and imaginary arrays so every field is a plain `float[8]`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 pub(super) struct GpuMaterial {
-    /// Reflected energy fraction per band, `1 - absorption`.
-    pub(super) reflection: [f32; BAND_COUNT],
     /// Fraction of reflected energy scattered diffusely, per band.
     pub(super) scattering: [f32; BAND_COUNT],
-    /// Energy fraction transmitted on entering the object, per band.
-    pub(super) transmission: [f32; BAND_COUNT],
-    /// Phase in radians gained by the transmitted pressure, per band.
-    pub(super) transmission_phase: [f32; BAND_COUNT],
-    /// Phase in radians gained by specularly reflected pressure, per band.
-    pub(super) reflection_phase: [f32; BAND_COUNT],
+    /// Real part of the even admittance, per band.
+    pub(super) even_re: [f32; BAND_COUNT],
+    /// Imaginary part of the even admittance, per band.
+    pub(super) even_im: [f32; BAND_COUNT],
+    /// Real part of the odd admittance, per band.
+    pub(super) odd_re: [f32; BAND_COUNT],
+    /// Imaginary part of the odd admittance, per band.
+    pub(super) odd_im: [f32; BAND_COUNT],
 }
 
 impl From<&Material> for GpuMaterial {
-    /// Clamps the authored energy fractions to `[0, 1]`.
+    /// Copies a validated material; scattering is clamped to `[0, 1]`.
     fn from(material: &Material) -> Self {
         Self {
-            reflection: material.absorption.map(|value| 1.0 - value.clamp(0.0, 1.0)),
             scattering: material.scattering.map(|value| value.clamp(0.0, 1.0)),
-            transmission: material.transmission.map(|value| value.clamp(0.0, 1.0)),
-            transmission_phase: material.transmission_phase,
-            reflection_phase: material.reflection_phase,
+            even_re: material.even_admittance.map(|y| y.re),
+            even_im: material.even_admittance.map(|y| y.im),
+            odd_re: material.odd_admittance.map(|y| y.re),
+            odd_im: material.odd_admittance.map(|y| y.im),
         }
     }
 }

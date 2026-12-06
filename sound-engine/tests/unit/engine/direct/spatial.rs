@@ -276,14 +276,7 @@ fn box_scene() -> SceneDescription {
             vertices,
             indices: Vec::new(),
         }],
-        materials: vec![Material {
-            id: 1,
-            absorption: [1.0; 8],
-            scattering: [0.0; 8],
-            transmission: [0.0; 8],
-            transmission_phase: [0.0; 8],
-            reflection_phase: [0.0; 8],
-        }],
+        materials: vec![Material::from_absorption(1, [1.0; 8], [0.0; 8])],
         objects: vec![SceneObject {
             id: 1,
             mesh_id: 1,

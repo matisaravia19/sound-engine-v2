@@ -15,10 +15,11 @@
 
 use super::arrivals::{banded_mirror, compare, in_arrival_windows};
 use crate::case::{Case, Context, Measurement, Trace};
-use crate::reference::SPEED_OF_SOUND;
 use crate::reference::geometric::{Frame, Layout, Surface, band_center_hz};
+use crate::reference::{Complex, SPEED_OF_SOUND};
 use glam::DVec3;
 use sound_engine::core::error::SoundResult;
+use sound_engine::scene::Complex as EngineComplex;
 
 /// Response length in seconds, past every diffuse path of these scenes.
 const SECONDS: f64 = 0.2;
@@ -168,12 +169,15 @@ fn lambert() -> Surface {
 }
 
 /// A closed, floating slab that transmits a different share in each band
-/// and reflects nothing.
+/// and reflects nothing at normal incidence. It reflects a little at other
+/// angles; the reference leaves out sound it reflects specularly into or
+/// out of a diffuse reflection, a small error at the angles here.
 fn panel(layout: &mut Layout, frame: Frame, min: DVec3, max: DVec3) {
-    let surface = layout.surface(Surface::panel(
-        [0.5, 0.4, 0.3, 0.2, 0.15, 0.1, 0.05, 0.02],
-        [0.0, -0.2, -0.4, -0.6, -0.8, -1.0, -1.2, -1.4],
-    ));
+    let transmitted = [0.5, 0.4, 0.3, 0.2, 0.15, 0.1, 0.05, 0.02];
+    let phase = [0.0, -0.2, -0.4, -0.6, -0.8, -1.0, -1.2, -1.4];
+    let surface = layout.surface(Surface::matched_panel(std::array::from_fn(|band| {
+        Complex::from_polar(f64::sqrt(transmitted[band]), phase[band])
+    })));
     layout.cuboid(frame, min, max, surface, true);
 }
 
@@ -261,12 +265,14 @@ fn lambert_behind_slab() -> Case {
 /// across it (through the box and off its sides).
 fn transmissive_box() -> [Case; 2] {
     let mut layout = Layout::default();
+    // Absorbing faces on a lossy mass that grows heavier with frequency.
+    let odd = [1.5, 1.1, 0.8, 0.6, 0.45, 0.35, 0.25, 0.2];
     let surface = layout.surface(Surface {
-        absorption: [0.5, 0.55, 0.6, 0.6, 0.65, 0.7, 0.7, 0.75],
         scattering: [1.0; 8],
-        transmission: [0.4, 0.4, 0.35, 0.3, 0.25, 0.2, 0.15, 0.1],
-        transmission_phase: [0.0, -0.3, -0.6, -0.9, -1.2, -1.5, -1.8, -2.1],
-        reflection_phase: [0.0; 8],
+        ..Surface::panel(
+            [EngineComplex::real(0.2); 8],
+            odd.map(|mass| EngineComplex::new(0.1, -mass)),
+        )
     });
     let frame = Frame::plane(DVec3::new(0.1, -0.2, 0.0), DVec3::new(0.1, 0.2, 1.0));
     layout.cuboid(
