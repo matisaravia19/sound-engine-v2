@@ -148,13 +148,16 @@ pub(super) fn panel(
     let mut focus = -1;
     // The extended list takes any number of items; the `;`-joined one
     // stops at raygui's split limit.
-    // raygui reports the choice through `active`; -1 means none.
+    // raygui reports the choice through `active`; -1 means none. The
+    // binding names its arguments (focus, scroll, active) but forwards them
+    // in that order to C's (scroll, active, focus), so they are passed here
+    // in C's order; otherwise hovering an item would select it.
     d.gui_list_view_ex(
         row(7.0),
         view.rooms.iter(),
-        &mut focus,
         &mut state.room_scroll,
         &mut active,
+        &mut focus,
     );
     if active >= 0 && active as usize != view.room {
         actions.push(Action::SelectRoom(active as usize));
