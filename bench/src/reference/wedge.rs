@@ -73,7 +73,7 @@ impl Wedge {
                 vec3(0.0, e, 0.0),
             ));
         }
-        let mut scene = scene_from_walls(walls, 0.0);
+        let mut scene = scene_from_walls(walls, 1.0);
         scene.diffraction_edges.push(DiffractionEdge {
             id: 1,
             start: vec3(0.0, -e, 0.0),

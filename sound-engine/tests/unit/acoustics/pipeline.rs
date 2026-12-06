@@ -104,7 +104,12 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
             ],
             indices: vec![],
         }],
-        materials: vec![Material::from_absorption(1, [1.0; 8], [0.0; 8])],
+        materials: vec![Material {
+            id: 1,
+            reflection: [crate::scene::Complex::real(0.0); 8],
+            transmission: [crate::scene::Complex::ZERO; 8],
+            scattering: [0.0; 8],
+        }],
         objects: vec![SceneObject {
             id: 1,
             mesh_id: 1,
@@ -159,9 +164,12 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
         .unwrap();
     obstructed
         .apply_updates(SceneUpdates {
-            updates: vec![SceneUpdate::ReplaceMaterial(Material::from_absorption(
-                1, [0.0; 8], [0.0; 8],
-            ))],
+            updates: vec![SceneUpdate::ReplaceMaterial(Material {
+                id: 1,
+                reflection: [crate::scene::Complex::real(1.0); 8],
+                transmission: [crate::scene::Complex::ZERO; 8],
+                scattering: [0.0; 8],
+            })],
         })
         .unwrap();
     let reflected = pipeline

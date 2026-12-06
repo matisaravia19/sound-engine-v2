@@ -6,7 +6,6 @@
 
 mod gpu;
 mod manager;
-mod materials;
 mod presets;
 mod store;
 mod types;

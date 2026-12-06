@@ -36,6 +36,14 @@ impl Complex {
         im: 0.0,
     };
 
+    /// A real number.
+    pub const fn real(re: f64) -> Self {
+        Self {
+            re,
+            im: 0.0,
+        }
+    }
+
     /// `magnitude * exp(j * phase)`.
     pub fn from_polar(magnitude: f64, phase: f64) -> Self {
         let (sin, cos) = phase.sin_cos();

@@ -6,7 +6,7 @@ use sound_engine::core::config::{
     OutputChannels, SoundConfig,
 };
 use sound_engine::core::error::SoundResult;
-use sound_engine::scene::{Material, MeshAsset, SceneDescription, SceneObject};
+use sound_engine::scene::{Complex, Material, MeshAsset, SceneDescription, SceneObject};
 
 const SAMPLE_RATE: u32 = 48_000;
 const BLOCK_SIZE: usize = 1024;
@@ -44,7 +44,12 @@ pub fn box_room_scene() -> SceneDescription {
             vertices: box_room_vertices(vec3(10.0, 3.0, 14.0)),
             indices: Vec::new(),
         }],
-        materials: vec![Material::from_absorption(1, [0.08; 8], [0.15; 8])],
+        materials: vec![Material {
+            id: 1,
+            reflection: [Complex::real(0.96); 8],
+            transmission: [Complex::ZERO; 8],
+            scattering: [0.15; 8],
+        }],
         objects: vec![SceneObject {
             id: 1,
             mesh_id: 1,

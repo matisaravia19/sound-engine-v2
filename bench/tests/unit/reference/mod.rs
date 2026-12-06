@@ -6,7 +6,7 @@ fn reflection_gain_is_the_mirror_share_of_the_reflection() {
     // Absorption 0.36 reflects 0.8; scattering 0.75 leaves half of it mirrored.
     let surface = geometric::Surface {
         scattering: [0.75; BAND_COUNT],
-        ..geometric::Surface::from_absorption([0.36; BAND_COUNT])
+        ..geometric::Surface::opaque([Complex::real(0.8); BAND_COUNT])
     };
     let gain = reflection_gain(&surface);
     for band in gain {

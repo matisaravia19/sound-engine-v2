@@ -77,7 +77,7 @@ impl Screens {
                 quad_x(0.0, -e, e, 0.0, height as f32),
                 quad_z(0.0, -100.0, 100.0, -100.0, 100.0),
             ];
-            let mut scene = scene_from_walls(walls, 0.0);
+            let mut scene = scene_from_walls(walls, 1.0);
             scene.diffraction_edges.push(edge(1, 0.0, height));
             return scene;
         }
@@ -86,7 +86,7 @@ impl Screens {
             quad_x(0.0, -e, e, -depth, 0.0),
             quad_x(self.spacing as f32, -e, e, -depth, self.top2 as f32),
         ];
-        let mut scene = scene_from_walls(walls, 0.0);
+        let mut scene = scene_from_walls(walls, 1.0);
         for (id, (x, z)) in [(1, self.edge1()), (2, self.edge2())] {
             scene.diffraction_edges.push(edge(id, x, z));
         }

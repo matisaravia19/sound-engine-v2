@@ -1,14 +1,14 @@
 //! Shared planar geometry for acoustic validation scenes.
 use glam::{Mat4, Vec3, vec3};
-use sound_engine::scene::{Material, MeshAsset, SceneDescription, SceneObject};
+use sound_engine::scene::{Complex, Material, MeshAsset, SceneDescription, SceneObject};
 
 /// Provides a geometry-free direct-path control.
 pub fn empty_scene() -> SceneDescription {
     SceneDescription::default()
 }
 
-/// Builds six enclosing planes with uniform energy absorption.
-pub fn shoebox_scene(size: Vec3, absorption: f32) -> SceneDescription {
+/// Builds six enclosing planes with one real reflection factor.
+pub fn shoebox_scene(size: Vec3, reflection: f32) -> SceneDescription {
     scene_from_walls(
         vec![
             quad_x(0.0, 0.0, size.y, 0.0, size.z),
@@ -18,13 +18,14 @@ pub fn shoebox_scene(size: Vec3, absorption: f32) -> SceneDescription {
             quad_z(0.0, 0.0, size.x, 0.0, size.y),
             quad_z(size.z, 0.0, size.x, 0.0, size.y),
         ],
-        absorption,
+        reflection,
     )
 }
 
-/// Packs triangle lists into one owned mesh and one broadband material,
-/// built from random-incidence `absorption` (`Material::from_absorption`).
-pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, absorption: f32) -> SceneDescription {
+/// Packs triangle lists into one owned mesh and one opaque, smooth material
+/// with the same real `reflection` factor in every band: one is rigid, zero
+/// absorbs everything.
+pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, reflection: f32) -> SceneDescription {
     let mut vertices = Vec::new();
     for wall in walls {
         vertices.extend(wall);
@@ -35,7 +36,12 @@ pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, absorption: f32) -> SceneDescript
             vertices,
             indices: Vec::new(),
         }],
-        materials: vec![Material::from_absorption(1, [absorption; 8], [0.0; 8])],
+        materials: vec![Material {
+            id: 1,
+            reflection: [Complex::real(reflection); 8],
+            transmission: [Complex::ZERO; 8],
+            scattering: [0.0; 8],
+        }],
         objects: vec![SceneObject {
             id: 1,
             mesh_id: 1,

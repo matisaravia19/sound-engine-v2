@@ -12,7 +12,12 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
         vertices: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
         indices: vec![],
     };
-    let material = Material::from_absorption(1, [0.2; 8], [0.0; 8]);
+    let material = Material {
+        id: 1,
+        reflection: [Complex::real(0.9); 8],
+        transmission: [Complex::ZERO; 8],
+        scattering: [0.0; 8],
+    };
     let object = SceneObject {
         id: 10,
         mesh_id: 1,

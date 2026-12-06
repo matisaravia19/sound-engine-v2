@@ -20,8 +20,8 @@ const ROOM_TOLERANCE_DB: f64 = 1.5;
 /// The slab passes little at 8 kHz, where its band picks up about 1 dB
 /// from its louder neighbour during synthesis.
 const TRANSMISSION_TOLERANCE_DB: f64 = 1.5;
-/// Absorption of the absorbing rooms' walls.
-const ROOM_ABSORPTION: f32 = 0.36;
+/// Reflection factor of the absorbing rooms' walls.
+const ROOM_REFLECTION: f32 = 0.8;
 
 pub(super) fn cases() -> Vec<Case> {
     let (source, listener) = (vec3(1.1, -0.3, 0.2), vec3(2.7, 0.8, -0.4));
@@ -32,13 +32,13 @@ pub(super) fn cases() -> Vec<Case> {
             "absorbing-plane",
             source,
             listener,
-            Surface::from_absorption([ROOM_ABSORPTION; BAND_COUNT]),
+            Surface::opaque([Complex::real(f64::from(ROOM_REFLECTION)); BAND_COUNT]),
         ),
         plane(
-            "plane-band-absorption",
+            "plane-band-reflection",
             source,
             listener,
-            Surface::from_absorption([0.05, 0.1, 0.2, 0.4, 0.6, 0.75, 0.9, 0.95]),
+            Surface::opaque([0.97, 0.95, 0.9, 0.77, 0.63, 0.5, 0.32, 0.22].map(Complex::real)),
         ),
         plane(
             "plane-reflection-phase",
@@ -81,7 +81,7 @@ pub(super) fn cases() -> Vec<Case> {
 /// One infinite-looking plane at `x = 0` of the given surface: the image
 /// takes its reflection.
 fn plane(name: &str, source: Vec3, listener: Vec3, surface: Surface) -> Case {
-    let mut scene = scene_from_walls(vec![quad_x(0.0, -80.0, 80.0, -80.0, 80.0)], 0.0);
+    let mut scene = scene_from_walls(vec![quad_x(0.0, -80.0, 80.0, -80.0, 80.0)], 1.0);
     scene.materials[0] = surface.material(1);
     let image = vec3(-source.x, source.y, source.z);
     let direct = f64::from(source.distance(listener));
@@ -144,10 +144,10 @@ fn parallel_planes(name: &str, rotation: Mat4) -> Case {
             quad_x(0.0, -80.0, 80.0, -80.0, 80.0),
             quad_x(LENGTH, -80.0, 80.0, -80.0, 80.0),
         ],
-        ROOM_ABSORPTION,
+        ROOM_REFLECTION,
     );
     scene.objects[0].transform = rotation;
-    let surface = Surface::from_absorption([ROOM_ABSORPTION; BAND_COUNT]);
+    let surface = Surface::opaque([Complex::real(f64::from(ROOM_REFLECTION)); BAND_COUNT]);
     LevelsCase {
         name: name.into(),
         group: "reflection",
@@ -175,11 +175,11 @@ fn rooms() -> [Case; 2] {
     let size = vec3(10.0, 8.0, 6.0);
     let (source, listener) = (vec3(2.1, 2.7, 2.2), vec3(7.4, 5.9, 3.8));
     let seconds = 16_384.0 / 48_000.0;
-    let surface = Surface::from_absorption([ROOM_ABSORPTION; BAND_COUNT]);
+    let surface = Surface::opaque([Complex::real(f64::from(ROOM_REFLECTION)); BAND_COUNT]);
     let absorbing = LevelsCase {
         name: "absorbing-room".into(),
         group: "reflection",
-        trace: Trace::new(shoebox_scene(size, ROOM_ABSORPTION), 6, seconds),
+        trace: Trace::new(shoebox_scene(size, ROOM_REFLECTION), 6, seconds),
         source,
         listener,
         exact: Box::new(move |bands| {
@@ -199,7 +199,7 @@ fn rooms() -> [Case; 2] {
     let rigid = LevelsCase {
         name: "rigid-room".into(),
         group: "reflection",
-        trace: Trace::new(shoebox_scene(size, 0.0), 30, seconds),
+        trace: Trace::new(shoebox_scene(size, 1.0), 30, seconds),
         source,
         listener,
         exact: Box::new(move |bands| {
@@ -256,5 +256,5 @@ fn solid_box(min: Vec3, max: Vec3) -> SceneDescription {
             ]
         })
         .collect();
-    scene_from_walls(walls, 0.0)
+    scene_from_walls(walls, 1.0)
 }

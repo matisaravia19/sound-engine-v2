@@ -1,10 +1,11 @@
 //! Ready-made room dividers (walls, doors, windows) from published
 //! measurements.
 //!
-//! Each preset takes the measured data quoted with it as they are, and the
-//! phases of a wall that moves as a mass ([`Material::mass_divider`]).
-//! Absorption counts what passes through, as in tables; where the measured
-//! absorption is below the transmitted share, it is raised to that share.
+//! Each preset takes the measured data quoted with it as they are: absorption
+//! (counting what passes through, as tables do; where it is below the
+//! transmitted share, it is raised to that share), transmission loss and
+//! scattering, the same at every angle. The phases are those of a wall that
+//! moves as a mass (see `divider`).
 //!
 //! Transmission loss: laboratory measurements in one-third octaves, turned
 //! into octaves by averaging the transmitted energy of the thirds measured
@@ -21,10 +22,18 @@
 //! Like every transmissive material, a preset needs a closed mesh: a wall is
 //! a box with some thickness.
 
-use super::types::{BandValues, Material, MaterialId};
+use super::types::{BandValues, Complex, Material, MaterialId};
+use std::f32::consts::FRAC_PI_2;
 
 /// A divider from its absorption and transmission loss in dB per octave band
-/// (63 Hz to 8 kHz), with mass-like phases.
+/// (63 Hz to 8 kHz), with the phases of a limp panel at normal incidence.
+///
+/// A panel moved as a whole by the pressure difference across it reflects
+/// `1 / (1 - j b)` and lets through `-j b / (1 - j b)`, for
+/// `b = 2 rho c / (omega m)`. Its transmitted energy, `b^2 / (1 + b^2)`, sets
+/// `b`, and with it both phases: `atan b` for the reflection and
+/// `atan b - PI / 2` for the transmission, which lags almost a quarter period
+/// behind for any heavy wall. The magnitudes stay the measured ones.
 fn divider(
     id: MaterialId,
     absorption: BandValues,
@@ -32,9 +41,21 @@ fn divider(
     scattering: BandValues,
 ) -> Material {
     let transmission = loss_db.map(|loss| 10.0_f32.powf(-loss / 10.0));
-    let absorption: BandValues =
-        std::array::from_fn(|band| absorption[band].max(transmission[band]));
-    Material::mass_divider(id, absorption, scattering, transmission)
+    Material {
+        id,
+        reflection: std::array::from_fn(|band| {
+            let absorption = absorption[band].max(transmission[band]);
+            let phase = (transmission[band] / (1.0 - transmission[band]))
+                .sqrt()
+                .atan();
+            Complex::from_polar((1.0 - absorption).sqrt(), phase)
+        }),
+        transmission: transmission.map(|tau| {
+            let phase = (tau / (1.0 - tau)).sqrt().atan() - FRAC_PI_2;
+            Complex::from_polar(tau.sqrt(), phase)
+        }),
+        scattering,
+    }
 }
 
 /// Scattering of the BRAS painted concrete and parquet surfaces.
@@ -128,3 +149,7 @@ impl Material {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/scene/presets.rs"]
+mod tests;

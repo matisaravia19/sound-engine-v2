@@ -59,7 +59,7 @@ fn few_rays() -> Case {
 
 /// A wall without diffraction edges removes the direct path completely.
 fn occlusion() -> Case {
-    let wall = scene_from_walls(vec![quad_x(0.0, -2.0, 2.0, -2.0, 2.0)], 1.0);
+    let wall = scene_from_walls(vec![quad_x(0.0, -2.0, 2.0, -2.0, 2.0)], 0.0);
     let trace = Trace::new(wall, 1, 0.05);
     let (source, listener) = (vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
     Case {

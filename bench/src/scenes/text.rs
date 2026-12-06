@@ -2,7 +2,8 @@
 
 use glam::{Mat4, Vec3};
 use sound_engine::scene::{
-    BAND_COUNT, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager, SceneObject,
+    BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager,
+    SceneObject,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -83,18 +84,18 @@ fn parse_scene_row(
 ) -> Result<(), String> {
     match fields {
         // Eight absorption values, then eight scattering values, from
-        // 62.5 Hz to 8 kHz.
+        // 62.5 Hz to 8 kHz: an opaque surface reflecting sqrt(1 - absorption)
+        // without a phase change, as absorption tables give no phase.
         ["material", id, values @ ..] if values.len() == 2 * BAND_COUNT => {
             let values = numbers::<{ 2 * BAND_COUNT }>(values)?;
-            let mut absorption = [0.0; BAND_COUNT];
             let mut scattering = [0.0; BAND_COUNT];
-            absorption.copy_from_slice(&values[..BAND_COUNT]);
             scattering.copy_from_slice(&values[BAND_COUNT..]);
-            scene.materials.push(Material::from_absorption(
-                material_id(id)?,
-                absorption,
+            scene.materials.push(Material {
+                id: material_id(id)?,
+                reflection: std::array::from_fn(|band| Complex::real((1.0 - values[band]).sqrt())),
+                transmission: [Complex::ZERO; BAND_COUNT],
                 scattering,
-            ));
+            });
         }
         ["tri", id, coordinates @ ..] => {
             let coordinates = numbers::<9>(coordinates)?;

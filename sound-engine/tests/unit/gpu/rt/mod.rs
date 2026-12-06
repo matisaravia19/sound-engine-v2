@@ -81,7 +81,12 @@ fn audit_scene_rebuilds_release_old_acceleration_structures() {
     scene
         .load(SceneDescription {
             meshes: vec![mesh.clone()],
-            materials: vec![Material::from_absorption(1, [0.2; 8], [0.0; 8])],
+            materials: vec![Material {
+                id: 1,
+                reflection: [Complex::real(0.9); 8],
+                transmission: [Complex::ZERO; 8],
+                scattering: [0.0; 8],
+            }],
             objects: vec![SceneObject {
                 id: 1,
                 mesh_id: 1,

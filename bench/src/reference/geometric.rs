@@ -63,17 +63,6 @@ impl Surface {
         Self::opaque([Complex::ONE; BAND_COUNT])
     }
 
-    /// A smooth, opaque surface from absorption, as
-    /// `Material::from_absorption` builds it.
-    pub fn from_absorption(absorption: [f32; BAND_COUNT]) -> Self {
-        let material = Material::from_absorption(0, absorption, [0.0; BAND_COUNT]);
-        Self {
-            reflection: material.reflection,
-            transmission: material.transmission,
-            scattering: material.scattering,
-        }
-    }
-
     /// A smooth object that reflects `reflection` and lets `transmission`
     /// through per octave.
     pub fn panel(reflection: [Complex; BAND_COUNT], transmission: [Complex; BAND_COUNT]) -> Self {

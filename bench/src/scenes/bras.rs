@@ -4,7 +4,7 @@
 use super::{PositionPair, edges, geometry, read_positions, read_scene};
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
-    BAND_CENTERS_HZ, BAND_COUNT, DiffractionEdge, Material, MeshAsset, SceneDescription,
+    BAND_CENTERS_HZ, BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription,
     SceneObject,
 };
 use std::io;
@@ -71,7 +71,7 @@ const PARTITION_HALF_THICKNESS: f32 = 0.0001;
 pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -> SceneDescription {
     // BRAS uses Z up. Positions.csv explicitly maps (X,Y,Z) to engine (X,Z,Y).
     let mut scene =
-        geometry::scene_from_walls(vec![geometry::quad_y(0.0, -20.0, 20.0, -20.0, 20.0)], 0.0);
+        geometry::scene_from_walls(vec![geometry::quad_y(0.0, -20.0, 20.0, -20.0, 20.0)], 1.0);
     let (walls, edges) = if matches!(setup, Setup::Partition) {
         // Thin-screen approximation of the 25 mm partition, with its edges on
         // the mid-plane. It is a closed box, as transmission requires, but
@@ -195,17 +195,26 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
     // block passes two walls: their cavity is ignored and they count as one
     // panel of their combined mass.
     let material = if !transmission {
-        Material::rigid(2)
+        Material {
+            id: 2,
+            reflection: [Complex::real(1.0); BAND_COUNT],
+            transmission: [Complex::ZERO; BAND_COUNT],
+            scattering: [0.0; BAND_COUNT],
+        }
     } else {
         let surface_density = if matches!(setup, Setup::Partition) {
             PARTITION_SURFACE_DENSITY
         } else {
             2.0 * BLOCK_WALL_SURFACE_DENSITY
         };
-        // Rigid faces: all it does not reflect passes through.
-        let transmission =
-            BAND_CENTERS_HZ.map(|frequency| limp_panel_transmission(surface_density, frequency));
-        Material::mass_divider(2, transmission, [0.0; BAND_COUNT], transmission)
+        let factors =
+            BAND_CENTERS_HZ.map(|frequency| limp_panel_factors(surface_density, frequency));
+        Material {
+            id: 2,
+            reflection: factors.map(|(reflection, _)| reflection),
+            transmission: factors.map(|(_, transmission)| transmission),
+            scattering: [0.0; BAND_COUNT],
+        }
     };
     scene.materials.push(material);
     scene.objects.push(SceneObject {
@@ -258,17 +267,22 @@ fn edge(
 /// Characteristic impedance of air `rho c` in kg/(m^2 s), at about 20 C.
 const AIR_IMPEDANCE: f64 = 413.0;
 
-/// Energy a limp panel of `surface_density` kg/m^2 lets through at
-/// `frequency_hz`, at normal incidence (the mass law):
-/// `1 / (1 + (omega m / (2 rho c))^2)`.
+/// Reflection and transmission factors of a limp panel of `surface_density`
+/// kg/m^2 at `frequency_hz`, at normal incidence: `1 / (1 - j b)` and
+/// `-j b / (1 - j b)` for `b = 2 rho c / (omega m)`.
 ///
 /// Opposite pressures on its faces push the panel as a whole, which moves
-/// its mass and radiates on the far side; the phases of both factors follow
-/// from this energy (see `Material::mass_divider`).
-fn limp_panel_transmission(surface_density: f32, frequency_hz: f32) -> f32 {
+/// its mass and radiates on the far side; it lags the pressure, so the sound
+/// let through lags too. Its faces are rigid: nothing is absorbed, and the
+/// transmitted energy, `b^2 / (1 + b^2)`, is the mass law.
+fn limp_panel_factors(surface_density: f32, frequency_hz: f32) -> (Complex, Complex) {
     let omega_mass = std::f64::consts::TAU * f64::from(frequency_hz) * f64::from(surface_density);
-    let ratio = omega_mass / (2.0 * AIR_IMPEDANCE);
-    (1.0 / (1.0 + ratio * ratio)) as f32
+    let b = 2.0 * AIR_IMPEDANCE / omega_mass;
+    // 1 / (1 - j b) = (1 + j b) / (1 + b^2).
+    let scale = 1.0 / (1.0 + b * b);
+    let reflection = Complex::new(scale as f32, (b * scale) as f32);
+    let transmission = Complex::new((b * b * scale) as f32, (-b * scale) as f32);
+    (reflection, transmission)
 }
 
 #[cfg(test)]

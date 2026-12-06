@@ -1,5 +1,4 @@
 use super::*;
-use sound_engine::scene::Material;
 
 const HEADER: &str = "case,sx,sy,sz,rx,ry,rz\n";
 const TRIANGLE: &str = "0 0 0 1 0 0 0 1 0";
@@ -29,7 +28,7 @@ fn scene_reader_preserves_large_identifiers_and_groups_triangles() {
     assert_eq!(scene.objects[1].material_id, 16_777_217);
     assert_eq!(
         scene.materials[0].reflection,
-        Material::from_absorption(1, [0.25; 8], [0.0; 8]).reflection
+        [Complex::real(0.75_f32.sqrt()); 8]
     );
 }
 
@@ -42,7 +41,7 @@ fn scene_reader_reads_per_band_materials() {
     let absorption = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
     assert_eq!(
         scene.materials[0].reflection,
-        Material::from_absorption(1, absorption, [0.0; 8]).reflection
+        absorption.map(|a: f32| Complex::real((1.0 - a).sqrt()))
     );
     assert_eq!(
         scene.materials[0].scattering,

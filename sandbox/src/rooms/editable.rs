@@ -6,7 +6,7 @@
 //! inside one box is never inside another.
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
-    DiffractionEdge, Material, MaterialId, MeshAsset, SceneDescription, SceneObject,
+    Complex, DiffractionEdge, Material, MaterialId, MeshAsset, SceneDescription, SceneObject,
 };
 
 const HALF_X: f32 = 8.0;
@@ -41,11 +41,11 @@ impl Surface {
     /// Name shown in the panel.
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Surface::Floor => "Piso",
-            Surface::Ceiling => "Techo",
-            Surface::Walls => "Paredes",
-            Surface::Divider => "Tabique",
-            Surface::Door => "Puerta",
+            Surface::Floor => "Floor",
+            Surface::Ceiling => "Ceiling",
+            Surface::Walls => "Walls",
+            Surface::Divider => "Divider",
+            Surface::Door => "Door",
         }
     }
 
@@ -58,17 +58,17 @@ impl Surface {
 /// Names of the materials every surface can take, indexed as [`material`].
 /// The first five are opaque; the rest are the engine's transmissive presets.
 pub(crate) const MATERIALS: [&str; 11] = [
-    "Generico (absorcion 0.18)",
-    "Rigido",
-    "Madera",
-    "Alfombra",
-    "Panel absorbente",
-    "Bloque de hormigon",
-    "Tabique de yeso",
-    "Puerta maciza",
-    "Puerta hueca",
-    "Ventana simple",
-    "Ventana doble",
+    "Generic (absorption 0.18)",
+    "Rigid",
+    "Wood",
+    "Carpet",
+    "Absorbing panel",
+    "Concrete block",
+    "Drywall",
+    "Solid door",
+    "Hollow door",
+    "Single glazing",
+    "Double glazing",
 ];
 
 /// Builds material `index` of [`MATERIALS`] with `id`. The opaque
@@ -77,19 +77,19 @@ pub(crate) const MATERIALS: [&str; 11] = [
 pub(crate) fn material(index: usize, id: MaterialId) -> Material {
     let scattering = [0.1; 8];
     match index {
-        0 => Material::from_absorption(id, [0.18; 8], [0.12; 8]),
-        1 => Material::rigid(id),
-        2 => Material::from_absorption(
+        0 => opaque(id, [0.18; 8], [0.12; 8]),
+        1 => opaque(id, [0.0; 8], [0.0; 8]),
+        2 => opaque(
             id,
             [0.40, 0.30, 0.20, 0.17, 0.15, 0.10, 0.10, 0.10],
             scattering,
         ),
-        3 => Material::from_absorption(
+        3 => opaque(
             id,
             [0.02, 0.02, 0.06, 0.14, 0.37, 0.60, 0.65, 0.65],
             scattering,
         ),
-        4 => Material::from_absorption(
+        4 => opaque(
             id,
             [0.10, 0.25, 0.70, 0.95, 0.95, 0.90, 0.90, 0.85],
             scattering,
@@ -100,6 +100,17 @@ pub(crate) fn material(index: usize, id: MaterialId) -> Material {
         8 => Material::hollow_wood_door(id),
         9 => Material::single_glazed_window(id),
         _ => Material::double_glazed_window(id),
+    }
+}
+
+/// An opaque surface reflecting `sqrt(1 - absorption)` per band without a
+/// phase change, as absorption tables give no phase.
+fn opaque(id: MaterialId, absorption: [f32; 8], scattering: [f32; 8]) -> Material {
+    Material {
+        id,
+        reflection: absorption.map(|a| Complex::real((1.0 - a).sqrt())),
+        transmission: [Complex::ZERO; 8],
+        scattering,
     }
 }
 

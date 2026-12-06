@@ -93,9 +93,8 @@ pub type BandComplex = [Complex; BAND_COUNT];
 /// from outside: the sound passes through on entering the object, and
 /// leaving it is free.
 ///
-/// [`Material::from_absorption`] and [`Material::new`] build a material from
-/// tabulated energy fractions and phases; `Material::concrete_block_wall` and
-/// the other presets give measured walls, doors and windows.
+/// `Material::concrete_block_wall` and the other presets give measured walls,
+/// doors and windows.
 #[derive(Debug, Clone)]
 pub struct Material {
     /// Application-provided material identifier.
