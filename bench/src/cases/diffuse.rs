@@ -14,7 +14,7 @@
 //! plane or box, and objects that only transmit.
 
 use super::arrivals::{banded_mirror, compare, in_arrival_windows};
-use crate::case::{Case, Context, Measurement, Trace};
+use crate::case::{Case, CaseScene, Context, Measurement, Trace};
 use crate::reference::geometric::{Frame, Layout, Surface, band_center_hz};
 use crate::reference::{Complex, SPEED_OF_SOUND};
 use glam::DVec3;
@@ -86,6 +86,10 @@ impl DiffuseCase {
             name: self.name.clone(),
             group: "diffuse",
             seeded: true,
+            scene: Some(CaseScene::new(
+                &trace,
+                vec![(self.source.as_vec3(), self.listener.as_vec3())],
+            )),
             run: Box::new(move |context| self.run(context, &trace)),
         }
     }

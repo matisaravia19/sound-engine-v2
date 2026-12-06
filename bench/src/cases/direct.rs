@@ -2,7 +2,7 @@
 
 use super::LevelsCase;
 use crate::analysis::Bands;
-use crate::case::{Case, Context, Measurement, Settings, Trace};
+use crate::case::{Case, CaseScene, Context, Measurement, Settings, Trace};
 use crate::reference::{Arrival, Complex, SPEED_OF_SOUND};
 use crate::scenes::geometry::{empty_scene, quad_x, scene_from_walls};
 use glam::{Vec3, vec3};
@@ -43,8 +43,9 @@ fn free_field(name: String, listener: Vec3) -> Case {
 /// The direct path does not depend on the ray count: 64 rays give the same
 /// response as the configured count.
 fn few_rays() -> Case {
-    let free_field = free_field("free-field-64-rays".into(), vec3(0.6, 0.0, 0.8));
+    let mut free_field = free_field("free-field-64-rays".into(), vec3(0.6, 0.0, 0.8));
     Case {
+        scene: free_field.scene.take(),
         run: Box::new(move |context| {
             let settings = Settings {
                 rays: 64,
@@ -60,9 +61,11 @@ fn few_rays() -> Case {
 fn occlusion() -> Case {
     let wall = scene_from_walls(vec![quad_x(0.0, -2.0, 2.0, -2.0, 2.0)], 1.0);
     let trace = Trace::new(wall, 1, 0.05);
+    let (source, listener) = (vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
     Case {
+        scene: Some(CaseScene::new(&trace, vec![(source, listener)])),
         run: Box::new(move |context| {
-            let ir = context.trace(&trace, vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0))?;
+            let ir = context.trace(&trace, source, listener)?;
             let energy = ir.iter().map(|v| f64::from(*v).powi(2)).sum();
             Ok(vec![Measurement::at_most("energy", "", energy, 0.0)])
         }),
@@ -104,5 +107,6 @@ fn header(name: &str) -> Case {
         group: "direct",
         seeded: true,
         run: Box::new(|_| Ok(Vec::new())),
+        scene: None,
     }
 }

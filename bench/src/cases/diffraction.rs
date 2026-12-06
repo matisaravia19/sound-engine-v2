@@ -7,7 +7,7 @@
 
 use super::{LevelsCase, level_errors};
 use crate::analysis::{Bands, Levels};
-use crate::case::{Case, Measurement, Trace};
+use crate::case::{Case, CaseScene, Measurement, Trace};
 use crate::reference::wedge::Wedge;
 use glam::{Vec3, vec3};
 use sound_engine::scene::{BAND_CENTERS_HZ, BAND_COUNT};
@@ -166,6 +166,10 @@ fn walk(name: String, wedge: Wedge, source: Vec3, receivers: Vec<Vec3>) -> Case 
         name,
         group: "diffraction",
         seeded: true,
+        scene: Some(CaseScene::new(
+            &trace,
+            receivers.iter().map(|&r| (source, r)).collect(),
+        )),
         run: Box::new(move |context| {
             let bands = Bands::new();
             let exact = exact.get_or_init(|| {
@@ -219,6 +223,7 @@ fn reciprocity(wedge: Wedge, a: Vec3, b: Vec3) -> Case {
         name: "corner270-reciprocity".into(),
         group: "diffraction",
         seeded: true,
+        scene: Some(CaseScene::new(&trace, vec![(a, b), (b, a)])),
         run: Box::new(move |context| {
             let bands = Bands::new();
             let exact = exact.get_or_init(|| bands.exact(&wedge.exact(a, b)));

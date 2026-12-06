@@ -17,7 +17,7 @@ mod perf;
 mod reflection;
 
 use crate::analysis::{Bands, Levels};
-use crate::case::{Case, Context, Measurement, Trace};
+use crate::case::{Case, CaseScene, Context, Measurement, Trace};
 use glam::Vec3;
 use sound_engine::scene::BAND_CENTERS_HZ;
 use std::cell::OnceCell;
@@ -59,6 +59,10 @@ impl LevelsCase {
             name: self.name.clone(),
             group: self.group,
             seeded: true,
+            scene: Some(CaseScene::new(
+                &self.trace,
+                vec![(self.source, self.listener)],
+            )),
             run: Box::new(move |context: &Context| {
                 let bands = Bands::new();
                 let exact = exact.get_or_init(|| (self.exact)(&bands));
@@ -108,3 +112,7 @@ pub(crate) fn level_errors(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/cases/mod.rs"]
+mod tests;

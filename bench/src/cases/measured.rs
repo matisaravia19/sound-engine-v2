@@ -12,7 +12,7 @@
 //! checked.
 
 use super::Case;
-use crate::case::{Context, Measurement, Settings, Trace};
+use crate::case::{CaseScene, Context, Measurement, Settings, Trace};
 use crate::scenes::PositionPair;
 use crate::scenes::bras::read_setup;
 use sound_engine::core::config::AirConditions;
@@ -93,6 +93,13 @@ fn setup_case(
         name,
         group: "measured",
         seeded: true,
+        scene: Some(CaseScene::new(
+            &trace,
+            pairs
+                .iter()
+                .map(|(pair, _)| (pair.source, pair.listener))
+                .collect(),
+        )),
         run: Box::new(move |context| {
             let measured: &Vec<[f64; 12]> = measured_levels.get_or_init(|| {
                 pairs

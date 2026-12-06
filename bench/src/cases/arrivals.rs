@@ -19,7 +19,7 @@
 //! image path's angle. Cases where this shows set `angle_limited_below_hz`:
 //! their lower bands are reported, not checked.
 
-use crate::case::{Case, Context, Measurement, Settings, Trace};
+use crate::case::{Case, CaseScene, Context, Measurement, Settings, Trace};
 use crate::reference::geometric::{Frame, Images, Layout, Surface, band_center_hz};
 use crate::reference::{Complex, SPEED_OF_SOUND};
 use glam::{DQuat, DVec3};
@@ -149,6 +149,10 @@ impl ArrivalCase {
             name: self.name.clone(),
             group: "arrivals",
             seeded: true,
+            scene: Some(CaseScene::new(
+                &trace,
+                vec![(self.source.as_vec3(), self.listener.as_vec3())],
+            )),
             run: Box::new(move |context| self.run(context, &trace)),
         }
     }
@@ -789,7 +793,7 @@ fn air() -> Case {
 
 /// `case` run with its settings changed by `change`.
 fn with_settings(name: &str, case: ArrivalCase, change: fn(&mut Settings)) -> Case {
-    let inner = ArrivalCase {
+    let mut inner = ArrivalCase {
         name: name.into(),
         ..case
     }
@@ -798,6 +802,7 @@ fn with_settings(name: &str, case: ArrivalCase, change: fn(&mut Settings)) -> Ca
         name: inner.name.clone(),
         group: inner.group,
         seeded: true,
+        scene: inner.scene.take(),
         run: Box::new(move |context| {
             let mut settings = context.settings.clone();
             change(&mut settings);

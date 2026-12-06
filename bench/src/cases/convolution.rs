@@ -30,6 +30,7 @@ fn case(name: &str, run: fn(&Context) -> SoundResult<Vec<Measurement>>) -> Case 
         group: "convolution",
         seeded: false,
         run: Box::new(run),
+        scene: None,
     }
 }
 

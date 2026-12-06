@@ -55,6 +55,7 @@ fn case(
         group: "perf",
         seeded: false,
         run: Box::new(run),
+        scene: None,
     }
 }
 

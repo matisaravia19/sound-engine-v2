@@ -137,6 +137,28 @@ pub struct Case {
     pub seeded: bool,
     /// The measurement.
     pub run: CaseFn,
+    /// What the case traces, for viewing it; `None` for cases that trace
+    /// no scene, such as the convolution and timing cases.
+    pub scene: Option<CaseScene>,
+}
+
+/// The scene a case traces and the source/listener pairs it traces it at.
+#[derive(Clone)]
+pub struct CaseScene {
+    /// The traced scene.
+    pub description: SceneDescription,
+    /// Source and listener positions in meters, in trace order.
+    pub pairs: Vec<(Vec3, Vec3)>,
+}
+
+impl CaseScene {
+    /// The scene of `trace`, traced at `pairs`.
+    pub fn new(trace: &Trace, pairs: Vec<(Vec3, Vec3)>) -> Self {
+        Self {
+            description: trace.scene.clone(),
+            pairs,
+        }
+    }
 }
 
 /// A trace a case asks for.
