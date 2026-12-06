@@ -91,9 +91,30 @@ pub type BandComplex = [Complex; BAND_COUNT];
 /// counter-clockwise seen from outside: the sound passes through on entering
 /// the object, and leaving it is free.
 ///
-/// See [`Material::from_absorption`], [`Material::limp_panel`] and
-/// [`Material::partition`] for building
-/// one from tabulated values.
+/// In each admittance, the real part is loss: how much of the motion turns
+/// into heat; it must not be negative. The imaginary part is how the
+/// surface moves without losing energy: negative like a mass, which lags the
+/// pressure, positive like a spring, which leads it. So, per band:
+///
+/// - even real part: how much the faces absorb. For a real admittance the
+///   random-incidence absorption is 0.016 at 0.002, 0.073 at 0.01, 0.30 at
+///   0.05, 0.49 at 0.1, and peaks at 0.95 at 0.64; larger values absorb less
+///   again.
+/// - even imaginary part: the faces' springiness or mass; it changes the
+///   phase of the reflection and how absorption varies with angle. Tables do
+///   not give it, so it is usually zero.
+/// - odd real part: the loss while the whole wall moves, which includes the
+///   faces' own; usually equal to the even real part.
+/// - odd imaginary part: how easily the whole wall moves, which is what lets
+///   sound through. A wall that moves as a mass `m` (kg/m^2) at angular
+///   frequency `omega` has `-2 rho c / (omega m)`
+///   ([`limp_panel_admittance`](super::limp_panel_admittance)). With hard
+///   faces, `-0.1` gives a random-incidence transmission loss of 13 dB,
+///   `-0.01` 30 dB, `-0.001` 49 dB: about 17 dB more per factor of ten.
+///
+/// [`Material::from_absorption`] builds an opaque surface from tabulated
+/// absorption; `Material::concrete_block_wall` and the other presets give
+/// measured walls, doors and windows.
 #[derive(Debug, Clone)]
 pub struct Material {
     /// Application-provided material identifier.

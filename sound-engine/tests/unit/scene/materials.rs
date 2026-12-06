@@ -42,11 +42,23 @@ fn builders_set_both_admittances() {
     let opaque = Material::from_absorption(4, [0.3; BAND_COUNT], [0.2; BAND_COUNT]);
     assert_eq!(opaque.even_admittance, opaque.odd_admittance);
     assert_eq!(opaque.scattering, [0.2; BAND_COUNT]);
+}
 
-    let panel = Material::limp_panel(5, 12.0, [0.1; BAND_COUNT], [0.0; BAND_COUNT]);
-    for band in 0..BAND_COUNT {
-        let (even, odd) = (panel.even_admittance[band], panel.odd_admittance[band]);
-        assert_eq!(even.re, odd.re);
-        assert!(odd.im < 0.0 && even.im == 0.0);
+#[test]
+fn presets_are_passive_mass_like_dividers() {
+    for preset in [
+        Material::concrete_block_wall(5),
+        Material::drywall_wall(5),
+        Material::solid_wood_door(5),
+        Material::hollow_wood_door(5),
+        Material::single_glazed_window(5),
+        Material::double_glazed_window(5),
+    ] {
+        for band in 0..BAND_COUNT {
+            let (even, odd) = (preset.even_admittance[band], preset.odd_admittance[band]);
+            assert!(even.re >= 0.0 && even.im == 0.0);
+            assert_eq!(even.re, odd.re);
+            assert!(odd.im < 0.0);
+        }
     }
 }

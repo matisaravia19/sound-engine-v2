@@ -416,12 +416,11 @@ fn overflowing_edge_directions_cannot_enter_or_replace_scene_state() {
 
 #[test]
 fn load_accepts_a_transmissive_panel() {
-    // Differing admittances make a material transmissive; a lossless panel
-    // (purely imaginary odd admittance) is valid.
+    // Differing admittances make a material transmissive.
     SceneStore::new()
         .load(SceneDescription {
             meshes: vec![mesh(1)],
-            materials: vec![Material::limp_panel(1, 10.0, [0.0; 8], [0.0; 8])],
+            materials: vec![Material::drywall_wall(1)],
             objects: vec![object(10, 1)],
             diffraction_edges: Vec::new(),
         })

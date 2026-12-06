@@ -11,12 +11,8 @@ const WALL_HEIGHT: f32 = 3.0;
 const WALL_THICKNESS: f32 = 0.25;
 const DOOR_HALF_WIDTH: f32 = 1.0;
 const ROOF_THICKNESS: f32 = 0.2;
-/// Surface density of the divider wall, in kg/m^2: a single light partition
-/// sheet, so the wall leaks bass but blocks treble. As a limp panel it loses
-/// 6 dB per octave and lags the incident pressure, at every angle.
-const PARTITION_SURFACE_DENSITY: f32 = 10.0;
-/// Random-incidence absorption shared by all room surfaces, including the
-/// divider's faces.
+/// Random-incidence absorption shared by the room surfaces; the divider is a
+/// drywall preset, which leaks bass but blocks treble.
 const WALL_ABSORPTION: f32 = 0.18;
 
 /// Display geometry and acoustic edge definitions for the editable room.
@@ -210,12 +206,7 @@ pub(super) fn scene_description(scene: &PlaygroundScene) -> SceneDescription {
         meshes: vec![scene.acoustic_mesh.asset(1), scene.partition_mesh.asset(2)],
         materials: vec![
             Material::from_absorption(1, [WALL_ABSORPTION; 8], [0.12; 8]),
-            Material::limp_panel(
-                2,
-                PARTITION_SURFACE_DENSITY,
-                [WALL_ABSORPTION; 8],
-                [0.12; 8],
-            ),
+            Material::drywall_wall(2),
         ],
         objects: vec![
             SceneObject {

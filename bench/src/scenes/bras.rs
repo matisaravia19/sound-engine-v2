@@ -1,7 +1,10 @@
 //! BRAS RS5/RS6 geometry, matching the measured-reference benchmark.
 use super::geometry;
 use glam::{Mat4, Vec3, vec3};
-use sound_engine::scene::{DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject};
+use sound_engine::scene::{
+    BAND_CENTERS_HZ, BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription,
+    SceneObject, limp_panel_admittance,
+};
 /// Measured geometry used by the RS5 and RS6 comparisons.
 #[derive(Clone, Copy)]
 pub enum Setup {
@@ -158,7 +161,15 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
         } else {
             2.0 * BLOCK_WALL_SURFACE_DENSITY
         };
-        Material::limp_panel(2, surface_density, [0.0; 8], [0.0; 8])
+        // Rigid faces (zero even admittance); the odd one is the panel's
+        // motion as a mass.
+        Material {
+            id: 2,
+            even_admittance: [Complex::ZERO; BAND_COUNT],
+            odd_admittance: BAND_CENTERS_HZ
+                .map(|frequency| limp_panel_admittance(surface_density, frequency)),
+            scattering: [0.0; BAND_COUNT],
+        }
     };
     scene.materials.push(material);
     scene.objects.push(SceneObject {

@@ -2,12 +2,11 @@
 //!
 //! Tables give energy fractions without phase, averaged over every angle of
 //! incidence, so they do not determine an admittance. These builders add the
-//! simplest assumptions that do, and state them: a locally reacting surface
-//! with a real admittance for absorption, and a limp mass for a panel.
+//! simplest assumption that does, and state it: a locally reacting surface
+//! with a real admittance. Transmissive dividers come ready-made in
+//! `presets`, or set both admittances directly.
 
-use super::types::{
-    BAND_CENTERS_HZ, BAND_COUNT, BandComplex, BandValues, Complex, Material, MaterialId,
-};
+use super::types::{BAND_COUNT, BandComplex, BandValues, Complex, Material, MaterialId};
 use std::f64::consts::TAU;
 
 /// Characteristic impedance of air `rho c` in kg/(m^2 s), at about 20 C.
@@ -97,31 +96,6 @@ impl Material {
     /// [`admittance_from_absorption`].
     pub fn from_absorption(id: MaterialId, absorption: BandValues, scattering: BandValues) -> Self {
         Self::opaque(id, absorption.map(admittance_from_absorption), scattering)
-    }
-
-    /// A limp panel of `surface_density` kg/m^2 whose faces absorb as
-    /// [`Material::from_absorption`] would, without what the panel lets
-    /// through. The faces give way to every pressure, and the panel only to
-    /// opposite ones, so the face admittance is the even one and the odd one
-    /// adds the panel's motion ([`limp_panel_admittance`]). It must be a
-    /// closed mesh, as every transmissive material.
-    pub fn limp_panel(
-        id: MaterialId,
-        surface_density: f32,
-        absorption: BandValues,
-        scattering: BandValues,
-    ) -> Self {
-        let faces = absorption.map(admittance_from_absorption);
-        let odd = std::array::from_fn(|band| {
-            let panel = limp_panel_admittance(surface_density, BAND_CENTERS_HZ[band]);
-            Complex::new(faces[band].re + panel.re, faces[band].im + panel.im)
-        });
-        Self {
-            id,
-            even_admittance: faces,
-            odd_admittance: odd,
-            scattering,
-        }
     }
 }
 
