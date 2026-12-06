@@ -7,8 +7,8 @@ use raylib::prelude::*;
 
 const PANEL_WIDTH: f32 = 380.0;
 const MARGIN: f32 = 12.0;
-const ROW: f32 = 26.0;
-const TEXT_SIZE: i32 = 16;
+const ROW: f32 = 23.0;
+const TEXT_SIZE: i32 = 15;
 
 /// Something the user asked for.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -148,15 +148,16 @@ pub(super) fn panel(
     let mut focus = -1;
     // The extended list takes any number of items; the `;`-joined one
     // stops at raygui's split limit.
-    let chosen = d.gui_list_view_ex(
-        row(8.0),
+    // raygui reports the choice through `active`; -1 means none.
+    d.gui_list_view_ex(
+        row(7.0),
         view.rooms.iter(),
         &mut focus,
         &mut state.room_scroll,
         &mut active,
     );
-    if chosen >= 0 && chosen as usize != view.room {
-        actions.push(Action::SelectRoom(chosen as usize));
+    if active >= 0 && active as usize != view.room {
+        actions.push(Action::SelectRoom(active as usize));
     }
 
     if let Some((name, index, count)) = view.pair {
@@ -178,14 +179,14 @@ pub(super) fn panel(
         .map(|(i, p)| format!("{}: {:.1}, {:.1}, {:.1}", i + 1, p.x, p.y, p.z))
         .collect();
     let mut active = view.selected as i32;
-    let chosen = d.gui_list_view(
-        row(3.0),
+    d.gui_list_view(
+        row(2.0),
         &labels.join(";"),
         &mut state.source_scroll,
         &mut active,
     );
-    if chosen >= 0 && chosen as usize != view.selected {
-        actions.push(Action::SelectSource(chosen as usize));
+    if active >= 0 && active as usize != view.selected {
+        actions.push(Action::SelectSource(active as usize));
     }
     let buttons = row(1.0);
     if d.gui_button(half(buttons, false), "Agregar") {
@@ -193,6 +194,31 @@ pub(super) fn panel(
     }
     if d.gui_button(half(buttons, true), "Quitar") {
         actions.push(Action::RemoveSource);
+    }
+
+    d.gui_label(row(1.0), "Audio y vista");
+    for (label, value, action) in [
+        (
+            "Acustica de la sala",
+            view.acoustics,
+            Action::SetAcoustics as fn(bool) -> Action,
+        ),
+        ("Mostrar aristas", view.show_edges, Action::SetShowEdges),
+    ] {
+        let mut bounds = row(1.0);
+        bounds.width = bounds.height;
+        let mut checked = value;
+        d.gui_check_box(bounds, label, &mut checked);
+        if checked != value {
+            actions.push(action(checked));
+        }
+    }
+    let buttons = row(1.0);
+    if d.gui_button(half(buttons, false), "Reproducir") {
+        actions.push(Action::Play);
+    }
+    if d.gui_button(half(buttons, true), "Detener") {
+        actions.push(Action::Stop);
     }
 
     if let Some(room) = view.editable {
@@ -236,30 +262,6 @@ pub(super) fn panel(
         }
     }
 
-    d.gui_label(row(1.0), "Audio y vista");
-    for (label, value, action) in [
-        (
-            "Acustica de la sala",
-            view.acoustics,
-            Action::SetAcoustics as fn(bool) -> Action,
-        ),
-        ("Mostrar aristas", view.show_edges, Action::SetShowEdges),
-    ] {
-        let mut bounds = row(1.0);
-        bounds.width = bounds.height;
-        let mut checked = value;
-        d.gui_check_box(bounds, label, &mut checked);
-        if checked != value {
-            actions.push(action(checked));
-        }
-    }
-    let buttons = row(1.0);
-    if d.gui_button(half(buttons, false), "Reproducir") {
-        actions.push(Action::Play);
-    }
-    if d.gui_button(half(buttons, true), "Detener") {
-        actions.push(Action::Stop);
-    }
     actions
 }
 
