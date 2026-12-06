@@ -1,11 +1,16 @@
 //! Ready-made room dividers (walls, doors, windows) from published
 //! measurements.
 //!
-//! Each preset takes the measured data quoted with it as they are: absorption
-//! (counting what passes through, as tables do; where it is below the
-//! transmitted share, it is raised to that share), transmission loss and
-//! scattering, the same at every angle. The phases are those of a wall that
-//! moves as a mass (see `divider`).
+//! Each preset writes out its factors per octave band (63 Hz to 8 kHz). The
+//! reflection is real, `sqrt(1 - absorption)`, where the absorption counts
+//! what passes through, as tables do; where the quoted absorption is below
+//! the transmitted share, it is raised to that share. The transmission is
+//! `-j sqrt(tau)`, for the transmitted energy `tau = 10^(-loss / 10)` of the
+//! quoted transmission loss: a quarter period behind, as the mass law gives
+//! for a heavy wall. With the two a quarter period apart,
+//! `|R + T|^2 = |R - T|^2 = |R|^2 + |T|^2 <= 1`, so the divider is passive
+//! whichever side the sound comes from. Values are rounded down to keep that
+//! bound.
 //!
 //! Transmission loss: laboratory measurements in one-third octaves, turned
 //! into octaves by averaging the transmitted energy of the thirds measured
@@ -23,37 +28,19 @@
 //! a box with some thickness.
 
 use super::types::{BandValues, Complex, Material, MaterialId};
-use std::f32::consts::FRAC_PI_2;
 
-/// A divider from its absorption and transmission loss in dB per octave band
-/// (63 Hz to 8 kHz), with the phases of a limp panel at normal incidence.
-///
-/// A panel moved as a whole by the pressure difference across it reflects
-/// `1 / (1 - j b)` and lets through `-j b / (1 - j b)`, for
-/// `b = 2 rho c / (omega m)`. Its transmitted energy, `b^2 / (1 + b^2)`, sets
-/// `b`, and with it both phases: `atan b` for the reflection and
-/// `atan b - PI / 2` for the transmission, which lags almost a quarter period
-/// behind for any heavy wall. The magnitudes stay the measured ones.
+/// A divider that reflects `reflection` and lets through
+/// `-j transmission`, both magnitudes per octave band.
 fn divider(
     id: MaterialId,
-    absorption: BandValues,
-    loss_db: BandValues,
+    reflection: BandValues,
+    transmission: BandValues,
     scattering: BandValues,
 ) -> Material {
-    let transmission = loss_db.map(|loss| 10.0_f32.powf(-loss / 10.0));
     Material {
         id,
-        reflection: std::array::from_fn(|band| {
-            let absorption = absorption[band].max(transmission[band]);
-            let phase = (transmission[band] / (1.0 - transmission[band]))
-                .sqrt()
-                .atan();
-            Complex::from_polar((1.0 - absorption).sqrt(), phase)
-        }),
-        transmission: transmission.map(|tau| {
-            let phase = (tau / (1.0 - tau)).sqrt().atan() - FRAC_PI_2;
-            Complex::from_polar(tau.sqrt(), phase)
-        }),
+        reflection: reflection.map(Complex::real),
+        transmission: transmission.map(|magnitude| Complex::new(0.0, -magnitude)),
         scattering,
     }
 }
@@ -72,8 +59,14 @@ impl Material {
     pub fn concrete_block_wall(id: MaterialId) -> Self {
         divider(
             id,
-            [0.035, 0.035, 0.036, 0.039, 0.041, 0.044, 0.046, 0.049],
-            [33.6, 35.6, 37.9, 44.4, 49.9, 56.8, 61.7, 61.7],
+            // Absorption 0.035, 0.035, 0.036, 0.039, 0.041, 0.044, 0.046, 0.049;
+            // loss 33.6, 35.6, 37.9, 44.4, 49.9, 56.8, 61.7, 61.7 dB.
+            [
+                0.9823, 0.9823, 0.9818, 0.9803, 0.9792, 0.9777, 0.9767, 0.9751,
+            ],
+            [
+                0.0209, 0.0166, 0.0127, 0.00603, 0.0032, 0.00145, 0.000822, 0.000822,
+            ],
             SMOOTH_SCATTERING,
         )
     }
@@ -87,8 +80,14 @@ impl Material {
     pub fn drywall_wall(id: MaterialId) -> Self {
         divider(
             id,
-            [0.039, 0.021, 0.046, 0.052, 0.052, 0.056, 0.058, 0.078],
-            [17.8, 13.0, 26.7, 43.3, 53.8, 39.5, 45.2, 53.3],
+            // Absorption 0.039, 0.021 (raised to 0.050), 0.046, 0.052, 0.052, 0.056,
+            // 0.058, 0.078; loss 17.8, 13.0, 26.7, 43.3, 53.8, 39.5, 45.2, 53.3 dB.
+            [
+                0.9803, 0.9746, 0.9767, 0.9736, 0.9736, 0.9715, 0.9705, 0.9602,
+            ],
+            [
+                0.129, 0.2238, 0.0462, 0.00684, 0.00204, 0.0106, 0.0055, 0.00216,
+            ],
             [0.05, 0.05, 0.05, 0.05, 0.07, 0.09, 0.13, 0.19],
         )
     }
@@ -101,8 +100,12 @@ impl Material {
     pub fn solid_wood_door(id: MaterialId) -> Self {
         divider(
             id,
-            [0.064, 0.047, 0.039, 0.037, 0.058, 0.139, 0.178, 0.173],
-            [20.0, 22.8, 27.0, 28.8, 26.2, 25.6, 29.2, 35.0],
+            // Absorption 0.064, 0.047, 0.039, 0.037, 0.058, 0.139, 0.178, 0.173;
+            // loss 20.0, 22.8, 27.0, 28.8, 26.2, 25.6, 29.2, 35.0 dB.
+            [
+                0.9674, 0.9762, 0.9803, 0.9813, 0.9705, 0.9279, 0.9066, 0.9093,
+            ],
+            [0.1, 0.0724, 0.0447, 0.0363, 0.049, 0.0525, 0.0347, 0.0178],
             SMOOTH_SCATTERING,
         )
     }
@@ -115,8 +118,12 @@ impl Material {
     pub fn hollow_wood_door(id: MaterialId) -> Self {
         divider(
             id,
-            [0.064, 0.047, 0.039, 0.037, 0.058, 0.139, 0.178, 0.173],
-            [13.0, 12.8, 14.6, 17.0, 17.5, 22.6, 28.2, 30.0],
+            // Absorption 0.064, 0.047 (raised to 0.052), 0.039, 0.037, 0.058, 0.139,
+            // 0.178, 0.173; loss 13.0, 12.8, 14.6, 17.0, 17.5, 22.6, 28.2, 30.0 dB.
+            [
+                0.9674, 0.9734, 0.9803, 0.9813, 0.9705, 0.9279, 0.9066, 0.9093,
+            ],
+            [0.224, 0.229, 0.186, 0.141, 0.133, 0.0741, 0.0389, 0.0316],
             SMOOTH_SCATTERING,
         )
     }
@@ -129,8 +136,14 @@ impl Material {
     pub fn single_glazed_window(id: MaterialId) -> Self {
         divider(
             id,
-            [0.126, 0.102, 0.082, 0.059, 0.071, 0.123, 0.093, 0.116],
-            [24.0, 22.2, 22.5, 25.8, 28.8, 33.2, 26.5, 31.0],
+            // Absorption 0.126, 0.102, 0.082, 0.059, 0.071, 0.123, 0.093, 0.116;
+            // loss 24.0, 22.2, 22.5, 25.8, 28.8, 33.2, 26.5, 31.0 dB.
+            [
+                0.9348, 0.9476, 0.9581, 0.9700, 0.9638, 0.9364, 0.9523, 0.9402,
+            ],
+            [
+                0.0631, 0.0776, 0.075, 0.0513, 0.0363, 0.0219, 0.0473, 0.0282,
+            ],
             GLASS_SCATTERING,
         )
     }
@@ -143,8 +156,14 @@ impl Material {
     pub fn double_glazed_window(id: MaterialId) -> Self {
         divider(
             id,
-            [0.126, 0.102, 0.082, 0.059, 0.071, 0.123, 0.093, 0.116],
-            [28.0, 25.0, 22.6, 30.8, 36.6, 35.2, 38.3, 46.0],
+            // Absorption 0.126, 0.102, 0.082, 0.059, 0.071, 0.123, 0.093, 0.116;
+            // loss 28.0, 25.0, 22.6, 30.8, 36.6, 35.2, 38.3, 46.0 dB.
+            [
+                0.9348, 0.9476, 0.9581, 0.9700, 0.9638, 0.9364, 0.9523, 0.9402,
+            ],
+            [
+                0.0398, 0.0562, 0.0741, 0.0288, 0.0148, 0.0174, 0.0122, 0.00501,
+            ],
             GLASS_SCATTERING,
         )
     }

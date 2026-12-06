@@ -562,7 +562,9 @@ fn grid(frame: Frame, min: DVec3, max: DVec3, n: usize) -> Vec<DVec3> {
 /// material: the direct sound takes each one's factor once.
 fn panels() -> Vec<Case> {
     // A lossy panel that lets more through at high frequencies, and a nearly
-    // lossless one that lets most through around its middle bands.
+    // lossless one that lets most through around its middle bands. A
+    // lossless panel stays passive only with its transmission a quarter
+    // period away from its reflection.
     let first = Surface::panel(
         polar([0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3], [0.1; 8]),
         polar(
@@ -570,14 +572,12 @@ fn panels() -> Vec<Case> {
             [-1.5, -1.4, -1.2, -1.0, -0.8, -0.6, -0.4, -0.2],
         ),
     );
+    let second_phase = [0.2, 0.3, -0.5, -0.9, -1.1, -0.9, -0.5, -0.2];
     let second = Surface::panel(
-        polar(
-            [0.99, 0.95, 0.8, 0.6, 0.5, 0.6, 0.8, 0.95],
-            [0.2, 0.3, -0.5, -0.9, -1.1, -0.9, -0.5, -0.2],
-        ),
+        polar([0.99, 0.95, 0.8, 0.6, 0.5, 0.6, 0.8, 0.95], second_phase),
         polar(
             [0.1, 0.3, 0.6, 0.8, 0.85, 0.8, 0.6, 0.3],
-            [1.4, 1.2, -1.0, -0.7, -0.5, -0.7, -1.0, -1.3],
+            second_phase.map(|phase| phase - std::f64::consts::FRAC_PI_2),
         ),
     );
     let (source, listener) = (DVec3::new(-3.0, 0.2, 0.1), DVec3::new(3.0, -0.3, 0.4));

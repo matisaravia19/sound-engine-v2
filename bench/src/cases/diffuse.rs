@@ -268,14 +268,15 @@ fn lambert_behind_slab() -> Case {
 /// across it (through the box and off its sides).
 fn transmissive_box() -> [Case; 2] {
     let mut layout = Layout::default();
-    // Absorbing faces on a wall that lets less through as frequency rises.
+    // Absorbing faces on a wall that lets less through as frequency rises,
+    // a quarter period behind, which keeps it passive from both sides.
     let surface = layout.surface(Surface {
         scattering: [1.0; 8],
         ..Surface::panel(
             polar([0.6, 0.65, 0.7, 0.72, 0.74, 0.76, 0.78, 0.8], [0.0; 8]),
             polar(
                 [0.6, 0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1],
-                [-0.6, -0.8, -1.0, -1.2, -1.3, -1.4, -1.5, -1.5],
+                [-std::f64::consts::FRAC_PI_2; 8],
             ),
         )
     });

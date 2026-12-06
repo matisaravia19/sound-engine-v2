@@ -85,7 +85,9 @@ pub type BandComplex = [Complex; BAND_COUNT];
 /// of incidence, with phases under the `exp(j omega t)` convention. Their
 /// squared magnitudes are energy fractions: `|R|^2 = 1 - absorption`, where
 /// absorption counts what passes through as tables do, and
-/// `|T|^2 = transmission`, so `|R|^2 + |T|^2 <= 1`. Of the reflected energy,
+/// `|T|^2 = transmission`. The surface is the same from either side and must
+/// not give back more energy than arrives on both: `|R + T| <= 1` and
+/// `|R - T| <= 1`, which also bounds `|R|^2 + |T|^2`. Of the reflected energy,
 /// the share `scattering` leaves diffusely (Lambert) and the rest specularly.
 ///
 /// A surface with a nonzero transmission factor in any band is transmissive,

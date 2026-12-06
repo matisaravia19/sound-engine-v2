@@ -326,7 +326,7 @@ fn apply_updates_can_add_replace_and_remove_diffraction_edges() {
 fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
     // Scattering outside [0, 1], non-finite factors and factors that give
     // back more energy than arrives are all rejected.
-    let cases: [(usize, f32); 9] = [
+    let cases: [(usize, f32); 10] = [
         (0, -0.01),
         (0, 1.01),
         (0, f32::NAN),
@@ -335,6 +335,7 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
         (1, f32::INFINITY),
         (2, f32::NEG_INFINITY),
         (3, 0.7),
+        (3, 0.3),
         (3, f32::NAN),
     ];
     for (field, value) in cases {
@@ -350,6 +351,8 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
             1 => material.reflection[3].re = value,
             2 => material.transmission[2].im = value,
             // Reflection carries 0.81 of the energy; 0.7^2 more is too much.
+            // A real 0.3 keeps |R|^2 + |T|^2 at 0.9, but sound arriving on
+            // both faces in phase gets back |0.9 + 0.3|^2 = 1.44.
             _ => material.transmission[5].re = value,
         }
         let mut store = populated_store();

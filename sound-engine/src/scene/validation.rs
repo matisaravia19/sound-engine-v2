@@ -1,6 +1,6 @@
 //! Validation of authored records before scene storage or incremental replacement.
 
-use super::types::{DiffractionEdge, Material, MeshAsset};
+use super::types::{Complex, DiffractionEdge, Material, MeshAsset};
 use crate::core::error::{SoundError, SoundResult};
 
 /// Checks complete triangle data and valid indices before storing a mesh.
@@ -11,12 +11,19 @@ pub(super) fn validate_mesh(mesh: &MeshAsset) -> SoundResult<()> {
     )
 }
 
-/// Tolerance on `|R|^2 + |T|^2 <= 1`, for factors built in single precision
-/// from fractions that sum to one.
+/// Tolerance on `|R + T|^2 <= 1` and `|R - T|^2 <= 1`, for factors built in
+/// single precision from fractions that sum to one.
 const ENERGY_TOLERANCE: f32 = 1.0e-5;
 
 /// Checks finite scattering in the unit interval and finite factors that do
-/// not give back more energy than arrives: `|R|^2 + |T|^2 <= 1` per band.
+/// not give back more energy than arrives.
+///
+/// A material is the same seen from either side, so per band it scatters
+/// with the two-port matrix `[[R, T], [T, R]]`. Sound arriving on both faces
+/// in phase meets `R + T`, and in opposition `R - T`; any other arrival is a
+/// mix of the two. The material is passive when neither gives back more than
+/// arrives. Their average is `|R|^2 + |T|^2`, which alone would let a real
+/// `R` and `T` with `|R|^2 + |T|^2 = 1` return `(|R| + |T|)^2 > 1`.
 pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
     if material
         .scattering
@@ -29,11 +36,21 @@ pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
         )));
     }
     for (reflection, transmission) in material.reflection.iter().zip(&material.transmission) {
-        let energy = reflection.norm_sqr() + transmission.norm_sqr();
-        if !energy.is_finite() || energy > 1.0 + ENERGY_TOLERANCE {
+        let in_phase = Complex::new(
+            reflection.re + transmission.re,
+            reflection.im + transmission.im,
+        );
+        let opposed = Complex::new(
+            reflection.re - transmission.re,
+            reflection.im - transmission.im,
+        );
+        let passive = [in_phase, opposed].iter().all(|factor| {
+            let energy = factor.norm_sqr();
+            energy.is_finite() && energy <= 1.0 + ENERGY_TOLERANCE
+        });
+        if !passive {
             return Err(SoundError::invalid_argument(format!(
-                "Material {} reflection and transmission must be finite and carry at most the \
-                 arriving energy",
+                "Material {} reflection and transmission must be finite and keep |R + T| and |R - T| at most 1",
                 material.id
             )));
         }
