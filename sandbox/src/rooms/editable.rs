@@ -71,9 +71,7 @@ pub(crate) const MATERIALS: [&str; 10] = [
 ];
 
 /// Builds material `index` of [`MATERIALS`] with `id`. They are made up to
-/// show one effect each, not taken from real surfaces. Whatever passes
-/// through lags a quarter period behind the reflection, which keeps every
-/// material passive.
+/// show one effect each, not taken from real surfaces.
 pub(crate) fn material(index: usize, id: MaterialId) -> Material {
     // Share of the energy let through, per band from 62.5 Hz to 8 kHz.
     let bass = [1.0, 0.9, 0.6, 0.3, 0.1, 0.0, 0.0, 0.0];
@@ -99,7 +97,7 @@ pub(crate) fn material(index: usize, id: MaterialId) -> Material {
 }
 
 /// A material that reflects the energy share `reflected` and lets
-/// `transmitted` through per band, a quarter period behind, absorbing the
+/// `transmitted` through per band, without a phase change, absorbing the
 /// rest; `scattering` of the reflection leaves diffusely.
 fn from_shares(
     id: MaterialId,
@@ -110,7 +108,7 @@ fn from_shares(
     Material {
         id,
         reflection: reflected.map(|share| Complex::real(share.sqrt())),
-        transmission: transmitted.map(|share| Complex::new(0.0, -share.sqrt())),
+        transmission: transmitted.map(|share| Complex::real(share.sqrt())),
         scattering: [scattering; BAND_COUNT],
     }
 }
