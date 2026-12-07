@@ -1,6 +1,6 @@
 //! Controls: the keys of fly mode, the side panel, and the status lines.
 //! Both turn input into [`Action`]s, which the app applies after drawing.
-use crate::rooms::editable::{EditableRoom, Surface};
+use crate::rooms::editable::{EditableRoom, MATERIALS, Surface};
 use glam::Vec3;
 use raylib::consts::{GuiControl, GuiDefaultProperty, GuiListViewProperty};
 use raylib::prelude::*;
@@ -71,13 +71,11 @@ pub(super) struct PanelView<'a> {
     pub show_edges: bool,
 }
 
-/// Scroll positions and choices the panel keeps between frames.
+/// Scroll positions the panel's lists keep between frames.
 #[derive(Default)]
 pub(super) struct PanelState {
     room_scroll: i32,
     source_scroll: i32,
-    /// Index into [`Surface::ALL`] of the surface whose parameters are shown.
-    surface: i32,
 }
 
 /// Keys available in both modes, and those only flying uses.
@@ -291,80 +289,28 @@ pub(super) fn panel(
             bounds.width = bounds.height;
             d.gui_check_box(bounds, label, value);
         }
-        let bounds = row(1.0);
-        d.gui_label(
-            Rectangle {
-                width: 80.0,
-                ..bounds
-            },
-            "Surface",
-        );
-        let labels: Vec<&str> = Surface::ALL.iter().map(|surface| surface.label()).collect();
-        d.gui_combo_box(
-            Rectangle {
-                x: bounds.x + 84.0,
-                width: bounds.width - 84.0,
-                ..bounds
-            },
-            &labels.join(";"),
-            &mut state.surface,
-        );
-        let surface = &mut edited.materials[state.surface as usize];
-        // Transmission counts as absorbed, so its slider stops at the
-        // absorption.
-        let absorption = surface.absorption;
-        for (label, value, min, max, unit) in [
-            ("Absorption", &mut surface.absorption, 0.0, 1.0, ""),
-            (
-                "Transmission",
-                &mut surface.transmission,
-                0.0,
-                absorption,
-                "",
-            ),
-            ("Scattering", &mut surface.scattering, 0.0, 1.0, ""),
-            (
-                "Refl. phase",
-                &mut surface.reflection_phase,
-                -180.0,
-                180.0,
-                " deg",
-            ),
-            (
-                "Trans. phase",
-                &mut surface.transmission_phase,
-                -180.0,
-                180.0,
-                " deg",
-            ),
-        ] {
+        let materials = MATERIALS.join(";");
+        for surface in Surface::ALL {
             let bounds = row(1.0);
             d.gui_label(
                 Rectangle {
-                    width: 110.0,
+                    width: 80.0,
                     ..bounds
                 },
-                label,
+                surface.label(),
             );
-            let precision = if unit.is_empty() {
-                2
-            } else {
-                0
-            };
-            d.gui_slider_bar(
+            let mut choice = edited.materials[surface as usize] as i32;
+            d.gui_combo_box(
                 Rectangle {
-                    x: bounds.x + 114.0,
-                    width: bounds.width - 114.0 - 64.0,
+                    x: bounds.x + 84.0,
+                    width: bounds.width - 84.0,
                     ..bounds
                 },
-                "",
-                &format!("{value:.precision$}{unit}"),
-                value,
-                min,
-                max,
+                &materials,
+                &mut choice,
             );
+            edited.materials[surface as usize] = choice as usize;
         }
-        surface.transmission = surface.transmission.min(surface.absorption);
         if edited != room {
             actions.push(Action::EditRoom(edited));
         }

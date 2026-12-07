@@ -2,7 +2,7 @@ use super::*;
 use sound_engine::scene::SceneManager;
 
 #[test]
-fn every_setting_and_passive_surface_gives_a_valid_scene() {
+fn every_setting_and_material_gives_a_valid_scene() {
     let base = EditableRoom::new(1.25);
     for bits in 0..32 {
         let room = EditableRoom {
@@ -15,26 +15,14 @@ fn every_setting_and_passive_surface_gives_a_valid_scene() {
         };
         SceneManager::new().load(room.description()).unwrap();
     }
-    // Extreme shares at any phases a quarter period apart stay passive.
-    for (absorption, transmission, scattering) in
-        [(0.0, 0.0, 0.0), (1.0, 1.0, 1.0), (0.5, 0.5, 0.3)]
-    {
-        for phase in [-180.0, -45.0, 0.0, 90.0] {
-            let surface = SurfaceMaterial {
-                absorption,
-                transmission,
-                scattering,
-                reflection_phase: phase,
-                transmission_phase: phase - 90.0,
-            };
-            let room = EditableRoom {
-                ceiling: true,
-                door_closed: true,
-                materials: [surface; 5],
-                ..base
-            };
-            SceneManager::new().load(room.description()).unwrap();
-        }
+    for index in 0..MATERIALS.len() {
+        let room = EditableRoom {
+            ceiling: true,
+            door_closed: true,
+            materials: [index; 5],
+            ..base
+        };
+        SceneManager::new().load(room.description()).unwrap();
     }
 }
 
