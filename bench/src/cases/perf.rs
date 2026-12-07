@@ -14,8 +14,7 @@ use glam::{DVec3, Mat4, Vec3, vec3};
 use sound_engine::acoustics::IrSample;
 use sound_engine::auralization::{AuralizationEngine, PlaySoundRequest, SoundAsset};
 use sound_engine::core::config::{
-    AcousticsConfig, AirConditions, AuralizationConfig, EngineConfig, IrCacheConfig,
-    OutputChannels, SoundConfig,
+    AcousticsConfig, AuralizationConfig, EngineConfig, IrCacheConfig, OutputChannels, SoundConfig,
 };
 use sound_engine::core::error::SoundResult;
 use sound_engine::scene::{
@@ -249,7 +248,7 @@ fn voice_updates(channels: OutputChannels) -> Case {
                 max_bounces: 0,
                 minimum_throughput: 0.0,
                 sampling_seed: context.seed,
-                air: Some(AirConditions::STANDARD),
+                air_absorption: true,
                 band_count: context.settings.bands,
             },
             cache: IrCacheConfig::default(),

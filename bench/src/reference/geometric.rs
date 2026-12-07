@@ -34,7 +34,7 @@ pub fn octaves(band: usize, count: usize) -> Range<usize> {
 }
 
 /// Centre in hertz of band `band` of `count`: the geometric mean of its
-/// octave centres, as the tracer uses for air absorption.
+/// octave centres.
 pub fn band_center_hz(band: usize, count: usize) -> f64 {
     let octaves = octaves(band, count);
     f64::from(BAND_CENTERS_HZ[octaves.start]) * 2_f64.powf(0.5 * (octaves.len() - 1) as f64)

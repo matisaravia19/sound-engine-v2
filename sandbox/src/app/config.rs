@@ -1,6 +1,6 @@
 //! Default audio and acoustic budgets for interactive playback.
 use sound_engine::core::config::{
-    AcousticsConfig, AirConditions, AuralizationConfig, EngineConfig, IrCacheConfig,
+    AcousticsConfig, AuralizationConfig, EngineConfig, IrCacheConfig,
     OutputChannels, SoundConfig,
 };
 
@@ -25,7 +25,7 @@ fn engine_config(sample_rate: u32) -> EngineConfig {
             max_bounces: 3,
             minimum_throughput: 1.0e-6,
             sampling_seed: 0,
-            air: Some(AirConditions::STANDARD),
+            air_absorption: true,
             band_count: 8,
         },
         cache: IrCacheConfig::default(),

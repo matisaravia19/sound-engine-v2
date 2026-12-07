@@ -79,7 +79,7 @@ fn direct_engine(gpu: &VkBackend, cache: IrCacheConfig) -> AcousticsEngine {
                 max_bounces: 0,
                 minimum_throughput: 0.0,
                 sampling_seed: 0,
-                air: None,
+                air_absorption: false,
                 band_count: 8,
             },
             head_model: Default::default(),

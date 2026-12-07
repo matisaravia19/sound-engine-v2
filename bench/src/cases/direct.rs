@@ -3,10 +3,9 @@
 use super::LevelsCase;
 use crate::analysis::Bands;
 use crate::case::{Case, CaseScene, Context, Measurement, Settings, Trace};
-use crate::reference::{Arrival, Complex, SPEED_OF_SOUND};
+use crate::reference::{Arrival, Complex, SPEED_OF_SOUND, air};
 use crate::scenes::geometry::{empty_scene, quad_x, scene_from_walls};
 use glam::{Vec3, vec3};
-use sound_engine::core::config::AirConditions;
 use std::f64::consts::PI;
 
 /// A direct path deposits one exact sample: only rounding remains.
@@ -74,11 +73,12 @@ fn occlusion() -> Case {
 }
 
 /// Twenty meters of standard air: the ISO 9613-1 attenuation varies inside
-/// each band, while the tracer applies its value at the band centre.
+/// each band, while the tracer applies its tabulated value at the octave
+/// centre.
 fn air_absorption() -> Case {
     let distance = 20.0;
     let mut trace = Trace::new(empty_scene(), 0, 0.1);
-    trace.air = Some(AirConditions::STANDARD);
+    trace.air_absorption = true;
     LevelsCase {
         name: "air-20m".into(),
         group: "direct",
@@ -88,8 +88,7 @@ fn air_absorption() -> Case {
         exact: Box::new(move |bands: &Bands| {
             bands.levels(|frequency, _| {
                 let k = 2.0 * PI * frequency / SPEED_OF_SOUND;
-                let decibels =
-                    AirConditions::STANDARD.attenuation_db_per_meter(frequency) * distance;
+                let decibels = air::standard_db_per_meter(frequency) * distance;
                 let gain = 10_f64.powf(-decibels / 20.0);
                 Complex::from_polar(gain / distance, -k * distance)
             })

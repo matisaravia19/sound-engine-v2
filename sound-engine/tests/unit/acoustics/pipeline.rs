@@ -16,7 +16,7 @@ fn test_config() -> AcousticPipelineConfig {
             max_bounces: 0,
             minimum_throughput: 0.0,
             sampling_seed: 0,
-            air: None,
+            air_absorption: false,
             band_count: 8,
         },
         head_model: crate::core::config::HeadModelConfig::default(),
@@ -268,4 +268,16 @@ fn push_constants_match_shader_layout() {
         std::mem::offset_of!(ListenerTracePushConstants, ray_offset),
         84
     );
+}
+
+#[test]
+fn air_absorption_of_a_band_averages_its_octaves_in_energy_per_meter() {
+    // 100 dB/km take a tenth of a decibel per meter, ln(10)/100 nepers of energy.
+    let per_meter = |decibels_per_km: f32| decibels_per_km / 1.0e4 * std::f32::consts::LN_10;
+    for (octave, &decibels_per_km) in AIR_ATTENUATION_DB_PER_KM.iter().enumerate() {
+        let expected = per_meter(decibels_per_km);
+        assert!((air_energy_absorption(octave..octave + 1) / expected - 1.0).abs() < 1.0e-6);
+    }
+    let mean = AIR_ATTENUATION_DB_PER_KM.iter().sum::<f32>() / 8.0;
+    assert!((air_energy_absorption(0..8) / per_meter(mean) - 1.0).abs() < 1.0e-6);
 }

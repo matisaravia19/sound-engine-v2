@@ -4,7 +4,7 @@ use super::synthesis::GpuSynthesis;
 use crate::acoustics::{AcousticPipelineConfig, AcousticQuery, GpuIrSnapshot, IrSnapshot};
 use crate::core::config::OutputChannels;
 use crate::core::error::SoundResult;
-use crate::core::units::SPEED_OF_SOUND_METERS_PER_SECOND;
+use crate::core::units::{AIR_ATTENUATION_DB_PER_KM, SPEED_OF_SOUND_METERS_PER_SECOND};
 use crate::gpu::backend::VkBackend;
 use crate::gpu::compute::BufferBarrierSpec;
 use crate::gpu::memory::BufferHandle;
@@ -278,9 +278,9 @@ impl AcousticPipeline {
         let scene_ms = started.elapsed().as_secs_f64() * 1000.0;
 
         let mut air_absorption = [0.0; crate::scene::BAND_COUNT];
-        if let Some(air) = self.config.tracing.air {
+        if self.config.tracing.air_absorption {
             for (band, absorption) in air_absorption[..self.bands.count()].iter_mut().enumerate() {
-                *absorption = air.energy_absorption_at(self.bands.center_hz(band));
+                *absorption = air_energy_absorption(self.bands.octaves(band));
             }
         }
         let mut constants = ListenerTracePushConstants {
@@ -390,6 +390,16 @@ impl AcousticPipeline {
         }
         Ok(())
     }
+}
+
+/// Energy absorption of air per meter over the octaves of one traced band:
+/// the mean of their tabulated attenuations, as materials are averaged over
+/// merged octaves, converted from decibels per kilometer to the `m` of
+/// `exp(-m d)`.
+fn air_energy_absorption(octaves: std::ops::Range<usize>) -> f32 {
+    let count = octaves.len() as f32;
+    let decibels_per_km = AIR_ATTENUATION_DB_PER_KM[octaves].iter().sum::<f32>() / count;
+    decibels_per_km / 1000.0 * std::f32::consts::LN_10 / 10.0
 }
 
 fn load_shader(

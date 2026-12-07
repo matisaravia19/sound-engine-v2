@@ -4,6 +4,7 @@
 //! its closed form or from a converged quadrature, so a disagreement points
 //! at the tracer, not at shared code.
 
+pub mod air;
 pub mod btm;
 pub mod geometric;
 pub mod images;

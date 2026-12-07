@@ -15,7 +15,6 @@ use super::Case;
 use crate::case::{CaseScene, Context, Measurement, Settings, Trace};
 use crate::scenes::PositionPair;
 use crate::scenes::bras::read_setup;
-use sound_engine::core::config::AirConditions;
 use std::cell::OnceCell;
 use std::f64::consts::PI;
 use std::io;
@@ -67,7 +66,7 @@ pub fn cases(directory: &Path) -> io::Result<Vec<Case>> {
         // The trace only needs to cover the window and the source advance.
         let seconds = (window + advance + 1) as f64 / f64::from(SAMPLE_RATE);
         let mut trace = Trace::new(scene, bounces, seconds);
-        trace.air = Some(AirConditions::STANDARD);
+        trace.air_absorption = true;
         cases.push(setup_case(
             name.to_owned(),
             trace,

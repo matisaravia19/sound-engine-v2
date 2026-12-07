@@ -12,12 +12,13 @@
 //! other bands are reported.
 
 use crate::case::{Case, CaseScene, Context, Measurement, Settings, Trace};
-use crate::reference::geometric::{Frame, Images, Layout, Surface, band_center_hz};
+use crate::reference::air;
+use crate::reference::geometric::{Frame, Images, Layout, Surface, band_center_hz, octaves};
 use crate::reference::{Complex, SPEED_OF_SOUND};
 use glam::{DQuat, DVec3};
 use sound_engine::acoustics::BandResponse;
-use sound_engine::core::config::AirConditions;
 use sound_engine::core::error::SoundResult;
+use sound_engine::scene::BAND_CENTERS_HZ;
 use std::ops::RangeInclusive;
 
 /// Response length in seconds, long enough for a 200 m path.
@@ -74,7 +75,8 @@ struct ArrivalCase {
     /// sound arrives everywhere) and lets each arrival be off by the
     /// diffuse sound expected in its window.
     stray: Option<f64>,
-    air: Option<AirConditions>,
+    /// Whether air absorbs sound.
+    air_absorption: bool,
 }
 
 impl ArrivalCase {
@@ -93,7 +95,7 @@ impl ArrivalCase {
             bounces,
             tolerance: TOLERANCE,
             stray: Some(STRAY),
-            air: None,
+            air_absorption: false,
         }
     }
 
@@ -125,7 +127,7 @@ impl ArrivalCase {
 
     fn into_case(self) -> Case {
         let mut trace = Trace::new(self.layout.description(), self.bounces, SECONDS);
-        trace.air = self.air;
+        trace.air_absorption = self.air_absorption;
         Case {
             name: self.name.clone(),
             group: "arrivals",
@@ -149,12 +151,23 @@ impl ArrivalCase {
             SPEED_OF_SOUND * SECONDS - 1.0,
             band_count,
         );
-        if let Some(air) = self.air {
+        if self.air_absorption {
+            // A band of several octaves takes their mean attenuation, as
+            // materials are averaged over merged octaves.
+            let absorption: Vec<f64> = (0..band_count)
+                .map(|band| {
+                    let octaves = octaves(band, band_count);
+                    let count = octaves.len() as f64;
+                    let decibels: f64 = octaves
+                        .map(|octave| {
+                            air::standard_db_per_meter(f64::from(BAND_CENTERS_HZ[octave]))
+                        })
+                        .sum();
+                    decibels / count * std::f64::consts::LN_10 / 10.0
+                })
+                .collect();
             for image in &mut images.arrivals {
-                for (band, value) in image.amplitude.iter_mut().enumerate() {
-                    let m = f64::from(
-                        air.energy_absorption_at(band_center_hz(band, band_count) as f32),
-                    );
+                for (value, m) in image.amplitude.iter_mut().zip(&absorption) {
                     *value = *value * (-0.5 * m * image.length).exp();
                 }
             }
@@ -727,7 +740,7 @@ fn air() -> Case {
         DVec3::new(25.0, -4.0, 4.0),
         1,
     );
-    case.air = Some(AirConditions::STANDARD);
+    case.air_absorption = true;
     case.tolerance(LOW_BAND_TOLERANCE).into_case()
 }
 

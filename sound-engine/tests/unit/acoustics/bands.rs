@@ -33,23 +33,6 @@ fn neighbouring_octaves_merge_into_contiguous_groups() {
 }
 
 #[test]
-fn centres_are_the_geometric_mean_of_the_merged_octaves() {
-    for (band, &center) in BAND_CENTERS_HZ.iter().enumerate() {
-        assert_eq!(TracedBands::OCTAVES.center_hz(band), center);
-    }
-    for count in 1..=8 {
-        let bands = TracedBands::new(count).unwrap();
-        for band in 0..bands.count() {
-            let octaves = &BAND_CENTERS_HZ[bands.octaves(band)];
-            let mean = (octaves.iter().map(|c| f64::from(c.ln())).sum::<f64>()
-                / octaves.len() as f64)
-                .exp();
-            assert!((f64::from(bands.center_hz(band)) / mean - 1.0).abs() < 1.0e-5);
-        }
-    }
-}
-
-#[test]
 fn crossovers_lie_on_octave_edges_between_bands() {
     for band in 1..OCTAVE_COUNT {
         let edge = (BAND_CENTERS_HZ[band - 1] * BAND_CENTERS_HZ[band]).sqrt();

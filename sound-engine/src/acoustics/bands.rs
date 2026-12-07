@@ -61,14 +61,6 @@ impl TracedBands {
         band * OCTAVE_COUNT / self.count..(band + 1) * OCTAVE_COUNT / self.count
     }
 
-    /// Centre of a band in hertz: the geometric mean of the octave centres
-    /// it covers. Octave centres double, so it lies half an octave above the
-    /// first per further octave.
-    pub(crate) fn center_hz(self, band: usize) -> f32 {
-        let octaves = self.octaves(band);
-        BAND_CENTERS_HZ[octaves.start] * 2_f32.powf(0.5 * (octaves.len() - 1) as f32)
-    }
-
     /// Frequency in hertz between band `band - 1` and band `band`: the edge
     /// between the octaves on either side, half an octave below the first
     /// octave centre of `band`.

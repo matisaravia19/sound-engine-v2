@@ -19,7 +19,7 @@ fn preflight_config() -> EngineConfig {
             max_bounces: 0,
             minimum_throughput: 0.0,
             sampling_seed: 7,
-            air: None,
+            air_absorption: false,
             band_count: 8,
         },
         cache: IrCacheConfig::default(),
@@ -358,7 +358,7 @@ fn scalar_updates_preserve_pressure_and_refresh_all_voices() {
             max_bounces: 2,
             minimum_throughput: 0.0,
             sampling_seed: 7,
-            air: None,
+            air_absorption: false,
             band_count: 8,
         },
         cache: IrCacheConfig {

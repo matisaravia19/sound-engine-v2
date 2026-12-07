@@ -4,7 +4,7 @@ use glam::Vec3;
 use sound_engine::acoustics::{
     AcousticPipeline, AcousticPipelineConfig, AcousticQuery, BandResponse,
 };
-use sound_engine::core::config::{AcousticsConfig, AirConditions, OutputChannels, SoundConfig};
+use sound_engine::core::config::{AcousticsConfig, OutputChannels, SoundConfig};
 use sound_engine::core::error::{SoundError, SoundResult};
 use sound_engine::gpu::backend::VkBackend;
 use sound_engine::scene::{SceneDescription, SceneManager};
@@ -170,8 +170,8 @@ pub struct Trace {
     pub bounces: u32,
     /// Impulse-response length in seconds.
     pub seconds: f64,
-    /// Atmospheric absorption, if any.
-    pub air: Option<AirConditions>,
+    /// Whether air absorbs sound.
+    pub air_absorption: bool,
 }
 
 impl Trace {
@@ -181,7 +181,7 @@ impl Trace {
             scene,
             bounces,
             seconds,
-            air: None,
+            air_absorption: false,
         }
     }
 }
@@ -288,7 +288,7 @@ impl<'a> Context<'a> {
         scene.load(scene_description)?;
         let bounces = settings.bounces.unwrap_or(trace.bounces);
         let samples = (trace.seconds * f64::from(settings.sample_rate)).ceil() as u32;
-        let key = (bounces, samples, trace.air.is_some());
+        let key = (bounces, samples, trace.air_absorption);
         let mut pipelines = self.pipelines.borrow_mut();
         let pipeline = match pipelines.entry(key) {
             Entry::Occupied(entry) => entry.into_mut(),
@@ -304,7 +304,7 @@ impl<'a> Context<'a> {
                         max_bounces: bounces,
                         minimum_throughput: 0.0,
                         sampling_seed: self.seed,
-                        air: trace.air,
+                        air_absorption: trace.air_absorption,
                         band_count: settings.bands,
                     },
                     head_model: Default::default(),
