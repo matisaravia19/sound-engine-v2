@@ -38,54 +38,14 @@ pub const BAND_CENTERS_HZ: [f32; BAND_COUNT] =
 /// One coefficient per octave band of [`BAND_CENTERS_HZ`].
 pub type BandValues = [f32; BAND_COUNT];
 
-/// A complex number in single precision.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Complex {
-    /// Real part.
-    pub re: f32,
-    /// Imaginary part.
-    pub im: f32,
-}
-
-impl Complex {
-    /// Zero.
-    pub const ZERO: Self = Self::new(0.0, 0.0);
-
-    /// `re + j im`.
-    pub const fn new(re: f32, im: f32) -> Self {
-        Self {
-            re,
-            im,
-        }
-    }
-
-    /// A real number.
-    pub const fn real(re: f32) -> Self {
-        Self::new(re, 0.0)
-    }
-
-    /// `magnitude exp(j phase)`.
-    pub fn from_polar(magnitude: f32, phase: f32) -> Self {
-        Self::new(magnitude * phase.cos(), magnitude * phase.sin())
-    }
-
-    /// Squared magnitude `re^2 + im^2`.
-    pub fn norm_sqr(self) -> f32 {
-        self.re * self.re + self.im * self.im
-    }
-}
-
-/// One complex value per octave band of [`BAND_CENTERS_HZ`].
-pub type BandComplex = [Complex; BAND_COUNT];
-
 /// Acoustic material parameters referenced by scene objects.
 ///
-/// Per octave band, a surface reflects the complex pressure factor
+/// Per octave band, a surface reflects the signed pressure factor
 /// `reflection` and lets `transmission` through, both the same at every angle
-/// of incidence, with phases under the `exp(j omega t)` convention. Their
-/// squared magnitudes are energy fractions: `|R|^2 = 1 - absorption`, where
-/// absorption counts what passes through as tables do, and
-/// `|T|^2 = transmission`, so `|R|^2 + |T|^2 <= 1`. Of the reflected energy,
+/// of incidence. A negative factor inverts the pressure, as a
+/// pressure-release surface does. Their squares are energy fractions:
+/// `R^2 = 1 - absorption`, where absorption counts what passes through as
+/// tables do, and `T^2 = transmission`, so `R^2 + T^2 <= 1`. Of the reflected energy,
 /// the share `scattering` leaves diffusely (Lambert) and the rest specularly.
 ///
 /// A surface with a nonzero transmission factor in any band is transmissive,
@@ -97,12 +57,12 @@ pub struct Material {
     /// Application-provided material identifier.
     pub id: MaterialId,
     /// Pressure factor of the whole reflection (specular and diffuse parts)
-    /// per octave band: `|R|^2 = 1 - absorption`, at the reflection's phase.
-    pub reflection: BandComplex,
+    /// per octave band: `R^2 = 1 - absorption`, negative if it inverts.
+    pub reflection: BandValues,
     /// Pressure factor of passing through per octave band, applied once on
-    /// entering the object: `|T|^2 = transmission`, at its phase. Zero makes
-    /// the surface opaque.
-    pub transmission: BandComplex,
+    /// entering the object: `T^2 = transmission`, negative if it inverts.
+    /// Zero makes the surface opaque.
+    pub transmission: BandValues,
     /// Fraction in `[0, 1]` per octave band of the reflected energy scattered
     /// diffusely (Lambert); the remainder reflects specularly.
     pub scattering: BandValues,

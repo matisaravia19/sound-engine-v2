@@ -10,14 +10,6 @@ use crate::core::error::{SoundError, SoundResult};
 use crate::scene::{BAND_CENTERS_HZ, BAND_COUNT as OCTAVE_COUNT};
 use std::ops::Range;
 
-/// Part of a deposited amplitude holding its real values.
-#[cfg(test)]
-pub(crate) const AMPLITUDE_REAL: usize = 0;
-
-/// Part of a deposited amplitude holding its imaginary values.
-#[cfg(test)]
-pub(crate) const AMPLITUDE_IMAGINARY: usize = 1;
-
 /// Output channels stored per sample; mono uses only the first.
 pub(crate) const AMPLITUDE_CHANNELS: usize = 2;
 
@@ -71,10 +63,11 @@ impl TracedBands {
 
 /// Layout of the band table the tracer fills and synthesis transforms.
 ///
-/// Each ear and band owns one row of complex values in time order, so the
-/// rows go straight into a batched FFT. A row is longer than the IR: the
-/// band blending in synthesis spreads every arrival a little both ways in
-/// time, and the zero tail gives that spread room before it wraps around.
+/// Each band owns one row of complex values in time order, the left ear in
+/// the real part and the right ear in the imaginary part, so the rows go
+/// straight into a batched FFT. A row is longer than the IR: the band
+/// blending in synthesis spreads every arrival a little both ways in time,
+/// and the zero tail gives that spread room before it wraps around.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BandRows {
     bands: TracedBands,
@@ -112,25 +105,25 @@ impl BandRows {
         self.row_length
     }
 
-    /// Rows in the table: one per ear and band.
+    /// Rows in the table: one per band.
     pub(crate) fn row_count(self) -> usize {
-        AMPLITUDE_CHANNELS * self.bands.count
+        self.bands.count
     }
 
     /// Floats in the whole table.
     pub(crate) fn value_count(self) -> usize {
-        self.row_count() * self.row_length * 2
+        self.row_count() * self.row_length * AMPLITUDE_CHANNELS
     }
 
     /// Index of one float, matching `amplitudeIndex` in the shaders.
-    pub(crate) fn index(self, sample: usize, channel: usize, part: usize, band: usize) -> usize {
-        ((channel * self.bands.count + band) * self.row_length + sample) * 2 + part
+    pub(crate) fn index(self, sample: usize, channel: usize, band: usize) -> usize {
+        (band * self.row_length + sample) * AMPLITUDE_CHANNELS + channel
     }
 }
 
 /// Band amplitudes of one trace, before synthesis turns them into an IR.
 ///
-/// For every IR sample, output channel and traced band it holds the complex
+/// For every IR sample, output channel and traced band it holds the
 /// pressure that arrived in that sample, so single arrivals can be compared
 /// with exact solutions band by band. It is a host copy, independent of the
 /// pipeline that traced it.
@@ -161,16 +154,15 @@ impl BandResponse {
         self.rows.sample_count()
     }
 
-    /// Real and imaginary pressure that arrived in `sample` on `channel`
-    /// (0 is left or mono, 1 right) in `band`.
-    pub fn amplitude(&self, sample: usize, channel: usize, band: usize) -> (f32, f32) {
+    /// Pressure that arrived in `sample` on `channel` (0 is left or mono,
+    /// 1 right) in `band`.
+    pub fn amplitude(&self, sample: usize, channel: usize, band: usize) -> f32 {
         assert!(
             sample < self.sample_count()
                 && channel < AMPLITUDE_CHANNELS
                 && band < self.band_count()
         );
-        let index = self.rows.index(sample, channel, 0, band);
-        (self.values[index], self.values[index + 1])
+        self.values[self.rows.index(sample, channel, band)]
     }
 }
 
@@ -191,17 +183,10 @@ impl BandResponse {
         &self.values
     }
 
-    /// Adds `value` to one part of one band value.
-    pub(crate) fn add(
-        &mut self,
-        sample: usize,
-        channel: usize,
-        part: usize,
-        band: usize,
-        value: f32,
-    ) {
+    /// Adds `value` to one band of one channel.
+    pub(crate) fn add(&mut self, sample: usize, channel: usize, band: usize, value: f32) {
         assert!(sample < self.rows.sample_count);
-        let index = self.rows.index(sample, channel, part, band);
+        let index = self.rows.index(sample, channel, band);
         self.values[index] += value;
     }
 }

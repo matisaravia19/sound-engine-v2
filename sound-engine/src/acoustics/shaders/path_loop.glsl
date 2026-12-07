@@ -11,7 +11,7 @@ struct ListenerPath {
     vec3 direction;
     // Launch direction, used for listener-space panning.
     vec3 listener_direction;
-    // Complex pressure per band, starting at one; excludes the 4*PI/N measure.
+    // Signed pressure per band, starting at one; excludes the 4*PI/N measure.
     BandAmplitude amplitude;
     // Acoustic length from the listener to `vertex`.
     float distance;
@@ -147,7 +147,7 @@ void settleBend(inout ListenerPath path) {
 }
 
 // Connects a surface hit to the source through both parts of its response:
-// the specular Fresnel window, at the mirror path's length and phase, and the
+// the specular Fresnel window, at the mirror path's length with R's sign, and the
 // Lambert lobe, sqrt(s cos / PI) |R| / d, at its own route's length with a
 // random sign. The lobe starts a disordered wave, so it takes the weight of
 // one (see `deposit_weight`), whatever wave reached the surface.

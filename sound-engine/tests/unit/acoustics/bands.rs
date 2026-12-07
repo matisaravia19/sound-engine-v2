@@ -54,14 +54,13 @@ fn rows_are_padded_to_a_power_of_two_past_the_ir() {
 }
 
 #[test]
-fn each_ear_and_band_owns_one_row_in_time_order() {
+fn each_band_owns_one_row_in_time_order_with_both_ears_packed() {
     let rows = BandRows::new(TracedBands::new(2).unwrap(), 256, 48_000);
     let length = rows.row_length();
-    assert_eq!(rows.row_count(), 4);
-    assert_eq!(rows.value_count(), 4 * length * 2);
-    assert_eq!(rows.index(0, 0, AMPLITUDE_REAL, 0), 0);
-    assert_eq!(rows.index(0, 0, AMPLITUDE_IMAGINARY, 0), 1);
-    assert_eq!(rows.index(1, 0, AMPLITUDE_REAL, 0), 2);
-    assert_eq!(rows.index(0, 0, AMPLITUDE_REAL, 1), length * 2);
-    assert_eq!(rows.index(0, 1, AMPLITUDE_REAL, 0), 2 * length * 2);
+    assert_eq!(rows.row_count(), 2);
+    assert_eq!(rows.value_count(), 2 * length * 2);
+    assert_eq!(rows.index(0, 0, 0), 0);
+    assert_eq!(rows.index(0, 1, 0), 1);
+    assert_eq!(rows.index(1, 0, 0), 2);
+    assert_eq!(rows.index(0, 0, 1), length * 2);
 }

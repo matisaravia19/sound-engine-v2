@@ -2,7 +2,7 @@
 // loop is defined in path_loop.glsl and ray generation. Miss and closest-hit
 // stages return compact data; they never continue a path or write the IR.
 //
-// The model: every path carries a complex pressure amplitude per traced band,
+// The model: every path carries a signed pressure amplitude per traced band,
 // every interaction changes it, and every arrival is added into the IR at its
 // delay. Nothing has a detection volume; the point source is reached by
 // explicit connections.
@@ -28,7 +28,7 @@
 //   the bounce limit), and its piece of wavefront bends around the edge by an
 //   angle set by how close it passed, as one bent piece that carries every
 //   band with its own share and at most half of the path's sound.
-// - Deposits go to a complex amplitude histogram; synthesis.rs turns it into
+// - Deposits go to a band amplitude table; synthesis.rs turns it into
 //   a pressure IR.
 
 #include "bindings.glsl"

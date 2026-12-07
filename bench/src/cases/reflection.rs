@@ -3,14 +3,11 @@
 use super::LevelsCase;
 use crate::case::{Case, Trace};
 use crate::reference::geometric::Surface;
-use crate::reference::{
-    Arrival, Complex, SPEED_OF_SOUND, images, reflection_gain, transmission_gain,
-};
+use crate::reference::{Arrival, SPEED_OF_SOUND, images, reflection_gain, transmission_gain};
 use crate::scenes::geometry::{quad_x, scene_from_walls, shoebox_scene};
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{BAND_COUNT, SceneDescription};
 use std::f32::consts::FRAC_PI_2;
-use std::f64::consts::PI;
 
 /// Plane cases: a few image paths, each sampled by many rays.
 const PLANE_TOLERANCE_DB: f64 = 0.5;
@@ -32,32 +29,20 @@ pub(super) fn cases() -> Vec<Case> {
             "absorbing-plane",
             source,
             listener,
-            Surface::opaque([Complex::real(f64::from(ROOM_REFLECTION)); BAND_COUNT]),
+            Surface::opaque([f64::from(ROOM_REFLECTION); BAND_COUNT]),
         ),
         plane(
             "plane-band-reflection",
             source,
             listener,
-            Surface::opaque([0.97, 0.95, 0.9, 0.77, 0.63, 0.5, 0.32, 0.22].map(Complex::real)),
-        ),
-        plane(
-            "plane-reflection-phase",
-            source,
-            listener,
-            // Changes smoothly from band to band: band synthesis blends
-            // neighbouring bands, which octave levels would pick up from
-            // sharp phase jumps (the arrivals group checks those per band).
-            Surface::opaque(std::array::from_fn(|band| {
-                let magnitude = [0.97, 0.95, 0.92, 0.88, 0.8, 0.7, 0.55, 0.4][band];
-                Complex::from_polar(magnitude, 0.6 - 0.15 * band as f64)
-            })),
+            Surface::opaque([0.97, 0.95, 0.9, 0.77, 0.63, 0.5, 0.32, 0.22]),
         ),
         // A pressure-release surface reflects with the pressure inverted.
         plane(
             "plane-inverted-phase",
             source,
             listener,
-            Surface::opaque([Complex::from_polar(1.0, PI); BAND_COUNT]),
+            Surface::opaque([-1.0; BAND_COUNT]),
         ),
         transmission(),
     ];
@@ -109,11 +94,7 @@ fn plane(name: &str, source: Vec3, listener: Vec3, surface: Surface) -> Case {
 /// path is the direct one, scaled by the transmission of each band.
 fn transmission() -> Case {
     let transmitted: [f64; BAND_COUNT] = [0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0.02];
-    let phase: [f64; BAND_COUNT] = [-0.2, -0.4, -0.6, -0.8, -1.0, -1.2, -1.4, -1.5];
-    let surface = Surface::panel(
-        [Complex::ZERO; BAND_COUNT],
-        std::array::from_fn(|band| Complex::from_polar(transmitted[band].sqrt(), phase[band])),
-    );
+    let surface = Surface::panel([0.0; BAND_COUNT], transmitted.map(f64::sqrt));
     let mut scene = solid_box(vec3(-0.05, -40.0, -40.0), vec3(0.05, 40.0, 40.0));
     scene.materials[0] = surface.material(1);
     let (source, listener) = (vec3(-2.0, 0.3, 0.1), vec3(3.0, -0.2, 0.4));
@@ -127,8 +108,7 @@ fn transmission() -> Case {
         listener,
         exact: Box::new(move |bands| bands.exact(&[Arrival::spherical(direct).times(gain)])),
         tolerance_db: Some(TRANSMISSION_TOLERANCE_DB),
-        // The phase falls with frequency, a real group delay: the peak moves.
-        peak_delay: None,
+        peak_delay: Some(direct / SPEED_OF_SOUND),
     }
     .into_case()
 }
@@ -147,7 +127,7 @@ fn parallel_planes(name: &str, rotation: Mat4) -> Case {
         ROOM_REFLECTION,
     );
     scene.objects[0].transform = rotation;
-    let surface = Surface::opaque([Complex::real(f64::from(ROOM_REFLECTION)); BAND_COUNT]);
+    let surface = Surface::opaque([f64::from(ROOM_REFLECTION); BAND_COUNT]);
     LevelsCase {
         name: name.into(),
         group: "reflection",
@@ -175,7 +155,7 @@ fn rooms() -> [Case; 2] {
     let size = vec3(10.0, 8.0, 6.0);
     let (source, listener) = (vec3(2.1, 2.7, 2.2), vec3(7.4, 5.9, 3.8));
     let seconds = 16_384.0 / 48_000.0;
-    let surface = Surface::opaque([Complex::real(f64::from(ROOM_REFLECTION)); BAND_COUNT]);
+    let surface = Surface::opaque([f64::from(ROOM_REFLECTION); BAND_COUNT]);
     let absorbing = LevelsCase {
         name: "absorbing-room".into(),
         group: "reflection",

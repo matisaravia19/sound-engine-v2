@@ -1,6 +1,6 @@
 //! Shared planar geometry for acoustic validation scenes.
 use glam::{Mat4, Vec3, vec3};
-use sound_engine::scene::{Complex, Material, MeshAsset, SceneDescription, SceneObject};
+use sound_engine::scene::{Material, MeshAsset, SceneDescription, SceneObject};
 
 /// Provides a geometry-free direct-path control.
 pub fn empty_scene() -> SceneDescription {
@@ -38,8 +38,8 @@ pub fn scene_from_walls(walls: Vec<Vec<Vec3>>, reflection: f32) -> SceneDescript
         }],
         materials: vec![Material {
             id: 1,
-            reflection: [Complex::real(reflection); 8],
-            transmission: [Complex::ZERO; 8],
+            reflection: [reflection; 8],
+            transmission: [0.0; 8],
             scattering: [0.0; 8],
         }],
         objects: vec![SceneObject {

@@ -49,11 +49,8 @@ fn a_right_angle_corner_has_its_three_known_images() {
 #[test]
 fn a_closed_panel_is_entered_once_and_never_reflects_inside() {
     let mut layout = Layout::default();
-    // Transmits 0.5 at phase -0.5 and reflects nothing.
-    let surface = layout.surface(Surface::panel(
-        [Complex::ZERO; BAND_COUNT],
-        [Complex::from_polar(0.5, -0.5); BAND_COUNT],
-    ));
+    // Transmits 0.5 with the pressure inverted and reflects nothing.
+    let surface = layout.surface(Surface::panel([0.0; BAND_COUNT], [-0.5; BAND_COUNT]));
     layout.cuboid(
         Frame::IDENTITY,
         DVec3::new(-0.1, -5.0, -5.0),
@@ -70,28 +67,27 @@ fn a_closed_panel_is_entered_once_and_never_reflects_inside() {
     );
     assert_eq!(images.arrivals.len(), 1);
     let direct = images.arrivals[0].amplitude[0];
-    assert!((direct.abs() - 0.5 / 2.0).abs() < 1.0e-6);
-    assert!((direct.arg() + 0.5).abs() < 1.0e-6);
+    assert!((direct + 0.5 / 2.0).abs() < 1.0e-6);
 }
 
 #[test]
-fn merged_bands_average_energy_and_phase_over_their_octaves() {
+fn merged_bands_average_energy_and_take_the_majority_sign_of_their_octaves() {
     // Three bands cover octaves 0-1, 2-4 and 5-7. Each octave reflects
-    // sqrt(1 - a) exp(j phase).
+    // sqrt(1 - a) with its sign.
     let absorption = [0.0, 0.2, 0.1, 0.3, 0.5, 0.2, 0.4, 0.6];
-    let phase = [0.2, 0.4, 3.0, -3.0, 3.1, 0.0, 0.3, 0.6];
+    let sign = [1.0, -1.0, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0];
     let surface = Surface::opaque(std::array::from_fn(|octave| {
-        Complex::from_polar(f64::sqrt(1.0 - absorption[octave]), phase[octave])
+        sign[octave] * f64::sqrt(1.0 - absorption[octave])
     }));
     let factors = surface.factors(3);
     assert_eq!(
         [octaves(0, 3), octaves(1, 3), octaves(2, 3)],
         [0..2, 2..5, 5..8]
     );
-    assert!((factors.reflection[0].abs() - 0.9_f64.sqrt()).abs() < 1.0e-5);
-    assert!((factors.reflection[0].arg() - 0.3).abs() < 1.0e-5);
-    // Phases near +pi and -pi average to pi, not zero.
-    assert!(factors.reflection[1].arg().abs() > 3.0);
+    // A tie keeps the positive sign.
+    assert!((factors.reflection[0] - 0.9_f64.sqrt()).abs() < 1.0e-5);
+    assert!((factors.reflection[1] + (2.1_f64 / 3.0).sqrt()).abs() < 1.0e-5);
+    assert!((factors.reflection[2] - (1.8_f64 / 3.0).sqrt()).abs() < 1.0e-5);
     assert!((band_center_hz(1, 3) - 500.0).abs() < 1.0e-9);
     assert_eq!(surface.factors(BAND_COUNT).reflection.len(), BAND_COUNT);
 }
@@ -127,10 +123,7 @@ fn a_lambert_leg_through_a_panel_carries_its_transmitted_energy() {
     let surface = open.surface(white);
     open.plane(Frame::IDENTITY, 0.0, 2.0, surface);
     let mut covered = open.clone();
-    let panel = Surface::panel(
-        [Complex::ZERO; BAND_COUNT],
-        [Complex::from_polar(0.6, -0.4); BAND_COUNT],
-    );
+    let panel = Surface::panel([0.0; BAND_COUNT], [-0.6; BAND_COUNT]);
     let index = covered.surface(panel);
     covered.cuboid(
         Frame::IDENTITY,

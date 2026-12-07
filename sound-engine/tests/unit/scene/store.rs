@@ -1,6 +1,5 @@
 use super::*;
 use crate::core::error::ErrorCode;
-use crate::scene::Complex;
 use glam::{Mat4, vec3};
 
 #[test]
@@ -128,8 +127,8 @@ fn apply_updates_can_add_reassign_and_remove_materials_in_order() {
             updates: vec![
                 SceneUpdate::AddMaterial(Material {
                     id: 2,
-                    reflection: [Complex::real(0.8); 8],
-                    transmission: [Complex::ZERO; 8],
+                    reflection: [0.8; 8],
+                    transmission: [0.0; 8],
                     scattering: [0.2; 8],
                 }),
                 SceneUpdate::SetMaterial {
@@ -174,8 +173,8 @@ fn populated_store() -> SceneStore {
             meshes: vec![mesh(1), mesh(2)],
             materials: vec![Material {
                 id: 1,
-                reflection: [Complex::real(0.9); 8],
-                transmission: [Complex::ZERO; 8],
+                reflection: [0.9; 8],
+                transmission: [0.0; 8],
                 scattering: [0.1; 8],
             }],
             objects: vec![object(10, 1), object(20, 2)],
@@ -227,8 +226,8 @@ fn load_accepts_valid_diffraction_edges() {
             meshes: vec![mesh(1)],
             materials: vec![Material {
                 id: 1,
-                reflection: [Complex::real(0.9); 8],
-                transmission: [Complex::ZERO; 8],
+                reflection: [0.9; 8],
+                transmission: [0.0; 8],
                 scattering: [0.1; 8],
             }],
             objects: vec![object(10, 1)],
@@ -250,8 +249,8 @@ fn load_rejects_invalid_diffraction_edges() {
             meshes: vec![mesh(1)],
             materials: vec![Material {
                 id: 1,
-                reflection: [Complex::real(0.9); 8],
-                transmission: [Complex::ZERO; 8],
+                reflection: [0.9; 8],
+                transmission: [0.0; 8],
                 scattering: [0.1; 8],
             }],
             objects: vec![object(10, 1)],
@@ -274,8 +273,8 @@ fn load_rejects_diffraction_angles_outside_exterior_range() {
                 meshes: vec![mesh(1)],
                 materials: vec![Material {
                     id: 1,
-                    reflection: [Complex::real(0.9); 8],
-                    transmission: [Complex::ZERO; 8],
+                    reflection: [0.9; 8],
+                    transmission: [0.0; 8],
                     scattering: [0.1; 8],
                 }],
                 objects: vec![object(10, 1)],
@@ -340,17 +339,17 @@ fn invalid_material_coefficients_cannot_enter_or_replace_scene_state() {
     for (field, value) in cases {
         let mut material = Material {
             id: 1,
-            reflection: [Complex::real(0.9); 8],
-            transmission: [Complex::ZERO; 8],
+            reflection: [0.9; 8],
+            transmission: [0.0; 8],
             scattering: [0.1; 8],
         };
         match field {
             // One invalid band is enough to reject the material.
             0 => material.scattering[6] = value,
-            1 => material.reflection[3].re = value,
-            2 => material.transmission[2].im = value,
+            1 => material.reflection[3] = value,
+            2 => material.transmission[2] = value,
             // Reflection carries 0.81 of the energy; 0.7^2 more is too much.
-            _ => material.transmission[5].re = value,
+            _ => material.transmission[5] = value,
         }
         let mut store = populated_store();
         let version = store.version();
@@ -451,8 +450,8 @@ fn load_accepts_a_transmissive_panel() {
             meshes: vec![mesh(1)],
             materials: vec![Material {
                 id: 1,
-                reflection: [Complex::real(0.9); 8],
-                transmission: [Complex::new(0.0, -0.1); 8],
+                reflection: [0.9; 8],
+                transmission: [-0.1; 8],
                 scattering: [0.1; 8],
             }],
             objects: vec![object(10, 1)],

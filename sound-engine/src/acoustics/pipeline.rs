@@ -29,9 +29,9 @@ const SHADER_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acoustics/sha
 const RAYS_PER_SLICE: u32 = 16_384;
 
 /// Listener-originated acoustic path tracer that builds a pressure IR from
-/// traced complex band amplitudes.
+/// traced signed band amplitudes.
 ///
-/// The ray-generation invocation owns all path state and deposits complex
+/// The ray-generation invocation owns all path state and deposits signed
 /// band amplitudes into a GPU band table, which the GPU then synthesizes
 /// into the pressure IR (see `synthesis.rs`). The RT pipeline has recursion
 /// depth one because hit shaders only report compact traversal results.

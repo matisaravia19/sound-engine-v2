@@ -4,8 +4,7 @@
 use super::{PositionPair, edges, geometry, read_positions, read_scene};
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
-    BAND_COUNT, BandValues, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription,
-    SceneObject,
+    BAND_COUNT, BandValues, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneObject,
 };
 use std::io;
 use std::path::Path;
@@ -79,12 +78,12 @@ mod materials {
 }
 
 /// An opaque material reflecting `sqrt(1 - absorption)` per band, without a
-/// phase change, as absorption tables give no phase.
+/// sign change, as absorption tables give no phase.
 fn opaque(id: u32, (absorption, scattering): (BandValues, BandValues)) -> Material {
     Material {
         id,
-        reflection: absorption.map(|a| Complex::real((1.0 - a).sqrt())),
-        transmission: [Complex::ZERO; BAND_COUNT],
+        reflection: absorption.map(|a| (1.0 - a).sqrt()),
+        transmission: [0.0; BAND_COUNT],
         scattering,
     }
 }

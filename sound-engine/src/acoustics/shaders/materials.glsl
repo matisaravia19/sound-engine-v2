@@ -1,14 +1,12 @@
 // Per-octave material as uploaded (GpuMaterial): the scattering coefficient
-// and two complex pressure factors, the same at every angle of incidence.
-// The reflection factor R has |R|^2 = 1 - absorption and the reflection's
-// phase; the transmission factor T has |T|^2 = transmission and its phase.
+// and two signed pressure factors, the same at every angle of incidence. The
+// reflection factor R has R^2 = 1 - absorption, the transmission factor T has
+// T^2 = transmission; a negative factor inverts the pressure.
 struct OctaveMaterial {
     // Fraction of the reflected energy scattered diffusely (Lambert).
     float scattering[OCTAVE_COUNT];
-    float reflection_re[OCTAVE_COUNT];
-    float reflection_im[OCTAVE_COUNT];
-    float transmission_re[OCTAVE_COUNT];
-    float transmission_im[OCTAVE_COUNT];
+    float reflection[OCTAVE_COUNT];
+    float transmission[OCTAVE_COUNT];
 };
 
 layout(std430, set = 0, binding = 3) readonly buffer SceneMaterialBuffer {
@@ -26,23 +24,13 @@ struct SceneMaterial {
     bool transmissive;
 };
 
-// Adds one octave's factor to a band: its energy, and its unit phasor.
-void accumulateOctave(vec2 value, inout float energy, inout vec2 direction) {
-    float power = dot(value, value);
-    energy += power;
-    if (power > 0.0) {
-        direction += value * inversesqrt(power);
-    }
-}
-
-// A band's factor from its octaves: the root of their mean energy at the
-// direction of their summed unit phasors, so phases near +PI and -PI average
-// to PI rather than zero and energy is kept when phases differ. A band of
-// one octave takes its octave's factor.
-vec2 mergedOctaves(float energy, vec2 direction, float count) {
+// A band's factor from the summed energy and summed signs of its `count`
+// octaves: the root of their mean energy, so the energy is kept, with the
+// sign most of them have, positive on a tie. A band of one octave takes its
+// octave's factor.
+float mergedOctaves(float energy, float signs, float count) {
     float magnitude = sqrt(energy / count);
-    float length_direction = length(direction);
-    return length_direction > 0.0 ? direction * (magnitude / length_direction) : vec2(magnitude, 0.0);
+    return signs < 0.0 ? -magnitude : magnitude;
 }
 
 SceneMaterial loadMaterial(uint index) {
@@ -55,28 +43,20 @@ SceneMaterial loadMaterial(uint index) {
         float scattering = 0.0;
         float reflected = 0.0;
         float transmitted = 0.0;
-        vec2 reflection_direction = vec2(0.0);
-        vec2 transmission_direction = vec2(0.0);
+        float reflection_signs = 0.0;
+        float transmission_signs = 0.0;
         for (uint octave = first; octave < end; ++octave) {
+            float reflection = octaves.reflection[octave];
+            float transmission = octaves.transmission[octave];
             scattering += octaves.scattering[octave];
-            accumulateOctave(
-                vec2(octaves.reflection_re[octave], octaves.reflection_im[octave]),
-                reflected,
-                reflection_direction
-            );
-            accumulateOctave(
-                vec2(octaves.transmission_re[octave], octaves.transmission_im[octave]),
-                transmitted,
-                transmission_direction
-            );
+            reflected += reflection * reflection;
+            transmitted += transmission * transmission;
+            reflection_signs += sign(reflection);
+            transmission_signs += sign(transmission);
         }
         float count = float(end - first);
-        vec2 reflection = mergedOctaves(reflected, reflection_direction, count);
-        vec2 transmission = mergedOctaves(transmitted, transmission_direction, count);
-        material.reflection.re[band] = reflection.x;
-        material.reflection.im[band] = reflection.y;
-        material.transmission.re[band] = transmission.x;
-        material.transmission.im[band] = transmission.y;
+        material.reflection.value[band] = mergedOctaves(reflected, reflection_signs, count);
+        material.transmission.value[band] = mergedOctaves(transmitted, transmission_signs, count);
         material.scattering[band] = clamp(scattering / count, 0.0, 1.0);
         if (transmitted > 0.0) {
             material.transmissive = true;
@@ -90,7 +70,7 @@ bool isTransmissive(SceneMaterial material) {
 }
 
 // Pressure factor of the specular (mirror) part of a reflection:
-// sqrt(1 - s) R, the mirror share of its energy at its phase.
+// sqrt(1 - s) R, the mirror share of its energy with its sign.
 BandAmplitude specularAmplitude(SceneMaterial material) {
     float mirror[BAND_COUNT];
     for (uint band = 0u; band < BAND_COUNT; ++band) {
@@ -101,7 +81,7 @@ BandAmplitude specularAmplitude(SceneMaterial material) {
 
 // Pressure factor of the diffuse part of a reflection, per band:
 // sqrt(s) |R|, the root of the diffuse share of the reflected energy. Its
-// phase is random (see surface.glsl).
+// sign is random (see surface.glsl).
 void diffuseAmplitude(SceneMaterial material, out float factors[BAND_COUNT]) {
     for (uint band = 0u; band < BAND_COUNT; ++band) {
         factors[band] = sqrt(material.scattering[band] * bandPower(material.reflection, band));

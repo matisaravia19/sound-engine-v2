@@ -2,8 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use sound_engine::scene::{
-    BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager,
-    SceneObject,
+    BAND_COUNT, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager, SceneObject,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -92,8 +91,8 @@ fn parse_scene_row(
             scattering.copy_from_slice(&values[BAND_COUNT..]);
             scene.materials.push(Material {
                 id: material_id(id)?,
-                reflection: std::array::from_fn(|band| Complex::real((1.0 - values[band]).sqrt())),
-                transmission: [Complex::ZERO; BAND_COUNT],
+                reflection: std::array::from_fn(|band| (1.0 - values[band]).sqrt()),
+                transmission: [0.0; BAND_COUNT],
                 scattering,
             });
         }

@@ -116,11 +116,12 @@ impl Mul<f64> for Complex {
     }
 }
 
-/// Pressure gain per octave band of `sound_engine::scene::BAND_CENTERS_HZ`.
-pub type BandGain = [Complex; BAND_COUNT];
+/// Signed pressure gain per octave band of
+/// `sound_engine::scene::BAND_CENTERS_HZ`.
+pub type BandGain = [f64; BAND_COUNT];
 
 /// The gain of a path that no surface changes.
-pub const UNITY: BandGain = [Complex::ONE; BAND_COUNT];
+pub const UNITY: BandGain = [1.0; BAND_COUNT];
 
 /// One delayed point arrival of an exact response: at frequency `f` in
 /// octave band `b` it contributes `pressure * gain[b] * exp(-j k length)`,
@@ -148,7 +149,7 @@ impl Arrival {
     /// The same arrival after surfaces that multiply it by `gain`.
     pub fn times(mut self, gain: BandGain) -> Self {
         for (own, other) in self.gain.iter_mut().zip(gain) {
-            *own = *own * other;
+            *own *= other;
         }
         self
     }
@@ -174,7 +175,7 @@ pub fn gain_power(gain: BandGain, order: u32) -> BandGain {
     let mut result = UNITY;
     for _ in 0..order {
         for (own, other) in result.iter_mut().zip(gain) {
-            *own = *own * other;
+            *own *= other;
         }
     }
     result

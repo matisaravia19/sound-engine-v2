@@ -8,7 +8,6 @@
 
 use crate::analysis::percentile;
 use crate::case::{Case, Context, Measurement, Trace};
-use crate::reference::Complex;
 use crate::reference::geometric::{Frame, Layout, Surface};
 use glam::{DVec3, Mat4, Vec3, vec3};
 use sound_engine::acoustics::IrSample;
@@ -18,8 +17,8 @@ use sound_engine::core::config::{
 };
 use sound_engine::core::error::SoundResult;
 use sound_engine::scene::{
-    Complex as EngineComplex, DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager,
-    SceneObject, SceneUpdate, SceneUpdates,
+    DiffractionEdge, Material, MeshAsset, SceneDescription, SceneManager, SceneObject, SceneUpdate,
+    SceneUpdates,
 };
 use sound_engine::{ListenerPose, PointSource, SoundEngine};
 use std::f32::consts::TAU;
@@ -81,7 +80,7 @@ fn quantiles(name: &str, times: &[Duration]) -> Vec<Measurement> {
 /// the swept settings to eight reflections unless they say otherwise.
 fn trace_room() -> Case {
     let mut layout = Layout::default();
-    let mut wall = Surface::opaque([Complex::real(0.9); 8]);
+    let mut wall = Surface::opaque([0.9; 8]);
     wall.scattering = [0.3; 8];
     let wall = layout.surface(wall);
     layout.cuboid(
@@ -306,8 +305,8 @@ fn scene_edits() -> Case {
     case("scene-edits", |context| {
         let material = Material {
             id: 1,
-            reflection: [EngineComplex::real(0.9); 8],
-            transmission: [EngineComplex::ZERO; 8],
+            reflection: [0.9; 8],
+            transmission: [0.0; 8],
             scattering: [0.0; 8],
         };
         let object = |id: u32, transform| SceneObject {
@@ -378,8 +377,8 @@ fn scene_edits() -> Case {
             };
             let replacement = Material {
                 id: 1,
-                reflection: [EngineComplex::real(reflection); 8],
-                transmission: [EngineComplex::ZERO; 8],
+                reflection: [reflection; 8],
+                transmission: [0.0; 8],
                 scattering: [0.0; 8],
             };
             synced(

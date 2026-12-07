@@ -68,7 +68,7 @@ impl Bands {
             let mut h = Complex::ZERO;
             for arrival in arrivals {
                 h +=
-                    arrival.gain[band] * Complex::from_polar(arrival.pressure, -k * arrival.length);
+                    Complex::from_polar(arrival.gain[band] * arrival.pressure, -k * arrival.length);
             }
             h
         })

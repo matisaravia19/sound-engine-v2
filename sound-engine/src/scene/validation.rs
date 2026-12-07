@@ -29,7 +29,7 @@ pub(super) fn validate_material(material: &Material) -> SoundResult<()> {
         )));
     }
     for (reflection, transmission) in material.reflection.iter().zip(&material.transmission) {
-        let energy = reflection.norm_sqr() + transmission.norm_sqr();
+        let energy = reflection * reflection + transmission * transmission;
         if !energy.is_finite() || energy > 1.0 + ENERGY_TOLERANCE {
             return Err(SoundError::invalid_argument(format!(
                 "Material {} reflection and transmission must be finite and carry at most the \

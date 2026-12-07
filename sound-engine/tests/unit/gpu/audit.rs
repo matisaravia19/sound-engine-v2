@@ -84,8 +84,8 @@ fn exercise_engine_lifecycle(gpu: &Arc<VkBackend>) {
             meshes: vec![mesh.clone()],
             materials: vec![Material {
                 id: 1,
-                reflection: [Complex::real(0.9); 8],
-                transmission: [Complex::ZERO; 8],
+                reflection: [0.9; 8],
+                transmission: [0.0; 8],
                 scattering: [0.0; 8],
             }],
             objects: vec![SceneObject {

@@ -278,8 +278,8 @@ fn box_scene() -> SceneDescription {
         }],
         materials: vec![Material {
             id: 1,
-            reflection: [crate::scene::Complex::real(0.0); 8],
-            transmission: [crate::scene::Complex::ZERO; 8],
+            reflection: [0.0; 8],
+            transmission: [0.0; 8],
             scattering: [0.0; 8],
         }],
         objects: vec![SceneObject {

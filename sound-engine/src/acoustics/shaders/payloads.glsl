@@ -21,7 +21,7 @@ struct HitPayload {
 };
 
 struct VisibilityPayload {
-    // Complex pressure factor of the transmissive surfaces crossed so far.
+    // Pressure factor of the transmissive surfaces crossed so far.
     BandAmplitude transmittance;
     // Cleared only by the visibility miss shader; an opaque surface ends the
     // ray with it still set.

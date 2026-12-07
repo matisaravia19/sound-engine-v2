@@ -14,15 +14,14 @@
 //! band, how close any candidate path, valid or not, comes to a rectangle
 //! boundary in Fresnel radii. Callers compare only bands with enough margin.
 //!
-//! Diffuse (Lambert) reflection has no phase to compare, only energy:
+//! Diffuse (Lambert) reflection has no sign to compare, only energy:
 //! [`Layout::lambert_energy`] integrates what one scattering surface sends
 //! from the source to the listener, sample by sample.
 
-use super::{Complex, SPEED_OF_SOUND};
+use super::SPEED_OF_SOUND;
 use glam::{DQuat, DVec3, Mat4};
 use sound_engine::scene::{
-    BAND_CENTERS_HZ, BAND_COUNT, BandComplex, Complex as EngineComplex, Material, MeshAsset,
-    SceneDescription, SceneObject,
+    BAND_CENTERS_HZ, BAND_COUNT, BandValues, Material, MeshAsset, SceneDescription, SceneObject,
 };
 use std::f64::consts::PI;
 use std::ops::Range;
@@ -40,35 +39,35 @@ pub fn band_center_hz(band: usize, count: usize) -> f64 {
     f64::from(BAND_CENTERS_HZ[octaves.start]) * 2_f64.powf(0.5 * (octaves.len() - 1) as f64)
 }
 
-/// Per-octave pressure factors and scattering of one surface, as a scene
-/// material holds them.
+/// Per-octave signed pressure factors and scattering of one surface, as a
+/// scene material holds them.
 #[derive(Debug, Clone, Copy)]
 pub struct Surface {
     /// Pressure factor of the whole reflection, mirror and diffuse parts.
-    pub reflection: BandComplex,
+    pub reflection: BandValues,
     /// Pressure factor of entering the object; zero for an opaque surface.
-    pub transmission: BandComplex,
+    pub transmission: BandValues,
     /// Fraction of the reflected energy scattered diffusely.
     pub scattering: [f32; BAND_COUNT],
 }
 
 impl Surface {
     /// A smooth, opaque surface with the given reflection factor per octave.
-    pub fn opaque(reflection: [Complex; BAND_COUNT]) -> Self {
-        Self::panel(reflection, [Complex::ZERO; BAND_COUNT])
+    pub fn opaque(reflection: [f64; BAND_COUNT]) -> Self {
+        Self::panel(reflection, [0.0; BAND_COUNT])
     }
 
     /// A smooth, rigid surface.
     pub fn rigid() -> Self {
-        Self::opaque([Complex::ONE; BAND_COUNT])
+        Self::opaque([1.0; BAND_COUNT])
     }
 
     /// A smooth object that reflects `reflection` and lets `transmission`
     /// through per octave.
-    pub fn panel(reflection: [Complex; BAND_COUNT], transmission: [Complex; BAND_COUNT]) -> Self {
+    pub fn panel(reflection: [f64; BAND_COUNT], transmission: [f64; BAND_COUNT]) -> Self {
         Self {
-            reflection: reflection.map(to_engine),
-            transmission: transmission.map(to_engine),
+            reflection: reflection.map(|value| value as f32),
+            transmission: transmission.map(|value| value as f32),
             scattering: [0.0; BAND_COUNT],
         }
     }
@@ -84,16 +83,16 @@ impl Surface {
     }
 
     /// Reflection and transmission pressure factors `(R, T)` of one octave.
-    pub fn response(&self, octave: usize) -> (Complex, Complex) {
+    pub fn response(&self, octave: usize) -> (f64, f64) {
         (
-            from_engine(self.reflection[octave]),
-            from_engine(self.transmission[octave]),
+            f64::from(self.reflection[octave]),
+            f64::from(self.transmission[octave]),
         )
     }
 
     /// Pressure factors of a mirror reflection and of entering the object,
     /// per traced band. Bands of several octaves take the octaves' mean
-    /// energy at their mean phase on the circle, as the tracer merges them;
+    /// energy with the sign most of them have, as the tracer merges them;
     /// the mirror share `sqrt(1 - s)` uses the octaves' mean scattering.
     pub fn factors(&self, band_count: usize) -> Factors {
         let mut factors = Factors::default();
@@ -120,14 +119,14 @@ impl Surface {
     /// Merged reflected energy of each traced band.
     fn reflected_energy(&self, band_count: usize) -> Vec<f64> {
         (0..band_count)
-            .map(|band| merge(octaves(band, band_count).map(|o| self.response(o).0)).power())
+            .map(|band| merge(octaves(band, band_count).map(|o| self.response(o).0)).powi(2))
             .collect()
     }
 
     /// Merged transmitted energy of each traced band.
     fn transmitted_energy(&self, band_count: usize) -> Vec<f64> {
         (0..band_count)
-            .map(|band| merge(octaves(band, band_count).map(|o| self.response(o).1)).power())
+            .map(|band| merge(octaves(band, band_count).map(|o| self.response(o).1)).powi(2))
             .collect()
     }
 
@@ -136,7 +135,7 @@ impl Surface {
     }
 
     fn transmits(&self) -> bool {
-        self.transmission.iter().any(|t| t.norm_sqr() > 0.0)
+        self.transmission.iter().any(|&t| t != 0.0)
     }
 }
 
@@ -147,37 +146,31 @@ fn mean(values: &[f32; BAND_COUNT], octaves: Range<usize>) -> f64 {
 }
 
 /// Merges octave factors into one band as the tracer does: the root of their
-/// mean energy, at the direction of the sum of their unit phasors.
-fn merge(values: impl Iterator<Item = Complex>) -> Complex {
-    let (mut energy, mut direction, mut count) = (0.0, Complex::ZERO, 0.0);
+/// mean energy, with the sign most of them have, positive on a tie.
+fn merge(values: impl Iterator<Item = f64>) -> f64 {
+    let (mut energy, mut signs, mut count) = (0.0, 0.0, 0.0);
     for value in values {
-        energy += value.power();
-        if value.abs() > 0.0 {
-            direction += value * (1.0 / value.abs());
+        energy += value * value;
+        if value != 0.0 {
+            signs += value.signum();
         }
         count += 1.0;
     }
-    Complex::from_polar((energy / count).sqrt(), direction.arg())
-}
-
-fn from_engine(value: EngineComplex) -> Complex {
-    Complex {
-        re: f64::from(value.re),
-        im: f64::from(value.im),
+    let magnitude = (energy / count).sqrt();
+    if signs < 0.0 {
+        -magnitude
+    } else {
+        magnitude
     }
-}
-
-fn to_engine(value: Complex) -> EngineComplex {
-    EngineComplex::new(value.re as f32, value.im as f32)
 }
 
 /// Pressure factors of a surface per traced band.
 #[derive(Debug, Clone, Default)]
 pub struct Factors {
     /// Mirror part of a reflection.
-    pub reflection: Vec<Complex>,
+    pub reflection: Vec<f64>,
     /// Entering the object.
-    pub transmission: Vec<Complex>,
+    pub transmission: Vec<f64>,
 }
 
 /// A rectangle with corner `corner` and orthogonal edges `u`, `v`. Faces of
@@ -285,8 +278,8 @@ pub struct Layout {
 pub struct Image {
     /// Unfolded path length in meters.
     pub length: f64,
-    /// Complex pressure per traced band, `1 / length` included.
-    pub amplitude: Vec<Complex>,
+    /// Signed pressure per traced band, `1 / length` included.
+    pub amplitude: Vec<f64>,
     /// Number of reflections.
     pub reflections: usize,
 }
@@ -434,7 +427,7 @@ impl Layout {
     /// `listener`, with no other reflection:
     /// `s |R|^2 cos_in cos_out / (PI r_in^2 r_out^2) dA` per patch of the
     /// quad, summed over a `cells` x `cells` grid, at the sample of `r_in + r_out`.
-    /// Diffuse arrivals have random phases, so these energies add.
+    /// Diffuse arrivals have random signs, so these energies add.
     ///
     /// A leg entering a closed transmissive object carries its transmitted
     /// energy; a leg crossing any other quad is blocked. As the tracer
@@ -582,10 +575,10 @@ impl Search<'_> {
         // change the amplitude, so they count with their absolute distance.
         let band_count = self.images.margin.len();
         let mut conditions: Vec<(f64, f64)> = Vec::new();
-        let mut amplitude = vec![Complex::ONE; band_count];
-        let multiply = |amplitude: &mut Vec<Complex>, factors: &[Complex]| {
+        let mut amplitude = vec![1.0; band_count];
+        let multiply = |amplitude: &mut Vec<f64>, factors: &[f64]| {
             for (own, factor) in amplitude.iter_mut().zip(factors) {
-                *own = *own * *factor;
+                *own *= *factor;
             }
         };
         let mut interactions = count as u32;
@@ -685,10 +678,7 @@ impl Search<'_> {
         if valid {
             self.images.arrivals.push(Image {
                 length: total,
-                amplitude: amplitude
-                    .into_iter()
-                    .map(|value| value * (1.0 / total))
-                    .collect(),
+                amplitude: amplitude.into_iter().map(|value| value / total).collect(),
                 reflections: count,
             });
         }

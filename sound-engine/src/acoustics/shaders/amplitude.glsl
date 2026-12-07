@@ -1,6 +1,6 @@
-// Frequency bands traced, and the complex pressure amplitude per band carried
-// by every path and deposited by every arrival. Phases follow the
-// exp(j omega t) convention: a negative phase is a lag.
+// Frequency bands traced, and the signed pressure amplitude per band carried
+// by every path and deposited by every arrival. A negative amplitude is a
+// pressure of the opposite sign: the pulse arrives inverted.
 
 // Materials are given in eight octave bands (62.5 Hz to 8 kHz). A trace
 // carries BAND_COUNT bands, which the host sets when compiling the shaders
@@ -30,50 +30,44 @@ float bandCenterHz(uint band) {
 }
 
 struct BandAmplitude {
-    float re[BAND_COUNT];
-    float im[BAND_COUNT];
+    float value[BAND_COUNT];
 };
 
-// The same real amplitude in every band.
+// The same amplitude in every band.
 BandAmplitude uniformAmplitude(float value) {
     BandAmplitude a;
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        a.re[band] = value;
-        a.im[band] = 0.0;
+        a.value[band] = value;
     }
     return a;
 }
 
-// Scales every band by its own real factor.
+// Scales every band by its own factor.
 BandAmplitude scaled(BandAmplitude a, float factors[BAND_COUNT]) {
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        a.re[band] *= factors[band];
-        a.im[band] *= factors[band];
+        a.value[band] *= factors[band];
     }
     return a;
 }
 
 BandAmplitude scaled(BandAmplitude a, float factor) {
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        a.re[band] *= factor;
-        a.im[band] *= factor;
+        a.value[band] *= factor;
     }
     return a;
 }
 
-// Band-by-band complex product.
+// Band-by-band product.
 BandAmplitude multiplied(BandAmplitude a, BandAmplitude b) {
-    BandAmplitude product;
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        product.re[band] = a.re[band] * b.re[band] - a.im[band] * b.im[band];
-        product.im[band] = a.re[band] * b.im[band] + a.im[band] * b.re[band];
+        a.value[band] *= b.value[band];
     }
-    return product;
+    return a;
 }
 
-// Squared magnitude (energy) of one band.
+// Energy of one band: its squared amplitude.
 float bandPower(BandAmplitude a, uint band) {
-    return a.re[band] * a.re[band] + a.im[band] * a.im[band];
+    return a.value[band] * a.value[band];
 }
 
 // Energy of the strongest band.
@@ -87,7 +81,7 @@ float strongestPower(BandAmplitude a) {
 
 bool finiteAmplitude(BandAmplitude a) {
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        if (isnan(a.re[band]) || isinf(a.re[band]) || isnan(a.im[band]) || isinf(a.im[band])) {
+        if (isnan(a.value[band]) || isinf(a.value[band])) {
             return false;
         }
     }

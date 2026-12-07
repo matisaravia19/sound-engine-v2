@@ -2,15 +2,13 @@
 
 // Blends the transformed band rows into one stereo spectrum (synthesis.rs).
 //
-// After the forward FFT, row (ear, band) holds the DFT A of its complex band
-// signal re + j im. A band value c = |c| e^(j phi) is meant to scale every
-// tone of the arrival by |c| and advance it by phi; on positive frequencies
-// that is exactly A, on negative ones its mirror. Each band is then weighted
-// by complementary real filters that sum to one at every frequency, so equal
-// bands give back the plain arrival.
-//
-// Both ears are packed as left + j right: after the inverse FFT the real part
-// is the left ear and the imaginary part the right, which is IrSample.
+// Each band row holds both ears as one complex signal, left + j right, so
+// after the forward FFT it is the spectrum of that pair. Every band is
+// weighted by complementary real filters that sum to one at every
+// frequency, so equal bands give back the plain arrival. The weights are
+// real and the same at a tone and its mirror, so they act on both ears
+// alike and keep each one real: after the inverse FFT the real part is the
+// left ear and the imaginary part the right, which is IrSample.
 
 #ifndef TRACED_BAND_COUNT
 #error "The host must define TRACED_BAND_COUNT, in [1, 8]"
@@ -21,7 +19,7 @@ const float PI = 3.14159265358979323846;
 
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
-// One row per ear and band, row_length complex values each (BandRows).
+// One row per band, row_length complex values each (BandRows).
 layout(std430, set = 0, binding = 0) readonly buffer BandSpectra {
     vec2 values[];
 } band_spectra;
@@ -56,36 +54,19 @@ float bandWeight(uint band, float tan_half_omega) {
     return upper - lower;
 }
 
-// One ear's blended spectrum at tone `tone`, for 0 <= tone <= row_length / 2.
-vec2 earSpectrum(uint channel, uint tone, float tan_half_omega) {
-    vec2 sum = vec2(0.0);
-    for (uint band = 0u; band < BAND_COUNT; ++band) {
-        uint row = channel * BAND_COUNT + band;
-        sum += bandWeight(band, tan_half_omega) * band_spectra.values[row * pc.row_length + tone];
-    }
-    // Tone zero and the Nyquist tone are their own mirrors, so a real signal
-    // has no imaginary part there; that of a phase-shifted band is dropped.
-    if (tone == 0u || tone == pc.row_length / 2u) {
-        sum.y = 0.0;
-    }
-    return sum;
-}
-
+// Blended stereo spectrum at `tone`.
 void main() {
     uint tone = gl_GlobalInvocationID.x;
-    uint half_length = pc.row_length / 2u;
-    if (tone > half_length) {
+    if (tone >= pc.row_length) {
         return;
     }
-    // At the Nyquist tone tan is huge, every lowpass is zero and the top band
-    // takes it all, as it should.
-    float tan_half_omega = tan(PI * float(tone) / float(pc.row_length));
-    vec2 left = earSpectrum(0u, tone, tan_half_omega);
-    vec2 right = earSpectrum(1u, tone, tan_half_omega);
-    // left + j right at this tone; at the mirror tone both ears take their
-    // conjugates, which keeps each ear real after the inverse transform.
-    stereo.values[tone] = vec2(left.x - right.y, left.y + right.x);
-    if (tone != 0u && tone != half_length) {
-        stereo.values[pc.row_length - tone] = vec2(left.x + right.y, right.x - left.y);
+    // The weights depend on the distance to tone zero, folded at Nyquist,
+    // where tan is huge, every lowpass is zero and the top band takes it all.
+    uint folded = min(tone, pc.row_length - tone);
+    float tan_half_omega = tan(PI * float(folded) / float(pc.row_length));
+    vec2 sum = vec2(0.0);
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        sum += bandWeight(band, tan_half_omega) * band_spectra.values[band * pc.row_length + tone];
     }
+    stereo.values[tone] = sum;
 }

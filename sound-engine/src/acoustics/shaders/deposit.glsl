@@ -2,8 +2,8 @@
 // Listener-space spatialization and amplitude deposition
 // -----------------------------------------------------------------------------
 
-// Atomically adds one ear's complex band amplitudes to the sample nearest the
-// arrival time. Contributions outside the configured IR are dropped.
+// Atomically adds one ear's band amplitudes to the sample nearest the arrival
+// time. Contributions outside the configured IR are dropped.
 void depositChannel(float sample_position, uint channel, BandAmplitude amplitude) {
     if (!finiteFloat(sample_position)
         || sample_position < -0.5
@@ -12,16 +12,10 @@ void depositChannel(float sample_position, uint channel, BandAmplitude amplitude
     }
     uint sample_index = uint(floor(sample_position + 0.5));
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        if (amplitude.re[band] != 0.0) {
+        if (amplitude.value[band] != 0.0) {
             atomicAdd(
-                ir_amplitude.values[amplitudeIndex(sample_index, channel, AMPLITUDE_REAL, band)],
-                amplitude.re[band]
-            );
-        }
-        if (amplitude.im[band] != 0.0) {
-            atomicAdd(
-                ir_amplitude.values[amplitudeIndex(sample_index, channel, AMPLITUDE_IMAGINARY, band)],
-                amplitude.im[band]
+                ir_amplitude.values[amplitudeIndex(sample_index, channel, band)],
+                amplitude.value[band]
             );
         }
     }

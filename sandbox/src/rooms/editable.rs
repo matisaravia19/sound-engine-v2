@@ -6,8 +6,7 @@
 //! inside one box is never inside another.
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
-    BAND_COUNT, Complex, DiffractionEdge, Material, MaterialId, MeshAsset, SceneDescription,
-    SceneObject,
+    BAND_COUNT, DiffractionEdge, Material, MaterialId, MeshAsset, SceneDescription, SceneObject,
 };
 
 const HALF_X: f32 = 8.0;
@@ -90,14 +89,14 @@ pub(crate) fn material(index: usize, id: MaterialId) -> Material {
         7 => from_shares(id, treble, [0.0; BAND_COUNT], 0.0),
         8 => from_shares(id, [1.0; BAND_COUNT], [0.0; BAND_COUNT], 1.0),
         _ => Material {
-            reflection: [Complex::real(-1.0); BAND_COUNT],
+            reflection: [-1.0; BAND_COUNT],
             ..from_shares(id, [1.0; BAND_COUNT], [0.0; BAND_COUNT], 0.0)
         },
     }
 }
 
 /// A material that reflects the energy share `reflected` and lets
-/// `transmitted` through per band, without a phase change, absorbing the
+/// `transmitted` through per band, without inverting it, absorbing the
 /// rest; `scattering` of the reflection leaves diffusely.
 fn from_shares(
     id: MaterialId,
@@ -107,8 +106,8 @@ fn from_shares(
 ) -> Material {
     Material {
         id,
-        reflection: reflected.map(|share| Complex::real(share.sqrt())),
-        transmission: transmitted.map(|share| Complex::real(share.sqrt())),
+        reflection: reflected.map(|share| share.sqrt()),
+        transmission: transmitted.map(|share| share.sqrt()),
         scattering: [scattering; BAND_COUNT],
     }
 }

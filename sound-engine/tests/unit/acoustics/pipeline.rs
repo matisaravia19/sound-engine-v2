@@ -106,8 +106,8 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
         }],
         materials: vec![Material {
             id: 1,
-            reflection: [crate::scene::Complex::real(0.0); 8],
-            transmission: [crate::scene::Complex::ZERO; 8],
+            reflection: [0.0; 8],
+            transmission: [0.0; 8],
             scattering: [0.0; 8],
         }],
         objects: vec![SceneObject {
@@ -166,8 +166,8 @@ fn audit_scene_tlas_distinguishes_owners_and_geometry_updates() {
         .apply_updates(SceneUpdates {
             updates: vec![SceneUpdate::ReplaceMaterial(Material {
                 id: 1,
-                reflection: [crate::scene::Complex::real(1.0); 8],
-                transmission: [crate::scene::Complex::ZERO; 8],
+                reflection: [1.0; 8],
+                transmission: [0.0; 8],
                 scattering: [0.0; 8],
             })],
         })

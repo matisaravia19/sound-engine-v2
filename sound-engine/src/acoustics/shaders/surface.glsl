@@ -6,14 +6,14 @@
 // every angle (see `Material`): a share s of that energy (the scattering
 // coefficient) diffusely (Lambert) and 1 - s specularly. A transmissive
 // object also lets T through, on entering it. A path's amplitude takes the
-// factor of what it does: the mirror part sqrt(1 - s) R at R's phase, the
-// part passing through T. A diffuse reflection has no definite phase: it
-// takes sqrt(s) |R| with a random sign.
+// factor of what it does: the mirror part sqrt(1 - s) R with R's sign, the
+// part passing through T. A diffuse reflection has no definite sign: it
+// takes sqrt(s) |R| with a random one.
 //
 // Paths continue past a surface by splitting (see continueFromSurface in
 // path_loop.glsl): the mirror part and the part passing through always go on,
 // each with exactly its own factor, so the echoes they form come out the same
-// in every trace. Only the diffuse part, which has a random phase anyway, is
+// in every trace. Only the diffuse part, which has a random sign anyway, is
 // sampled. Connections to the source evaluate the response explicitly: the
 // Lambert part directly, and the specular part through its Fresnel zone
 // (specularWeights), since an exact mirror direction is never hit by a

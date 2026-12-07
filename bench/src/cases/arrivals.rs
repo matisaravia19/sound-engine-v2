@@ -5,16 +5,16 @@
 //!
 //! Each case reads the tracer's band amplitudes before synthesis
 //! ([`sound_engine::acoustics::AcousticPipeline::trace_bands`]), groups the
-//! exact arrivals whose sample windows overlap, and compares the complex
+//! exact arrivals whose sample windows overlap, and compares the signed
 //! pressure in each group's window with the exact sum. A band is checked
 //! only where the image solution holds, at least `FRESNEL_MARGIN` Fresnel
 //! radii from every surface edge (see [`crate::reference::geometric`]);
 //! other bands are reported.
 
 use crate::case::{Case, CaseScene, Context, Measurement, Settings, Trace};
+use crate::reference::SPEED_OF_SOUND;
 use crate::reference::air;
 use crate::reference::geometric::{Frame, Images, Layout, Surface, band_center_hz, octaves};
-use crate::reference::{Complex, SPEED_OF_SOUND};
 use glam::{DQuat, DVec3};
 use sound_engine::acoustics::BandResponse;
 use sound_engine::core::error::SoundResult;
@@ -28,16 +28,18 @@ const WINDOW: usize = 2;
 /// Fresnel radii a crossing must keep from every quad edge for the band to
 /// be checked.
 const FRESNEL_MARGIN: f64 = 2.0;
-/// Largest relative complex error of an arrival, and largest stray pressure
+/// Largest relative error of an arrival, and largest stray pressure
 /// relative to all exact arrivals, for a typical case.
 const TOLERANCE: f64 = 0.03;
 const STRAY: f64 = 0.02;
 /// Where diffuse sound arrives too, samples on each side of an arrival's
 /// window whose energy measures the diffuse sound around it, and how many
 /// times its typical pressure over the window an arrival may be off by
-/// before its own error counts.
+/// before its own error counts. Diffuse pressure is a sum of random signs,
+/// close to a normal variable, which passes four times its typical size
+/// about once in 16,000 draws.
 const NOISE_RING: usize = 8;
-const NOISE_SPREAD: f64 = 3.0;
+const NOISE_SPREAD: f64 = 4.0;
 /// The same for paths that cross no surface: only rounding remains.
 const EXACT_TOLERANCE: f64 = 1.0e-4;
 const EXACT_STRAY: f64 = 1.0e-6;
@@ -68,7 +70,7 @@ struct ArrivalCase {
     source: DVec3,
     listener: DVec3,
     bounces: u32,
-    /// Largest relative complex error of an arrival in a checked band.
+    /// Largest relative error of an arrival in a checked band.
     tolerance: f64,
     /// Largest pressure, relative to all exact arrivals, outside every
     /// arrival's window in a checked band; `None` skips the check (diffuse
@@ -168,7 +170,7 @@ impl ArrivalCase {
                 .collect();
             for image in &mut images.arrivals {
                 for (value, m) in image.amplitude.iter_mut().zip(&absorption) {
-                    *value = *value * (-0.5 * m * image.length).exp();
+                    *value *= (-0.5 * m * image.length).exp();
                 }
             }
         }
@@ -186,7 +188,7 @@ impl ArrivalCase {
 struct Cluster {
     first: usize,
     last: usize,
-    expected: Vec<Complex>,
+    expected: Vec<f64>,
     /// Sum of the arrivals' magnitudes per band, the scale errors are
     /// measured against: arrivals that cancel (a direct sound and its
     /// inverted grazing reflection) leave a sum too small to divide by.
@@ -254,13 +256,7 @@ pub(super) fn compare(
 ) -> Vec<Measurement> {
     let band_count = traced.band_count();
     let samples = traced.sample_count();
-    let at = |sample: usize, band: usize| {
-        let (re, im) = traced.amplitude(sample, 0, band);
-        Complex {
-            re: f64::from(re),
-            im: f64::from(im),
-        }
-    };
+    let at = |sample: usize, band: usize| f64::from(traced.amplitude(sample, 0, band));
     let (clusters, windows) = clusters(images, sample_rate, samples);
     let in_window = in_arrival_windows(images, sample_rate, samples);
     let mut measurements = Vec::new();
@@ -273,9 +269,7 @@ pub(super) fn compare(
             .iter()
             .zip(&windows)
             .map(|(cluster, window)| {
-                let sum = window
-                    .clone()
-                    .fold(Complex::ZERO, |sum, sample| sum + at(sample, band));
+                let sum = window.clone().map(|sample| at(sample, band)).sum::<f64>();
                 let expected = cluster.expected[band];
                 // Diffuse sound, with its random signs, adds its own pressure
                 // to the window. Its typical size follows from the energy per
@@ -332,26 +326,15 @@ pub(super) fn compare(
     measurements
 }
 
-/// An opaque surface whose reflection, magnitude and phase, changes from
-/// band to band.
+/// An opaque surface whose reflection, size and sign, changes from band to
+/// band.
 pub(super) fn banded_mirror() -> Surface {
-    Surface::opaque(polar(
-        [1.0, 0.95, 0.9, 0.8, 0.7, 0.55, 0.4, 0.3],
-        [0.0, 0.6, -0.4, 0.25, -0.9, 0.0, 1.2, -0.3],
-    ))
+    Surface::opaque([1.0, 0.95, -0.9, 0.8, -0.7, 0.55, 0.4, -0.3])
 }
 
 /// A second opaque surface, different in every band.
 fn other_mirror() -> Surface {
-    Surface::opaque(polar(
-        [0.5, 0.65, 0.8, 0.9, 0.95, 0.97, 0.99, 1.0],
-        [-1.4, 0.4, -0.2, 0.1, -0.7, 0.5, -0.2, 0.0],
-    ))
-}
-
-/// Factors of magnitude `magnitude` and phase `phase` per octave.
-pub(super) fn polar(magnitude: [f64; 8], phase: [f64; 8]) -> [Complex; 8] {
-    std::array::from_fn(|octave| Complex::from_polar(magnitude[octave], phase[octave]))
+    Surface::opaque([-0.5, 0.65, 0.8, -0.9, 0.95, -0.97, 0.99, 1.0])
 }
 
 fn polar_point(radius: f64, angle: f64, height: f64) -> DVec3 {
@@ -577,21 +560,12 @@ fn panels() -> Vec<Case> {
     // A lossy panel that lets more through at high frequencies, and a nearly
     // lossless one that lets most through around its middle bands.
     let first = Surface::panel(
-        polar([0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3], [0.1; 8]),
-        polar(
-            [0.1, 0.2, 0.3, 0.4, 0.5, 0.55, 0.6, 0.65],
-            [-1.5, -1.4, -1.2, -1.0, -0.8, -0.6, -0.4, -0.2],
-        ),
+        [0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3],
+        [-0.1, -0.2, -0.3, 0.4, 0.5, 0.55, 0.6, 0.65],
     );
     let second = Surface::panel(
-        polar(
-            [0.99, 0.95, 0.8, 0.6, 0.5, 0.6, 0.8, 0.95],
-            [0.2, 0.3, -0.5, -0.9, -1.1, -0.9, -0.5, -0.2],
-        ),
-        polar(
-            [0.1, 0.3, 0.6, 0.8, 0.85, 0.8, 0.6, 0.3],
-            [1.4, 1.2, -1.0, -0.7, -0.5, -0.7, -1.0, -1.3],
-        ),
+        [0.99, 0.95, 0.8, -0.6, -0.5, -0.6, 0.8, 0.95],
+        [0.1, 0.3, -0.6, -0.8, -0.85, -0.8, -0.6, 0.3],
     );
     let (source, listener) = (DVec3::new(-3.0, 0.2, 0.1), DVec3::new(3.0, -0.3, 0.4));
     let mut cases = Vec::new();
@@ -638,14 +612,8 @@ fn panels() -> Vec<Case> {
 /// transmission at random at the wall, so every seed must hold.
 fn transmissive_wall() -> Vec<Case> {
     let wall = Surface::panel(
-        polar(
-            [0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35],
-            [0.3, 0.2, 0.1, 0.0, -0.1, -0.2, -0.3, -0.4],
-        ),
-        polar(
-            [0.6, 0.6, 0.55, 0.5, 0.5, 0.45, 0.4, 0.4],
-            [-1.2, -1.1, -1.0, -0.9, -0.8, -0.7, -0.6, -0.5],
-        ),
+        [0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35],
+        [-0.6, -0.6, -0.55, 0.5, 0.5, 0.45, 0.4, 0.4],
     );
     let rotated = Frame {
         origin: DVec3::new(0.5, 1.0, -0.3),

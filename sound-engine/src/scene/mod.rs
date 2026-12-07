@@ -14,7 +14,7 @@ pub use gpu::GpuSceneResources;
 pub use manager::SceneManager;
 pub use store::SceneStore;
 pub use types::{
-    BAND_CENTERS_HZ, BAND_COUNT, BandComplex, BandValues, Complex, DiffractionEdge,
-    DiffractionEdgeId, Material, MaterialId, MeshAsset, MeshId, ObjectId, SceneDescription,
-    SceneObject, SceneUpdate, SceneUpdates, SceneVersion,
+    BAND_CENTERS_HZ, BAND_COUNT, BandValues, DiffractionEdge, DiffractionEdgeId, Material,
+    MaterialId, MeshAsset, MeshId, ObjectId, SceneDescription, SceneObject, SceneUpdate,
+    SceneUpdates, SceneVersion,
 };

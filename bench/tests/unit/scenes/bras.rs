@@ -20,13 +20,8 @@ fn rs5_is_built_with_edges_and_bras_materials() {
     // Tiles and MDF, both opaque: BRAS gives no transmission.
     assert_eq!(scene.materials.len(), 2);
     for material in &scene.materials {
-        assert!(material.transmission.iter().all(|t| t.norm_sqr() == 0.0));
-        assert!(
-            material
-                .reflection
-                .iter()
-                .all(|r| r.re < 1.0 && r.im == 0.0)
-        );
+        assert!(material.transmission.iter().all(|&t| t == 0.0));
+        assert!(material.reflection.iter().all(|&r| (0.0..1.0).contains(&r)));
     }
 }
 

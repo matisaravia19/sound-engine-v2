@@ -6,16 +6,16 @@ fn reflection_gain_is_the_mirror_share_of_the_reflection() {
     // Absorption 0.36 reflects 0.8; scattering 0.75 leaves half of it mirrored.
     let surface = geometric::Surface {
         scattering: [0.75; BAND_COUNT],
-        ..geometric::Surface::opaque([Complex::real(0.8); BAND_COUNT])
+        ..geometric::Surface::opaque([0.8; BAND_COUNT])
     };
     let gain = reflection_gain(&surface);
     for band in gain {
-        assert!((band.re - 0.4).abs() < 1.0e-6 && band.im.abs() < 1.0e-9);
+        assert!((band - 0.4).abs() < 1.0e-6);
     }
     assert_eq!(gain_power(gain, 0), UNITY);
-    assert!((gain_power(gain, 2)[0].re - 0.16).abs() < 1.0e-6);
+    assert!((gain_power(gain, 2)[0] - 0.16).abs() < 1.0e-6);
     let rigid = reflection_gain(&geometric::Surface::rigid());
-    assert!((rigid[3].re - 1.0).abs() < 1.0e-12);
+    assert!((rigid[3] - 1.0).abs() < 1.0e-12);
 }
 
 #[test]

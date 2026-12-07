@@ -14,8 +14,8 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     };
     let material = Material {
         id: 1,
-        reflection: [Complex::real(0.9); 8],
-        transmission: [Complex::ZERO; 8],
+        reflection: [0.9; 8],
+        transmission: [0.0; 8],
         scattering: [0.0; 8],
     };
     let object = SceneObject {
@@ -49,7 +49,7 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(gpu.rt().resource_counts(), (2, 1));
 
     let mut absorbing = material.clone();
-    absorbing.reflection = [Complex::real(0.75); 8];
+    absorbing.reflection = [0.75; 8];
     let resources = update(
         &gpu,
         &mut scene,
@@ -60,7 +60,7 @@ fn audit_scene_sync_reuses_independent_geometry_and_updates_gpu_records() {
     assert_eq!(resources.diffraction.blas.as_ref().unwrap().id, diffraction);
     assert_eq!(resources.diffraction_edge_buffer().buffer, edge_buffer);
     assert_eq!(
-        read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].reflection_re,
+        read_records::<GpuMaterial>(&gpu, resources.material_buffer())[0].reflection,
         [0.75; 8]
     );
 

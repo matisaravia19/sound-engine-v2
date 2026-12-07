@@ -27,16 +27,13 @@ const uint CONTINUATION_GEOMETRY_MASK = 0x03;
 
 layout(set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
-// Real and imaginary parts of a deposited amplitude.
-const uint AMPLITUDE_REAL = 0;
-const uint AMPLITUDE_IMAGINARY = 1;
-
-// Complex pressure per traced band (amplitude.glsl) at sample resolution:
-// one row per ear and band, pc.row_length complex values long, which
-// synthesis.rs transforms in place into a pressure IR (BandRows in bands.rs).
-// Every arrival adds into it the same way, whatever its path. Float
-// storage-buffer atomics are a required device feature, so paths deposit
-// without an intermediate contribution list.
+// Pressure per traced band (amplitude.glsl) at sample resolution: one
+// complex row per band, pc.row_length values long, holding the left ear in
+// the real part and the right ear (unused in mono) in the imaginary part.
+// synthesis.rs transforms the rows in place into a pressure IR (BandRows in
+// bands.rs). Every arrival adds into it the same way, whatever its path.
+// Float storage-buffer atomics are a required device feature, so paths
+// deposit without an intermediate contribution list.
 layout(std430, set = 0, binding = 1) buffer AmplitudeBuffer {
     float values[];
 } ir_amplitude;
@@ -76,6 +73,6 @@ layout(push_constant) uniform PushConstants {
 } pc;
 
 // Index of one float in ir_amplitude, matching BandRows::index on the host.
-uint amplitudeIndex(uint sample_index, uint channel, uint part, uint band) {
-    return ((channel * BAND_COUNT + band) * pc.row_length + sample_index) * 2u + part;
+uint amplitudeIndex(uint sample_index, uint channel, uint band) {
+    return (band * pc.row_length + sample_index) * 2u + channel;
 }

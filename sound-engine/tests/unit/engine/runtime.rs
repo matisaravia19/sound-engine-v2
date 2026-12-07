@@ -189,8 +189,8 @@ fn facade_routes_owned_requests_and_recovers_direct_rendering_after_stop() {
         .apply_scene_updates(SceneUpdates {
             updates: vec![SceneUpdate::AddMaterial(Material {
                 id: 1,
-                reflection: [crate::scene::Complex::real(0.9); 8],
-                transmission: [crate::scene::Complex::ZERO; 8],
+                reflection: [0.9; 8],
+                transmission: [0.0; 8],
                 scattering: [0.0; 8],
             })],
         })

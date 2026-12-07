@@ -1,7 +1,7 @@
 //! Diffuse reflection and transmission, alone and together, checked by
 //! energy.
 //!
-//! A diffuse (Lambert) reflection has a random phase, so its arrivals add
+//! A diffuse (Lambert) reflection has a random sign, so its arrivals add
 //! up in energy, not pressure, and the image comparison of
 //! [`super::arrivals`] cannot check it. These cases compare instead the
 //! traced energy outside every exact arrival's window, band by band, with
@@ -13,10 +13,10 @@
 //! Every scene keeps diffuse sound to one reflection: a single scattering
 //! plane or box, and objects that only transmit.
 
-use super::arrivals::{banded_mirror, compare, in_arrival_windows, polar};
+use super::arrivals::{banded_mirror, compare, in_arrival_windows};
 use crate::case::{Case, CaseScene, Context, Measurement, Trace};
+use crate::reference::SPEED_OF_SOUND;
 use crate::reference::geometric::{Frame, Layout, Surface, band_center_hz};
-use crate::reference::{Complex, SPEED_OF_SOUND};
 use glam::DVec3;
 use sound_engine::core::error::SoundResult;
 
@@ -26,7 +26,7 @@ const SECONDS: f64 = 0.2;
 /// arrivals take random signs, so the energy of one trace is itself random:
 /// it spreads by up to about 1.3 dB from seed to seed in these scenes.
 const ENERGY_TOLERANCE_DB: f64 = 1.5;
-/// Largest relative complex error of an exact arrival.
+/// Largest relative error of an exact arrival.
 const ARRIVAL_TOLERANCE: f64 = 0.05;
 /// Grid cells along each edge of a scattering quad in the reference sum.
 const CELLS: usize = 1000;
@@ -141,10 +141,7 @@ impl DiffuseCase {
             let exact: f64 = outside.iter().map(|&s| expected[s]).sum();
             let energy: f64 = outside
                 .iter()
-                .map(|&s| {
-                    let (re, im) = traced.amplitude(s, 0, band);
-                    f64::from(re).powi(2) + f64::from(im).powi(2)
-                })
+                .map(|&s| f64::from(traced.amplitude(s, 0, band)).powi(2))
                 .sum();
             measurements.push(if exact > 0.0 {
                 Measurement::near(
@@ -176,11 +173,7 @@ fn lambert() -> Surface {
 /// reflection, which the reference leaves out.
 fn panel(layout: &mut Layout, frame: Frame, min: DVec3, max: DVec3) {
     let transmitted = [0.5, 0.4, 0.3, 0.2, 0.15, 0.1, 0.05, 0.02];
-    let phase = [0.0, -0.2, -0.4, -0.6, -0.8, -1.0, -1.2, -1.4];
-    let surface = layout.surface(Surface::panel(
-        [Complex::ZERO; 8],
-        polar(transmitted.map(f64::sqrt), phase),
-    ));
+    let surface = layout.surface(Surface::panel([0.0; 8], transmitted.map(f64::sqrt)));
     layout.cuboid(frame, min, max, surface, true);
 }
 
@@ -272,11 +265,8 @@ fn transmissive_box() -> [Case; 2] {
     let surface = layout.surface(Surface {
         scattering: [1.0; 8],
         ..Surface::panel(
-            polar([0.6, 0.65, 0.7, 0.72, 0.74, 0.76, 0.78, 0.8], [0.0; 8]),
-            polar(
-                [0.6, 0.5, 0.4, 0.3, 0.25, 0.2, 0.15, 0.1],
-                [-0.6, -0.8, -1.0, -1.2, -1.3, -1.4, -1.5, -1.5],
-            ),
+            [0.6, 0.65, 0.7, 0.72, 0.74, 0.76, 0.78, 0.8],
+            [0.6, 0.5, 0.4, -0.3, -0.25, -0.2, -0.15, -0.1],
         )
     });
     let frame = Frame::plane(DVec3::new(0.1, -0.2, 0.0), DVec3::new(0.1, 0.2, 1.0));

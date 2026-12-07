@@ -1,17 +1,14 @@
 //! Turns the traced band table into a time-domain pressure IR on the GPU.
 //!
-//! Every arrival adds its complex pressure per band into the sample of its
-//! delay, so the table already is the IR, one complex signal per ear and
-//! band. A band value c = |c| e^(j phi) is meant to scale every tone of its
-//! arrival by |c| and advance it by phi. In the frequency domain that is a
-//! plain product, so synthesis is:
-//! 1. A batched forward FFT of every band row. On positive frequencies the
-//!    DFT of re + j im is exactly the phase-shifted band; negative ones are
-//!    rebuilt as its mirror, which keeps the result real.
+//! Every arrival adds its signed pressure per band into the sample of its
+//! delay, so the table already is the IR, one signal per ear and band. Each
+//! band's row packs both ears as left + j right. A band value is meant to
+//! scale every tone of its arrival inside that band, so synthesis is:
+//! 1. A batched forward FFT of every band row.
 //! 2. `band_combine.comp.glsl` weights each band by complementary zero-phase
 //!    filters that sum to one at every frequency, so an arrival with equal
-//!    amplitude in every band stays a single impulse, and packs both ears as
-//!    left + j right.
+//!    amplitude in every band stays a single impulse. The filters are real
+//!    and even, so the packed ears stay apart.
 //! 3. One inverse FFT, whose real and imaginary parts are the two ears.
 //!
 //! The first `sample_count` samples are copied out as the IR; the padding
@@ -192,7 +189,7 @@ impl GpuSynthesis {
                         self.band_table.buffer,
                     ),
                 );
-                let groups = (self.constants.row_length / 2 + 1).div_ceil(COMBINE_WORKGROUP);
+                let groups = self.constants.row_length.div_ceil(COMBINE_WORKGROUP);
                 gpu.compute().record_dispatch(
                     command_buffer,
                     &DispatchSpec {
