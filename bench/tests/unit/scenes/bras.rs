@@ -12,17 +12,22 @@ fn fixtures(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
 }
 
 #[test]
-fn rs5_is_built_with_edges_and_transmission() {
+fn rs5_is_built_with_edges_and_bras_materials() {
     let directory = fixtures("rs5", &[("RS5_default.csv", POSITIONS)]);
     let (scene, pairs) = read_setup(&directory, "RS5_default").unwrap();
     assert_eq!(pairs.len(), 1);
     assert_eq!(scene.diffraction_edges.len(), 3);
-    assert!(
-        scene
-            .materials
-            .iter()
-            .any(|m| m.transmission[0].norm_sqr() > 0.0)
-    );
+    // Tiles and MDF, both opaque: BRAS gives no transmission.
+    assert_eq!(scene.materials.len(), 2);
+    for material in &scene.materials {
+        assert!(material.transmission.iter().all(|t| t.norm_sqr() == 0.0));
+        assert!(
+            material
+                .reflection
+                .iter()
+                .all(|r| r.re < 1.0 && r.im == 0.0)
+        );
+    }
 }
 
 #[test]

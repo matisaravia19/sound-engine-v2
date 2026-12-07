@@ -46,8 +46,8 @@ ABSORBER_ANGLES = [0, 30, 45, 60]
 # the normal-incidence impedance tube and the angle-dependent in-situ method.
 TUBE_RANGE = (100, 4000)
 IN_SITU_RANGE = (300, 15000)
-# Setups whose geometry the bench builds itself, with transmission the scene
-# format cannot express.
+# Setups whose geometry the bench builds itself: thin screens with authored
+# edges.
 BENCH_BUILT = {"RS5", "RS6"}
 
 
@@ -284,7 +284,7 @@ def main():
                 variant = "default"
             name = scene + "_" + variant
             if scene in BENCH_BUILT:
-                f, notes = None, ["Geometry, edges and mass-law transmission built by the bench."]
+                f, notes = None, ["Geometry, edges and BRAS materials built by the bench."]
             else:
                 f, notes = geometry(scene, variant)
                 (FIX / f"{name}.scene").write_text("\n".join(f.lines) + "\n")

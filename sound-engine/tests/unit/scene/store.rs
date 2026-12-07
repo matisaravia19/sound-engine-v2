@@ -452,7 +452,12 @@ fn load_accepts_a_transmissive_panel() {
     SceneStore::new()
         .load(SceneDescription {
             meshes: vec![mesh(1)],
-            materials: vec![Material::drywall_wall(1)],
+            materials: vec![Material {
+                id: 1,
+                reflection: [Complex::real(0.9); 8],
+                transmission: [Complex::new(0.0, -0.1); 8],
+                scattering: [0.1; 8],
+            }],
             objects: vec![object(10, 1)],
             diffraction_edges: Vec::new(),
         })

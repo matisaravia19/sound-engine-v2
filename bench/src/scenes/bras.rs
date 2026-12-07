@@ -4,7 +4,7 @@
 use super::{PositionPair, edges, geometry, read_positions, read_scene};
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
-    BAND_CENTERS_HZ, BAND_COUNT, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription,
+    BAND_COUNT, BandValues, Complex, DiffractionEdge, Material, MeshAsset, SceneDescription,
     SceneObject,
 };
 use std::io;
@@ -17,8 +17,7 @@ const EDGE_RADIUS: f32 = 1.25;
 /// Scene and measured pairs of the setup `name` in a prepared fixtures
 /// directory, which holds `<name>.csv` and, except for RS5/RS6, `<name>.scene`.
 ///
-/// RS5 and RS6 are built by [`scene`], with diffraction and mass-law
-/// transmission. The surveyed CR rooms come without authored edges, so
+/// RS5 and RS6 are built by [`scene`], with diffraction. The surveyed CR rooms come without authored edges, so
 /// theirs are inferred from the mesh, with the measured positions marking
 /// the air side.
 pub fn read_setup(
@@ -34,7 +33,7 @@ pub fn read_setup(
         None
     };
     let mut description = match setup {
-        Some(setup) => scene(setup, EDGE_RADIUS, true, true),
+        Some(setup) => scene(setup),
         None => read_scene(directory.join(format!("{name}.scene")))?,
     };
     if name.starts_with("CR") && description.diffraction_edges.is_empty() {
@@ -55,10 +54,41 @@ pub enum Setup {
     Block,
 }
 
-/// Surface density of the 25 mm MDF partition (`mat_MDF25mmB`) in kg/m^2.
-const PARTITION_SURFACE_DENSITY: f32 = 18.56;
-/// Surface density of the 12 mm MDF block walls (`mat_MDF12mm`) in kg/m^2.
-const BLOCK_WALL_SURFACE_DENSITY: f32 = 8.91;
+/// Absorption and scattering of the BRAS materials of RS5 and RS6, per
+/// octave from 62.5 Hz to 8 kHz: the mean of the published third-octave
+/// values inside each octave, as `prepare_bras_extended.py` writes them for
+/// the other setups. BRAS gives no transmission, so every surface is opaque.
+mod materials {
+    use sound_engine::scene::BandValues;
+
+    /// Floor tiles (`mat_Tiles`).
+    pub const TILES: (BandValues, BandValues) = (
+        [0.0053, 0.0097, 0.0117, 0.018, 0.0223, 0.0277, 0.026, 0.031],
+        [0.05, 0.05, 0.05, 0.0607, 0.0853, 0.1213, 0.1713, 0.242],
+    );
+    /// The 25 mm MDF partition of RS5 (`mat_MDF25mmB_plane_00deg`).
+    pub const MDF_25MM: (BandValues, BandValues) = (
+        [0.01, 0.021, 0.0223, 0.028, 0.0313, 0.0373, 0.051, 0.0383],
+        [0.05, 0.05, 0.05, 0.05, 0.05, 0.0547, 0.0763, 0.1083],
+    );
+    /// The 12 mm MDF walls of the RS6 block (`mat_MDF12mm_plane_00deg`).
+    pub const MDF_12MM: (BandValues, BandValues) = (
+        [0.01, 0.0267, 0.031, 0.037, 0.0427, 0.0533, 0.0717, 0.061],
+        [0.05, 0.05, 0.05, 0.05, 0.05, 0.0547, 0.0763, 0.1083],
+    );
+}
+
+/// An opaque material reflecting `sqrt(1 - absorption)` per band, without a
+/// phase change, as absorption tables give no phase.
+fn opaque(id: u32, (absorption, scattering): (BandValues, BandValues)) -> Material {
+    Material {
+        id,
+        reflection: absorption.map(|a| Complex::real((1.0 - a).sqrt())),
+        transmission: [Complex::ZERO; BAND_COUNT],
+        scattering,
+    }
+}
+
 /// Bottom of the closed solids, below the floor so that paths inside them
 /// reflect off the floor instead of leaving through their base.
 const BELOW_FLOOR: f32 = -0.01;
@@ -66,17 +96,18 @@ const BELOW_FLOOR: f32 = -0.01;
 /// ray offset, so connections from its edges clear its top face.
 const PARTITION_HALF_THICKNESS: f32 = 0.0001;
 
-/// Builds the measured screen or block as a closed solid, with optional
-/// authored diffraction edges and optional limp-panel (mass-law) transmission.
-pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -> SceneDescription {
+/// Builds the measured screen or block as a closed solid on the tiled
+/// floor, with authored diffraction edges.
+pub fn scene(setup: Setup) -> SceneDescription {
+    let radius = EDGE_RADIUS;
     // BRAS uses Z up. Positions.csv explicitly maps (X,Y,Z) to engine (X,Z,Y).
     let mut scene =
         geometry::scene_from_walls(vec![geometry::quad_y(0.0, -20.0, 20.0, -20.0, 20.0)], 1.0);
+    scene.materials[0] = opaque(1, materials::TILES);
     let (walls, edges) = if matches!(setup, Setup::Partition) {
         // Thin-screen approximation of the 25 mm partition, with its edges on
-        // the mid-plane. It is a closed box, as transmission requires, but
-        // only 0.2 mm thick: a real 25 mm box would block the edges' own
-        // connections to the source. Height and span come from RS5_RIR.png;
+        // the mid-plane. It is a closed box only 0.2 mm thick: a real 25 mm
+        // box would block the edges' own connections to the source. Height and span come from RS5_RIR.png;
         // no RIR was used to adjust them.
         let (x, height, z0, z1) = (5.4995, 2.066, 2.985 - 4.75 / 2.0, 2.985 + 4.75 / 2.0);
         (
@@ -191,31 +222,13 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
         vertices: walls,
         indices: Vec::new(),
     });
-    // Rigid faces; with transmission, a limp panel. Crossing the hollow
-    // block passes two walls: their cavity is ignored and they count as one
-    // panel of their combined mass.
-    let material = if !transmission {
-        Material {
-            id: 2,
-            reflection: [Complex::real(1.0); BAND_COUNT],
-            transmission: [Complex::ZERO; BAND_COUNT],
-            scattering: [0.0; BAND_COUNT],
-        }
-    } else {
-        let surface_density = if matches!(setup, Setup::Partition) {
-            PARTITION_SURFACE_DENSITY
-        } else {
-            2.0 * BLOCK_WALL_SURFACE_DENSITY
-        };
-        let factors =
-            BAND_CENTERS_HZ.map(|frequency| limp_panel_factors(surface_density, frequency));
-        Material {
-            id: 2,
-            reflection: factors.map(|(reflection, _)| reflection),
-            transmission: factors.map(|(_, transmission)| transmission),
-            scattering: [0.0; BAND_COUNT],
-        }
-    };
+    let material = opaque(
+        2,
+        match setup {
+            Setup::Partition => materials::MDF_25MM,
+            Setup::Block => materials::MDF_12MM,
+        },
+    );
     scene.materials.push(material);
     scene.objects.push(SceneObject {
         id: 2,
@@ -224,14 +237,12 @@ pub fn scene(setup: Setup, radius: f32, diffraction: bool, transmission: bool) -
         transform: Mat4::IDENTITY,
         active: true,
     });
-    if diffraction {
-        scene.diffraction_edges = edges;
-    }
+    scene.diffraction_edges = edges;
     scene
 }
 
 /// Closed axis-aligned box whose triangles wind counter-clockwise seen from
-/// outside, as transmission requires.
+/// outside.
 fn cuboid(min: Vec3, max: Vec3) -> Vec<Vec3> {
     let flip = |face: Vec<Vec3>| geometry::quad(face[0], face[5], face[2], face[1]);
     // quad_x and quad_z face +X and +Z; quad_y faces -Y.
@@ -262,27 +273,6 @@ fn edge(
         edge_angle_radians: angle,
         diffraction_radius: radius,
     }
-}
-
-/// Characteristic impedance of air `rho c` in kg/(m^2 s), at about 20 C.
-const AIR_IMPEDANCE: f64 = 413.0;
-
-/// Reflection and transmission factors of a limp panel of `surface_density`
-/// kg/m^2 at `frequency_hz`, at normal incidence: `1 / (1 - j b)` and
-/// `-j b / (1 - j b)` for `b = 2 rho c / (omega m)`.
-///
-/// Opposite pressures on its faces push the panel as a whole, which moves
-/// its mass and radiates on the far side; it lags the pressure, so the sound
-/// let through lags too. Its faces are rigid: nothing is absorbed, and the
-/// transmitted energy, `b^2 / (1 + b^2)`, is the mass law.
-fn limp_panel_factors(surface_density: f32, frequency_hz: f32) -> (Complex, Complex) {
-    let omega_mass = std::f64::consts::TAU * f64::from(frequency_hz) * f64::from(surface_density);
-    let b = 2.0 * AIR_IMPEDANCE / omega_mass;
-    // 1 / (1 - j b) = (1 + j b) / (1 + b^2).
-    let scale = 1.0 / (1.0 + b * b);
-    let reflection = Complex::new(scale as f32, (b * scale) as f32);
-    let transmission = Complex::new((b * b * scale) as f32, (-b * scale) as f32);
-    (reflection, transmission)
 }
 
 #[cfg(test)]

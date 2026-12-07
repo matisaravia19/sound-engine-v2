@@ -1,12 +1,13 @@
-//! The editable room: two halves joined by a doorway in a divider, with a
-//! material chosen per surface and parts that can be left out.
+//! The editable room: two halves joined by a doorway in a divider, with
+//! acoustic parameters set per surface and parts that can be left out.
 //!
 //! Every part is a closed box wound outward, so any material, transmissive
 //! ones included, fits any surface. Boxes touch but never overlap, so a ray
 //! inside one box is never inside another.
 use glam::{Mat4, Vec3, vec3};
 use sound_engine::scene::{
-    Complex, DiffractionEdge, Material, MaterialId, MeshAsset, SceneDescription, SceneObject,
+    BAND_COUNT, Complex, DiffractionEdge, Material, MaterialId, MeshAsset, SceneDescription,
+    SceneObject,
 };
 
 const HALF_X: f32 = 8.0;
@@ -55,62 +56,64 @@ impl Surface {
     }
 }
 
-/// Names of the materials every surface can take, indexed as [`material`].
-/// The first five are opaque; the rest are the engine's transmissive presets.
-pub(crate) const MATERIALS: [&str; 11] = [
-    "Generic (absorption 0.18)",
-    "Rigid",
-    "Wood",
-    "Carpet",
-    "Absorbing panel",
-    "Concrete block",
-    "Drywall",
-    "Solid door",
-    "Hollow door",
-    "Single glazing",
-    "Double glazing",
-];
-
-/// Builds material `index` of [`MATERIALS`] with `id`. The opaque
-/// absorption values, from 62.5 Hz to 8 kHz, are typical figures rounded
-/// from common absorption tables.
-pub(crate) fn material(index: usize, id: MaterialId) -> Material {
-    let scattering = [0.1; 8];
-    match index {
-        0 => opaque(id, [0.18; 8], [0.12; 8]),
-        1 => opaque(id, [0.0; 8], [0.0; 8]),
-        2 => opaque(
-            id,
-            [0.40, 0.30, 0.20, 0.17, 0.15, 0.10, 0.10, 0.10],
-            scattering,
-        ),
-        3 => opaque(
-            id,
-            [0.02, 0.02, 0.06, 0.14, 0.37, 0.60, 0.65, 0.65],
-            scattering,
-        ),
-        4 => opaque(
-            id,
-            [0.10, 0.25, 0.70, 0.95, 0.95, 0.90, 0.90, 0.85],
-            scattering,
-        ),
-        5 => Material::concrete_block_wall(id),
-        6 => Material::drywall_wall(id),
-        7 => Material::solid_wood_door(id),
-        8 => Material::hollow_wood_door(id),
-        9 => Material::single_glazed_window(id),
-        _ => Material::double_glazed_window(id),
-    }
+/// Acoustic parameters of one surface, the same in every octave band.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct SurfaceMaterial {
+    /// Share of the arriving energy that does not come back, what passes
+    /// through included, as absorption tables count it.
+    pub absorption: f32,
+    /// Share of the arriving energy let through, at most `absorption`.
+    pub transmission: f32,
+    /// Share of the reflected energy that leaves diffusely.
+    pub scattering: f32,
+    /// Phase of the reflection, in degrees.
+    pub reflection_phase: f32,
+    /// Phase of the transmission, in degrees.
+    pub transmission_phase: f32,
 }
 
-/// An opaque surface reflecting `sqrt(1 - absorption)` per band without a
-/// phase change, as absorption tables give no phase.
-fn opaque(id: MaterialId, absorption: [f32; 8], scattering: [f32; 8]) -> Material {
-    Material {
-        id,
-        reflection: absorption.map(|a| Complex::real((1.0 - a).sqrt())),
-        transmission: [Complex::ZERO; 8],
-        scattering,
+impl SurfaceMaterial {
+    /// A surface that lets nothing through and reflects without a phase
+    /// change.
+    const fn opaque(absorption: f32, scattering: f32) -> Self {
+        Self {
+            absorption,
+            transmission: 0.0,
+            scattering,
+            reflection_phase: 0.0,
+            transmission_phase: 0.0,
+        }
+    }
+
+    /// A surface that lets `transmission` through a quarter period behind
+    /// its reflection, which keeps it passive for any shares.
+    const fn divider(absorption: f32, transmission: f32, scattering: f32) -> Self {
+        Self {
+            absorption,
+            transmission,
+            scattering,
+            reflection_phase: 0.0,
+            transmission_phase: -90.0,
+        }
+    }
+
+    /// The engine material with `id`: reflection `sqrt(1 - absorption)` and
+    /// transmission `sqrt(transmission)` at their phases.
+    pub(crate) fn material(&self, id: MaterialId) -> Material {
+        let reflection = Complex::from_polar(
+            (1.0 - self.absorption).max(0.0).sqrt(),
+            self.reflection_phase.to_radians(),
+        );
+        let transmission = Complex::from_polar(
+            self.transmission.max(0.0).sqrt(),
+            self.transmission_phase.to_radians(),
+        );
+        Material {
+            id,
+            reflection: [reflection; BAND_COUNT],
+            transmission: [transmission; BAND_COUNT],
+            scattering: [self.scattering; BAND_COUNT],
+        }
     }
 }
 
@@ -127,8 +130,8 @@ pub(crate) struct EditableRoom {
     pub door_closed: bool,
     /// Gives the open doorway's jambs diffraction edges.
     pub diffraction: bool,
-    /// Index into [`MATERIALS`] per surface, in [`Surface::ALL`] order.
-    pub materials: [usize; 5],
+    /// Parameters per surface, in [`Surface::ALL`] order.
+    pub materials: [SurfaceMaterial; 5],
     /// Strip width of the doorway edges, in meters.
     pub diffraction_radius: f32,
 }
@@ -142,7 +145,15 @@ impl EditableRoom {
             divider: true,
             door_closed: false,
             diffraction: true,
-            materials: [0, 0, 0, 6, 8],
+            // Room surfaces of a common absorption, a divider that lets
+            // through 1 % (20 dB) and a door that lets through 5 % (13 dB).
+            materials: [
+                SurfaceMaterial::opaque(0.18, 0.12),
+                SurfaceMaterial::opaque(0.18, 0.12),
+                SurfaceMaterial::opaque(0.18, 0.12),
+                SurfaceMaterial::divider(0.05, 0.01, 0.1),
+                SurfaceMaterial::divider(0.1, 0.05, 0.1),
+            ],
             diffraction_radius,
         }
     }
@@ -172,7 +183,7 @@ impl EditableRoom {
             });
             scene
                 .materials
-                .push(material(self.materials[surface as usize], id));
+                .push(self.materials[surface as usize].material(id));
             scene.objects.push(SceneObject {
                 id,
                 mesh_id: id,

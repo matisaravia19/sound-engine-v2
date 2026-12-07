@@ -94,9 +94,6 @@ pub type BandComplex = [Complex; BAND_COUNT];
 /// and must then be a closed mesh whose triangles wind counter-clockwise seen
 /// from outside: the sound passes through on entering the object, and
 /// leaving it is free.
-///
-/// `Material::concrete_block_wall` and the other presets give measured walls,
-/// doors and windows.
 #[derive(Debug, Clone)]
 pub struct Material {
     /// Application-provided material identifier.
