@@ -91,6 +91,14 @@ float planeShareOfLobe(float kappa, float sin_elevation) {
 // for a wide cone, and blurs the reflection over it instead of rarely hitting a
 // small high-frequency zone with a huge weight.
 //
+// With diffraction edges in the scene the reflection is sharp instead: the
+// cone is only the path's own, so the reflection is the exact image wherever
+// its mirror point lies on the surface and nothing past its border. That is
+// how the edge-source model (diffraction.glsl) splits the field: a sharp
+// image plus the edges' sound, which already fills the fade past the
+// border. Spreading the image over its Fresnel zone as well would count that
+// fade twice, most at low frequencies, where the zone is widest.
+//
 // Known approximation: a cone wider than a steradian or so (low frequencies
 // close to a wall) reaches farther toward grazing directions than the zone on
 // the surface does, so a large finite wall returns slightly less than the
@@ -139,7 +147,8 @@ void specularWeights(
     // which is the cosine of its angle of incidence.
     float sin_elevation = (origin_height + source_height) / total;
     for (uint band = 0u; band < BAND_COUNT; ++band) {
-        float cone = max(pc.speed_of_sound / bandCenterHz(band) * cone_scale, ray_solid_angle);
+        float fresnel = pc.sharp_mirrors != 0u ? 0.0 : pc.speed_of_sound / bandCenterHz(band) * cone_scale;
+        float cone = max(fresnel, ray_solid_angle);
         // A lobe wider than the sphere is uniform anyway; the floor keeps
         // 1 - exp(-2 kappa) accurate in single precision.
         float kappa = max(TWO_PI / cone, 1.0e-3);

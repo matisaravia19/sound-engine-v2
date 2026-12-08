@@ -70,8 +70,9 @@ struct ListenerTracePushConstants {
     ray_offset: u32,
     /// Complex values per band row of the table (`BandRows`).
     row_length: u32,
-    /// Aligns the following vec4 members to 16 bytes.
-    _pad: f32,
+    /// One when the scene has diffraction edges: mirror reflections are then
+    /// sharp, and the edges supply what reaches past a surface's border.
+    sharp_mirrors: u32,
     /// Energy absorption of air per meter for each traced band; zero for
     /// lossless air and in the slots past the band count.
     air_absorption: [f32; crate::scene::BAND_COUNT],
@@ -305,7 +306,7 @@ impl AcousticPipeline {
             max_ild_db: self.config.head_model.max_ild_db,
             ray_offset: 0,
             row_length: rows.row_length() as u32,
-            _pad: 0.0,
+            sharp_mirrors: u32::from(gpu_scene.has_diffraction_edges()),
             air_absorption,
         };
         // The rays go out in slices, each submitted and awaited on its own:

@@ -66,6 +66,9 @@ layout(push_constant) uniform PushConstants {
     layout(offset = 84) uint ray_offset;
     // Complex values per band row; samples past sample_count stay zero.
     layout(offset = 88) uint row_length;
+    // Nonzero when the scene has diffraction edges: mirror reflections are
+    // then sharp (see specularWeights).
+    layout(offset = 92) uint sharp_mirrors;
     // Energy absorption of air per meter for each traced band, at its
     // centre; slots past BAND_COUNT are unused. Pressure decays at half this
     // rate.
