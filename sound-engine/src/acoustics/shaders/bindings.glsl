@@ -12,6 +12,10 @@ const float DIRECTION_EPSILON = 0.00001;
 // tail is negligible, and contributions never reach float underflow, where
 // rounding rather than geometry would decide which ones vanish.
 const float WINDOW_TAIL_EXPONENT = 40.0;
+// A point lies within a mirror reflection's Fresnel zone while its specular
+// lobe's exponent there is at most this: the lobe exp(-PI theta^2 / a) over a
+// cone of solid angle a reaches one e-fold at the cone's own radius.
+const float FRESNEL_ZONE_EXPONENT = 1.0;
 const uint OUTPUT_CHANNELS_MONO = 0;
 const uint OUTPUT_CHANNELS_STEREO = 1;
 // Surfaces and virtual diffraction strips use disjoint instance masks.
@@ -66,9 +70,6 @@ layout(push_constant) uniform PushConstants {
     layout(offset = 84) uint ray_offset;
     // Complex values per band row; samples past sample_count stay zero.
     layout(offset = 88) uint row_length;
-    // Nonzero when the scene has diffraction edges: mirror reflections are
-    // then sharp (see specularWeights).
-    layout(offset = 92) uint sharp_mirrors;
     // Energy absorption of air per meter for each traced band, at its
     // centre; slots past BAND_COUNT are unused. Pressure decays at half this
     // rate.

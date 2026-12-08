@@ -210,11 +210,6 @@ impl GpuSceneResources {
         &self.shading.object_buffer
     }
 
-    /// Whether the scene has diffraction edges, and so diffraction strips.
-    pub fn has_diffraction_edges(&self) -> bool {
-        self.diffraction.blas.is_some()
-    }
-
     /// Returns compact diffraction edge data used by GPU diffraction shaders.
     pub fn diffraction_edge_buffer(&self) -> &BufferHandle {
         &self.diffraction.edge_buffer

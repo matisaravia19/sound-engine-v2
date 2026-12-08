@@ -209,17 +209,22 @@ void connectEdgeToSource(
     // The meters of edge this crossing's tube covers, over which the edge's
     // directivity is averaged.
     float window = sample_length * path.ray_solid_angle;
-    float weight = edgeSourceWeight(
+    float weights[BAND_COUNT];
+    if (!edgeSourceWeights(
         edge,
         spreading_origin,
         edge_point,
         pc.source_position,
         window,
+        path.ray_solid_angle,
+        weights,
         to_origin,
         to_source
-    );
-    if (weight == 0.0) {
+    )) {
         return;
+    }
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        weights[band] *= sample_length * listenerMeasure();
     }
     // The connection leaves from just off the edge into the air, so it does
     // not start on either face.
@@ -227,14 +232,14 @@ void connectEdgeToSource(
         path,
         edge_point + edge.bisector_dir * RAY_EPSILON,
         path.spreading_start + to_origin + to_source,
-        scaled(path.amplitude, weight * sample_length * listenerMeasure())
+        scaled(path.amplitude, weights)
     );
 }
 
 // Handles a strip crossing. The edge point beside it is connected to the
 // source (the first-order edge sound), then the path splits: it goes
-// straight on with factor 1, and its piece of wavefront also bends around the
-// edge (diffraction.glsl), turned by the angle for how close the path passed
+// straight on with the energy the bend leaves it, and its piece of wavefront
+// also bends around the edge (diffraction.glsl), turned by the angle for how close the path passed
 // the edge, toward the edge or away from it with even chance, starting from
 // the edge point, carrying every band with its own share. Going straight is
 // free: it neither counts toward the bounce limit nor stops at it; a bend
@@ -312,6 +317,14 @@ bool crossStrip(
     piece.bend_side = dot(boundary_normal, direction) >= 0.0 ? boundary_normal : -boundary_normal;
     piece.reflections = path.reflections + 1u;
     piece.random_state = hashState(path.random_state ^ BEND_STREAM);
+    // The bent piece takes its share of each band's energy from the path, so
+    // the straight path keeps the rest: together they carry what the path
+    // brought to the edge.
+    float turning_k = wavenumber(EDGE_BEND_HZ);
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        float share = min(1.0, turning_k / wavenumber(bandCenterHz(band)));
+        path.amplitude.value[band] *= sqrt(max(0.0, 1.0 - share));
+    }
     // Straight is taken after the bent piece is done.
     setAside(path);
     path = piece;

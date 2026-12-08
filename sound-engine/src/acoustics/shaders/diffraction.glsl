@@ -9,11 +9,13 @@
 // where nu = PI / (open angle of the wedge) and beta sums four terms
 //     sin(nu phi) / (cosh(nu eta) - cos(nu phi)),   phi = PI +- theta_a +- theta_b,
 // with theta_a, theta_b the angles of both ends around the edge, measured from
-// one face through the air, and eta from the geometry of the element. The
-// weight has its own sign: in the shadow the elements add up to the sound
-// bending around the edge; on the lit side they slightly reduce the direct
-// sound; at the shadow boundary they make up half of the cut direct sound on
-// each side, so the total stays continuous. No phase is needed: the spread of
+// one face through the air (where a face's mirror reflection makes its
+// reflection boundary's fade, that term is left out; see edgeSourceWeights),
+// and eta from the geometry of the element. The weight has its own sign: in
+// the shadow the elements add up to the sound bending around the edge; on the
+// lit side they slightly reduce the direct sound; at the shadow boundary they
+// make up half of the cut direct sound on each side, so the total stays
+// continuous. No phase is needed: the spread of
 // delays along the edge forms the diffracted sound.
 //
 // Paths sample the edge: a path crossing an edge's strip picks the edge point
@@ -93,7 +95,11 @@ float edgeEta(
 
 // Directivity beta of the edge between `origin` and `receiver`, averaged
 // over the `window` meters of edge centred on `edge_point` that a strip
-// crossing stands for. Zero when either end is inside the wedge.
+// crossing stands for, in three parts: the shadow boundary's two terms (in
+// theta_a - theta_b), and the reflection boundary's term of the face at
+// theta = 0 (`face_low`, both signs negative) and of the face at the wedge
+// angle (`face_high`, both positive). All zero when either end is inside the
+// wedge.
 //
 // Each of beta's four terms, sin(a) / (cosh(nu eta) - cos(a)), peaks sharply
 // at the apex when the ends lie near a shadow or reflection boundary (a near
@@ -107,13 +113,19 @@ float edgeEta(
 // the average over the window is the difference of that integral at its two
 // ends over their eta difference. A window too short to tell its ends apart
 // uses the value at its centre.
-float edgeDirectivity(
+void edgeDirectivity(
     DiffractionEdge edge,
     vec3 origin,
     vec3 edge_point,
     vec3 receiver,
-    float window
+    float window,
+    out float shadow,
+    out float face_low,
+    out float face_high
 ) {
+    shadow = 0.0;
+    face_low = 0.0;
+    face_high = 0.0;
     float theta_origin;
     float radius_origin;
     float axial_origin;
@@ -122,7 +134,7 @@ float edgeDirectivity(
     float axial_receiver;
     if (!edgeCoordinates(edge, origin, theta_origin, radius_origin, axial_origin)
         || !edgeCoordinates(edge, receiver, theta_receiver, radius_receiver, axial_receiver)) {
-        return 0.0;
+        return;
     }
     float axial = dot(edge_point - edge.start, edge.edge_dir);
     float nu = PI / edge.edge_angle_radians;
@@ -144,7 +156,6 @@ float edgeDirectivity(
     // Only for a window too short to average: the denominator vanishes only
     // at the apex exactly on a boundary, and a tiny clamp keeps it finite.
     float denominator_floor = 1.0e-6;
-    float beta = 0.0;
     for (int a = -1; a <= 1; a += 2) {
         for (int b = -1; b <= 1; b += 2) {
             float phi = nu * (PI + float(a) * theta_origin + float(b) * theta_receiver);
@@ -152,39 +163,124 @@ float edgeDirectivity(
                 // Exactly on a boundary the term vanishes identically.
                 continue;
             }
+            float term;
             if (averaged) {
                 float tan_half = tan(0.5 * phi);
                 float upper = atan(tanh(0.5 * nu * eta_high) / tan_half);
                 float lower = atan(tanh(0.5 * nu * eta_low) / tan_half);
-                beta += 2.0 / nu * (upper - lower) / eta_span;
+                term = 2.0 / nu * (upper - lower) / eta_span;
             } else {
-                beta += sin(phi) / max(cosh(nu * eta_centre) - cos(phi), denominator_floor);
+                term = sin(phi) / max(cosh(nu * eta_centre) - cos(phi), denominator_floor);
+            }
+            if (a != b) {
+                shadow += term;
+            } else if (a < 0) {
+                face_low += term;
+            } else {
+                face_high += term;
             }
         }
     }
-    return beta;
 }
 
-// Pressure that the edge sends from `source` to `origin` per meter of edge
-// around `edge_point`, -nu / (4 PI) beta / (m l), with beta averaged over the
-// `window` meters a crossing stands for, and the two leg lengths.
-float edgeSourceWeight(
+// Whether the mirror reflection off the face with air-side `normal`, which
+// runs from the edge along `along_face`, already makes the fade at that
+// face's reflection boundary, for sound from `source` heard at `origin` at
+// `band_hz`. It does on the reflecting side: both ends are in front of the
+// face's plane, the mirror point lies on the face, and the edge point lies
+// within the Fresnel zone of that reflection, the cone its specular lobe
+// spreads over (specularWeights, with the same width and the same floor at
+// the path's own solid angle). The face then loses the part of its lobe past
+// the edge, which is that side's fade. Past the boundary (mirror point off
+// the face) the edge's term stays: the lobe's tail left on the face falls off
+// far faster than the true fade, worst at grazing angles, so the mirror does
+// not make that side's fade (a 210 degree wedge lost 3 dB at 62.5 Hz without
+// the edge's term there).
+bool faceMakesFade(
+    vec3 normal,
+    vec3 along_face,
+    vec3 edge_point,
+    vec3 origin,
+    vec3 source,
+    float band_hz,
+    float ray_solid_angle
+) {
+    float origin_height = dot(origin - edge_point, normal);
+    float source_height = dot(source - edge_point, normal);
+    if (origin_height <= RAY_EPSILON || source_height <= RAY_EPSILON) {
+        return false;
+    }
+    vec3 image = source - 2.0 * source_height * normal;
+    vec3 unfolded = image - origin;
+    float total = length(unfolded);
+    float to_mirror = total * origin_height / (origin_height + source_height);
+    float from_mirror = total - to_mirror;
+    vec3 mirror_point = origin + unfolded * (to_mirror / total);
+    if (dot(mirror_point - edge_point, along_face) <= 0.0) {
+        return false;
+    }
+    float cone = max(pc.speed_of_sound / band_hz * from_mirror / (to_mirror * total), ray_solid_angle);
+    float kappa = max(TWO_PI / cone, 1.0e-3);
+    // 1 - cos of the angle between the edge point and the mirror point, as
+    // seen from the origin.
+    vec3 chord = normalize(edge_point - origin) - unfolded / total;
+    return kappa * 0.5 * dot(chord, chord) <= FRESNEL_ZONE_EXPONENT;
+}
+
+// Pressure per band that the edge sends from `source` to `origin` per meter
+// of edge around `edge_point`, -nu / (4 PI) beta / (m l), with beta averaged
+// over the `window` meters a crossing stands for, and the two leg lengths.
+// A face's reflection term is left out in the bands where its mirror
+// reflection makes that fade already (faceMakesFade), or the fade would be
+// counted twice; elsewhere (outside the Fresnel zone, past the reflection
+// boundary, or where the mirror cannot reach, as behind a screen) it stays.
+// The shadow boundary's terms always stay: the direct sound is a sharp
+// visibility test. False when the edge sends nothing.
+bool edgeSourceWeights(
     DiffractionEdge edge,
     vec3 origin,
     vec3 edge_point,
     vec3 source,
     float window,
+    float ray_solid_angle,
+    out float weights[BAND_COUNT],
     out float to_origin,
     out float to_source
 ) {
     to_origin = length(edge_point - origin);
     to_source = length(edge_point - source);
+    float shadow;
+    float face_low;
+    float face_high;
+    edgeDirectivity(edge, origin, edge_point, source, window, shadow, face_low, face_high);
     float nu = PI / edge.edge_angle_radians;
     // Distances shorter than the strip are not resolved (they blow up 1 / (m l)
     // where edges meet); the delay still uses the real lengths.
     float strip = max(edge.diffraction_radius, RAY_EPSILON);
-    return -nu / (4.0 * PI) * edgeDirectivity(edge, origin, edge_point, source, window)
-        / (max(to_origin, strip) * max(to_source, strip));
+    float scale = -nu / (4.0 * PI) / (max(to_origin, strip) * max(to_source, strip));
+    // Air-side normals of the face at theta = 0 and of the face at the wedge
+    // angle; each face lies half the wedge angle off the bisector.
+    vec3 side = cross(edge.edge_dir, edge.bisector_dir);
+    float half_angle = 0.5 * edge.edge_angle_radians;
+    vec3 normal_low = sin(half_angle) * edge.bisector_dir + cos(half_angle) * side;
+    vec3 normal_high = sin(half_angle) * edge.bisector_dir - cos(half_angle) * side;
+    // Directions from the edge into each face.
+    vec3 along_low = cos(half_angle) * edge.bisector_dir - sin(half_angle) * side;
+    vec3 along_high = cos(half_angle) * edge.bisector_dir + sin(half_angle) * side;
+    bool any = false;
+    for (uint band = 0u; band < BAND_COUNT; ++band) {
+        float hz = bandCenterHz(band);
+        float beta = shadow;
+        if (!faceMakesFade(normal_low, along_low, edge_point, origin, source, hz, ray_solid_angle)) {
+            beta += face_low;
+        }
+        if (!faceMakesFade(normal_high, along_high, edge_point, origin, source, hz, ray_solid_angle)) {
+            beta += face_high;
+        }
+        weights[band] = scale * beta;
+        any = any || weights[band] != 0.0;
+    }
+    return any;
 }
 
 // Edge length one strip crossing stands for (per steradian; the caller
