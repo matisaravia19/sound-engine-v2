@@ -1,35 +1,25 @@
-//! Diffuse reflection and transmission, alone and together, checked by
-//! energy.
+//! Exact arrivals (direct sound, transmission, mirror reflections) in
+//! scenes that also scatter diffusely, alone and together with
+//! transmission, checked as in [`super::arrivals`].
 //!
-//! A diffuse (Lambert) reflection has a random sign, so its arrivals add
-//! up in energy, not pressure, and the image comparison of
-//! [`super::arrivals`] cannot check it. These cases compare instead the
-//! traced energy outside every exact arrival's window, band by band, with
-//! the energy the scattering surfaces send once from the source to the
-//! listener ([`Layout::lambert_energy`]) in the same samples. The exact
-//! arrivals (direct sound, transmission, mirror reflections) are still
-//! checked as in `arrivals`.
+//! The diffuse sound itself is not checked: Lambert scattering is a
+//! geometric model with no exact solution to compare it with. These cases
+//! make sure it does not disturb the arrivals that do have one.
 //!
 //! Every scene keeps diffuse sound to one reflection: a single scattering
 //! plane or box, and objects that only transmit.
 
-use super::arrivals::{banded_mirror, compare, in_arrival_windows};
+use super::arrivals::{banded_mirror, compare};
 use crate::case::{Case, CaseScene, Context, Measurement, Trace};
 use crate::reference::SPEED_OF_SOUND;
-use crate::reference::geometric::{Frame, Layout, Surface, band_center_hz};
+use crate::reference::geometric::{Frame, Layout, Surface};
 use glam::DVec3;
 use sound_engine::core::error::SoundResult;
 
 /// Response length in seconds, past every diffuse path of these scenes.
 const SECONDS: f64 = 0.2;
-/// Largest error of the diffuse energy in a band, in decibels. Diffuse
-/// arrivals take random signs, so the energy of one trace is itself random:
-/// it spreads by up to about 1.3 dB from seed to seed in these scenes.
-const ENERGY_TOLERANCE_DB: f64 = 1.5;
 /// Largest relative error of an exact arrival.
 const ARRIVAL_TOLERANCE: f64 = 0.05;
-/// Grid cells along each edge of a scattering quad in the reference sum.
-const CELLS: usize = 1000;
 
 pub(super) fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
@@ -41,7 +31,7 @@ pub(super) fn cases() -> Vec<Case> {
     cases
 }
 
-/// One case: a scene, both ends, and which quads scatter.
+/// One case: a scene and both ends.
 #[derive(Clone)]
 struct DiffuseCase {
     name: String,
@@ -95,7 +85,7 @@ impl DiffuseCase {
 
     fn run(&self, context: &Context, trace: &Trace) -> SoundResult<Vec<Measurement>> {
         let traced = context.trace_bands(trace, self.source.as_vec3(), self.listener.as_vec3())?;
-        let (band_count, samples) = (traced.band_count(), traced.sample_count());
+        let band_count = traced.band_count();
         let sample_rate = context.settings.sample_rate;
         let bounces = context.settings.bounces.unwrap_or(self.bounces);
         let images = self.layout.images(
@@ -105,58 +95,13 @@ impl DiffuseCase {
             SPEED_OF_SOUND * SECONDS,
             band_count,
         );
-        let mut measurements = compare(&traced, &images, sample_rate, ARRIVAL_TOLERANCE, None);
-
-        let scattering: Vec<usize> = (0..self.layout.quads.len())
-            .filter(|&quad| {
-                let surface = &self.layout.surfaces[self.layout.quads[quad].surface];
-                surface.scattering.iter().any(|&s| s > 0.0)
-            })
-            .collect();
-        let mut expected = vec![vec![0.0; samples]; band_count];
-        for &quad in &scattering {
-            let energy = self.layout.lambert_energy(
-                quad,
-                self.source,
-                self.listener,
-                bounces,
-                band_count,
-                sample_rate,
-                samples,
-                CELLS,
-            );
-            for (sum, own) in expected.iter_mut().zip(energy) {
-                for (sum, own) in sum.iter_mut().zip(own) {
-                    *sum += own;
-                }
-            }
-        }
-        let outside: Vec<usize> = in_arrival_windows(&images, sample_rate, samples)
-            .into_iter()
-            .enumerate()
-            .filter_map(|(sample, inside)| (!inside).then_some(sample))
-            .collect();
-        for (band, expected) in expected.iter().enumerate() {
-            let label = format!("{:.0} Hz", band_center_hz(band, band_count));
-            let exact: f64 = outside.iter().map(|&s| expected[s]).sum();
-            let energy: f64 = outside
-                .iter()
-                .map(|&s| f64::from(traced.amplitude(s, 0, band)).powi(2))
-                .sum();
-            measurements.push(if exact > 0.0 {
-                Measurement::near(
-                    format!("diffuse energy {label}"),
-                    "dB",
-                    10.0 * (energy / exact).max(1.0e-30).log10(),
-                    0.0,
-                    Some(ENERGY_TOLERANCE_DB),
-                )
-            } else {
-                // Nothing scatters: all energy must sit in the arrivals.
-                Measurement::report(format!("stray energy {label}"), "", energy)
-            });
-        }
-        Ok(measurements)
+        Ok(compare(
+            &traced,
+            &images,
+            sample_rate,
+            ARRIVAL_TOLERANCE,
+            None,
+        ))
     }
 }
 

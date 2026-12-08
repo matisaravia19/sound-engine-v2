@@ -49,8 +49,6 @@ void main() {
     path.bend_passing = 0.0;
     path.bend_point = vec3(0.0);
     path.bend_side = vec3(0.0);
-    // The listener's wave is ordered: its arrivals add in phase.
     path.ray_solid_angle = listenerMeasure();
-    path.deposit_weight = listenerMeasure();
     traceListenerPath(path);
 }

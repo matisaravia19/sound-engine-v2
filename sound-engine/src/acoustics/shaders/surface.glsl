@@ -7,22 +7,16 @@
 // coefficient) diffusely (Lambert) and 1 - s specularly. A transmissive
 // object also lets T through, on entering it. A path's amplitude takes the
 // factor of what it does: the mirror part sqrt(1 - s) R with R's sign, the
-// part passing through T. A diffuse reflection has no definite sign: it
-// takes sqrt(s) |R| with a random one.
+// part passing through T, the diffuse part sqrt(s) |R|.
 //
 // Paths continue past a surface by splitting (see continueFromSurface in
 // path_loop.glsl): the mirror part and the part passing through always go on,
 // each with exactly its own factor, so the echoes they form come out the same
-// in every trace. Only the diffuse part, which has a random sign anyway, is
+// in every trace. Only the diffuse part, which needs a direction picked, is
 // sampled. Connections to the source evaluate the response explicitly: the
 // Lambert part directly, and the specular part through its Fresnel zone
 // (specularWeights), since an exact mirror direction is never hit by a
 // sampled ray.
-
-// Random +1 or -1: the sign of a diffusely scattered piece of sound.
-float randomSign(inout uint random_state) {
-    return randomFloat(random_state) < 0.5 ? -1.0 : 1.0;
-}
 
 // Diffuse share of the energy a path's reflection sends on, weighted by the
 // energy the path carries in each band and the material reflects: the chance

@@ -13,8 +13,8 @@
 //   ray: the specular part through a lobe of directions over the mirror
 //   reflection's Fresnel zone, never narrower than the path itself, deposited
 //   at the mirror path's length, and the
-//   diffuse part through the Lambert lobe, at the length of its own route with
-//   a random sign. The path then splits: its mirror part and, through a
+//   diffuse part through the Lambert lobe, at the length of its own route.
+//   The path then splits: its mirror part and, through a
 //   transmissive object, the part passing through always go on with their
 //   own factors; a diffuse branch is sampled. Branches wait in a short list
 //   and are traced newest first.

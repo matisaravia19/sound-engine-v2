@@ -80,8 +80,7 @@ BandAmplitude specularAmplitude(SceneMaterial material) {
 }
 
 // Pressure factor of the diffuse part of a reflection, per band:
-// sqrt(s) |R|, the root of the diffuse share of the reflected energy. Its
-// sign is random (see surface.glsl).
+// sqrt(s) |R|, the root of the diffuse share of the reflected energy.
 void diffuseAmplitude(SceneMaterial material, out float factors[BAND_COUNT]) {
     for (uint band = 0u; band < BAND_COUNT; ++band) {
         factors[band] = sqrt(material.scattering[band] * bandPower(material.reflection, band));

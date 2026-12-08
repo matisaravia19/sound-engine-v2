@@ -35,9 +35,8 @@ const STRAY: f64 = 0.02;
 /// Where diffuse sound arrives too, samples on each side of an arrival's
 /// window whose energy measures the diffuse sound around it, and how many
 /// times its typical pressure over the window an arrival may be off by
-/// before its own error counts. Diffuse pressure is a sum of random signs,
-/// close to a normal variable, which passes four times its typical size
-/// about once in 16,000 draws.
+/// before its own error counts. Diffuse sound has no exact answer to
+/// subtract, so this only keeps it from being blamed on the arrival.
 const NOISE_RING: usize = 8;
 const NOISE_SPREAD: f64 = 4.0;
 /// The same for paths that cross no surface: only rounding remains.
@@ -235,7 +234,7 @@ fn clusters(
 }
 
 /// Whether each sample lies in the window of an exact arrival.
-pub(super) fn in_arrival_windows(images: &Images, sample_rate: u32, samples: usize) -> Vec<bool> {
+fn in_arrival_windows(images: &Images, sample_rate: u32, samples: usize) -> Vec<bool> {
     let mut inside = vec![false; samples];
     for window in clusters(images, sample_rate, samples).1 {
         inside[window].fill(true);
@@ -271,8 +270,7 @@ pub(super) fn compare(
             .map(|(cluster, window)| {
                 let sum = window.clone().map(|sample| at(sample, band)).sum::<f64>();
                 let expected = cluster.expected[band];
-                // Diffuse sound, with its random signs, adds its own pressure
-                // to the window. Its typical size follows from the energy per
+                // Diffuse sound adds its own pressure to the window. Its typical size follows from the energy per
                 // sample beside the window (the larger side, since a surface
                 // scatters only from its mirror path's length on).
                 let noise = if stray_limit.is_none() {
@@ -653,8 +651,8 @@ fn transmissive_wall() -> Vec<Case> {
 
 /// Rough surfaces keep the mirror share of every reflection,
 /// `sqrt(1 - s) R`. Paths past a rough wall pick mirror or scattered
-/// at random, so every seed must hold. The scattered part has random signs,
-/// so it only adds noise around the arrivals and the stray check is off.
+/// at random, so every seed must hold. The scattered part has no exact
+/// answer, so it is allowed around the arrivals and the stray check is off.
 fn rough_surfaces() -> Vec<Case> {
     let frame = Frame::plane(DVec3::ZERO, DVec3::new(0.3, 0.1, 1.0));
     let mut layout = Layout::default();

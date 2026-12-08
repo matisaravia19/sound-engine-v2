@@ -11,7 +11,8 @@ struct ListenerPath {
     vec3 direction;
     // Launch direction, used for listener-space panning.
     vec3 listener_direction;
-    // Signed pressure per band, starting at one; excludes the 4*PI/N measure.
+    // Signed pressure per band, starting at one; excludes the 4*PI/N measure,
+    // which every arrival takes when it is deposited (listenerMeasure).
     BandAmplitude amplitude;
     // Acoustic length from the listener to `vertex`.
     float distance;
@@ -43,13 +44,6 @@ struct ListenerPath {
     // pointing to the side the path turned to.
     vec3 bend_point;
     vec3 bend_side;
-    // Weight on pressure every arrival of the path takes for the listener
-    // directions it stands for: 4*PI/N while its wave is ordered, so that
-    // pieces adding in phase sum to the whole. A diffuse reflection starts a
-    // disordered wave, whose random-sign pieces add only in energy, and sets
-    // it to the square root of 4*PI/N, each piece's share in energy. Mirrors,
-    // transmissions and bends keep it.
-    float deposit_weight;
 };
 
 // Capacity of the list of branches waiting to be traced, set by the host to
@@ -148,9 +142,8 @@ void settleBend(inout ListenerPath path) {
 
 // Connects a surface hit to the source through both parts of its response:
 // the specular Fresnel window, at the mirror path's length with R's sign, and the
-// Lambert lobe, sqrt(s cos / PI) |R| / d, at its own route's length with a
-// random sign. The lobe starts a disordered wave, so it takes the weight of
-// one (see `deposit_weight`), whatever wave reached the surface.
+// Lambert lobe, sqrt(s cos / PI) |R| / d, at its own route's length. Both are
+// pressures and take the path's 4*PI/N like every other arrival.
 void connectSurfaceToSource(
     inout ListenerPath path,
     SceneMaterial material,
@@ -180,7 +173,7 @@ void connectSurfaceToSource(
             path,
             origin,
             path.spreading_start + mirror_length,
-            scaled(scaled(multiplied(path.amplitude, mirror), weights), path.deposit_weight)
+            scaled(scaled(multiplied(path.amplitude, mirror), weights), listenerMeasure())
         );
     }
 
@@ -189,7 +182,7 @@ void connectSurfaceToSource(
     diffuseAmplitude(material, diffuse);
     if (anyPositive(diffuse)) {
         float lambert = sqrt(cos_out / PI) / source_distance;
-        float weight = randomSign(path.random_state) * lambert * sqrt(listenerMeasure());
+        float weight = lambert * listenerMeasure();
         connectToSource(
             path,
             origin,
@@ -234,7 +227,7 @@ void connectEdgeToSource(
         path,
         edge_point + edge.bisector_dir * RAY_EPSILON,
         path.spreading_start + to_origin + to_source,
-        scaled(path.amplitude, weight * sample_length * path.deposit_weight)
+        scaled(path.amplitude, weight * sample_length * listenerMeasure())
     );
 }
 
@@ -329,9 +322,9 @@ bool crossStrip(
 // splitting it: the part passing through (on a transmissive object) and the
 // mirror part always go on, each with exactly its own factor; the diffuse
 // part is set aside with a chance equal to its share (diffuseShare), its
-// factor over the square root of that chance and a random sign: it adds in
-// energy, which one pick at chance p must carry 1 / p of. The path itself
-// goes on as the mirror part, and stops if the surface has none.
+// factor over that chance, so that on average it carries exactly its own
+// pressure. The path itself goes on as the mirror part, and stops if the
+// surface has none.
 bool continueFromSurface(
     inout ListenerPath path,
     SceneMaterial material,
@@ -359,9 +352,8 @@ bool continueFromSurface(
             diffuseAmplitude(material, factors);
             diffuse.amplitude = scaled(
                 scaled(diffuse.amplitude, factors),
-                randomSign(diffuse.random_state) / sqrt(diffuse_share)
+                1.0 / diffuse_share
             );
-            diffuse.deposit_weight = sqrt(listenerMeasure());
             diffuse.direction = direction;
             diffuse.origin = position + normal * RAY_EPSILON;
             // The sound spreads anew from here, and this one branch stands
