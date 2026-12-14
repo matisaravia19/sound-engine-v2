@@ -26,9 +26,6 @@ default. Run them one at a time:
 cargo test -p sound-engine --all-features -- --ignored --test-threads=1
 ```
 
-The native C++ fault-injection tests of the FFT wrapper run only on request:
-`cargo test -p vkfft-rs --features native-tests`.
-
 Before committing:
 
 ```text

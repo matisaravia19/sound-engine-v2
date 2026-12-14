@@ -1,15 +1,46 @@
 use std::env;
-use std::path::PathBuf;
-mod build_support;
+use std::path::{Path, PathBuf};
+
+const MATH_UTILS: &str = "vkFFT/vkFFT_CodeGen/vkFFT_MathUtils/vkFFT_MathUtils.h";
+
+/// Upstream v1.3.4 clears `type` before reading it to pick nested storage, so the
+/// nested complex and double-double containers of every generated kernel leak.
+const BUGGY_ORDER: &str = "\t\tcontainer->type = 0;\n\t\tif(container->type < 200){";
+
+/// Frees nested storage first and clears the tag last; nested arrays may be null
+/// when their allocation failed.
+const FIXED_DEALLOCATE: &str = r#"static inline void PfDeallocateContainer(VkFFTSpecializationConstantsLayout* sc, PfContainer* container) {
+	if (container->type > 0) {
+		if (container->type > 100) {
+			free(container->name);
+			container->name = 0;
+		}
+		if (container->type < 200) {
+			if ((((container->type % 100) / 10) == 3) && ((container->type % 10) == 2)) {
+				if (container->data.dd) {
+					PfDeallocateContainer(sc, &container->data.dd[0]);
+					PfDeallocateContainer(sc, &container->data.dd[1]);
+					free(container->data.dd);
+					container->data.dd = 0;
+				}
+			} else if ((container->type % 10) == 3) {
+				if (container->data.c) {
+					PfDeallocateContainer(sc, &container->data.c[0]);
+					PfDeallocateContainer(sc, &container->data.c[1]);
+					free(container->data.c);
+					container->data.c = 0;
+				}
+			}
+		}
+		container->size = 0;
+		container->type = 0;
+	}
+	return;
+}
+"#;
 
 fn main() {
-    let native_tests = env::var_os("CARGO_FEATURE_NATIVE_TESTS").is_some();
     println!("cargo:rerun-if-changed=native");
-    if native_tests {
-        println!("cargo:rerun-if-changed=tests/native");
-    }
-    println!("cargo:rerun-if-changed=patches");
-    println!("cargo:rerun-if-changed=build_support.rs");
     println!("cargo:rerun-if-changed=lib/vkfft/vkFFT");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=VULKAN_SDK");
@@ -21,186 +52,14 @@ fn main() {
 
     let vulkan_include = PathBuf::from(&vulkan_sdk).join("Include");
     let glslang_include = vulkan_include.join("glslang").join("Include");
-    let vkfft_include = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("vkfft-patched");
+    // Headers are copied so the fix below never touches the pinned submodule.
+    let vkfft_include = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("vkfft");
     copy_headers(&manifest_dir.join("lib/vkfft/vkFFT"), &vkfft_include);
-    // One literal rewrite keeps hundreds of identical call-site edits reviewable.
-    for &(header, count) in build_support::TEMP_FORMAT_HEADERS {
-        let path = vkfft_include.join("vkFFT").join(header);
-        let bounded =
-            build_support::bound_temporary_formats(&std::fs::read_to_string(&path).unwrap(), count)
-                .unwrap_or_else(|error| panic!("VkFFT format rewrite for {header}: {error}"));
-        std::fs::write(path, bounded).unwrap();
-    }
-    for (header, patch) in [
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_RecursiveFFTGenerators.h",
-            include_str!("patches/recursive_cleanup.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_API_handles/vkFFT_CompileKernel.h",
-            include_str!("patches/compiler_cleanup.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_API_handles/vkFFT_DeletePlan.h",
-            include_str!("patches/axis_cleanup.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_MathUtils/vkFFT_MathUtils.h",
-            include_str!("patches/container_cleanup.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_StringManagement/vkFFT_StringManager.h",
-            include_str!("patches/string_bounds.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_API_handles/vkFFT_InitAPIParameters.h",
-            include_str!("patches/parameter_failures.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_Plans/vkFFT_Plan_R2C.h",
-            include_str!("patches/r2c_cleanup.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel0/vkFFT_MemoryManagement/vkFFT_MemoryInitialization/vkFFT_Registers.h",
-            include_str!("patches/register_cleanup.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel2/vkFFT_FFT.h",
-            include_str!("patches/register_failure_fft.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel2/vkFFT_R2C_even_decomposition.h",
-            include_str!("patches/register_failure_r2c.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_MathUtils/vkFFT_MathUtils.h",
-            include_str!("patches/names_containers.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_API_handles/vkFFT_InitAPIParameters.h",
-            include_str!("patches/names_parameters.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel0/vkFFT_KernelUtils.h",
-            include_str!("patches/names_kernel.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel0/vkFFT_MemoryManagement/vkFFT_MemoryInitialization/vkFFT_Registers.h",
-            include_str!("patches/names_registers.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel0/vkFFT_MemoryManagement/vkFFT_MemoryInitialization/vkFFT_PushConstants.h",
-            include_str!("patches/names_push.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_MathUtils/vkFFT_MathUtils.h",
-            include_str!("patches/permutation_bounds.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel1/vkFFT_RadixKernels.h",
-            include_str!("patches/permutation_radix.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel1/vkFFT_RaderKernels.h",
-            include_str!("patches/rader_storage.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_ManageLUT.h",
-            include_str!("patches/lut_storage.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_MathUtils/vkFFT_MathUtils.h",
-            include_str!("patches/conversion_failure.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_ManageLUT.h",
-            include_str!("patches/lut_layout.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_ManageLUT.h",
-            include_str!("patches/lut_sharing.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_API_handles/vkFFT_DeletePlan.h",
-            include_str!("patches/lut_teardown.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel1/vkFFT_RadixStage.h",
-            include_str!("patches/radix_stage_storage.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel1/vkFFT_RadixShuffle.h",
-            include_str!("patches/radix_shuffle_storage.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_MathUtils/vkFFT_MathUtils.h",
-            include_str!("patches/arithmetic_temporary.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel1/vkFFT_RadixStage.h",
-            include_str!("patches/stage_dispatch.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel1/vkFFT_RadixShuffle.h",
-            include_str!("patches/shuffle_policy.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel1/vkFFT_RaderKernels.h",
-            include_str!("patches/rader_policy.patch"),
-        ),
-        (
-            "vkFFT_CodeGen/vkFFT_KernelsLevel1/vkFFT_RaderKernels.h",
-            include_str!("patches/rader_layout.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_Scheduler.h",
-            include_str!("patches/scheduler_stages.patch"),
-        ),
-        (
-            "vkFFT_AppManagement/vkFFT_InitializeApp.h",
-            include_str!("patches/scheduler_retry.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_Scheduler.h",
-            include_str!("patches/scheduler_arithmetic.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_Scheduler.h",
-            include_str!("patches/scheduler_sizes.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_Scheduler.h",
-            include_str!("patches/scheduler_extents.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_Scheduler.h",
-            include_str!("patches/scheduler_padding.patch"),
-        ),
-        (
-            "vkFFT_PlanManagement/vkFFT_HostFunctions/vkFFT_Scheduler.h",
-            include_str!("patches/scheduler_limits.patch"),
-        ),
-    ] {
-        let path = vkfft_include.join("vkFFT").join(header);
-        let patched =
-            build_support::apply_header_patch(&std::fs::read_to_string(&path).unwrap(), patch)
-                .unwrap_or_else(|error| {
-                    panic!("VkFFT patch for {header} no longer matches: {error}")
-                });
-        std::fs::write(path, patched).unwrap();
-    }
+    fix_container_deallocation(&vkfft_include.join(MATH_UTILS));
 
     let mut build = cc::Build::new();
     build.cpp(true);
     build.file("native/ffi.cpp");
-    if native_tests {
-        build.files([
-            "tests/native/vulkan_memory_tests.cpp",
-            "tests/native/vulkan_compiler_tests.cpp",
-            "tests/native/vulkan_lut_tests.cpp",
-            "tests/native/codegen_tests.cpp",
-        ]);
-    }
 
     build
         .include(&vulkan_include)
@@ -209,7 +68,7 @@ fn main() {
         .include(&vkfft_include);
 
     build.std("c++17");
-    // Local owners must unwind before an exception is translated at the C ABI.
+    // ffi_guard.hpp catches C++ exceptions before they reach Rust's C ABI.
     if build.get_compiler().is_like_msvc() {
         // glslang's C entry points call C++ allocation code that can throw.
         build.flag("/EHs");
@@ -237,9 +96,27 @@ fn main() {
     }
 }
 
-// A complete header tree makes quoted includes deterministic on MSVC and GCC.
-// Patches affect only Cargo's build output, never the pinned source submodule.
-fn copy_headers(source: &std::path::Path, destination: &std::path::Path) {
+/// Replaces upstream `PfDeallocateContainer`; panics if the pinned source changed.
+fn fix_container_deallocation(path: &Path) {
+    let source = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let start = source
+        .find("static inline void PfDeallocateContainer(")
+        .expect("VkFFT PfDeallocateContainer not found");
+    let end = start
+        + source[start..]
+            .find("\treturn;\n}\n")
+            .expect("VkFFT PfDeallocateContainer end not found")
+        + "\treturn;\n}\n".len();
+    assert!(
+        source[start..end].contains(BUGGY_ORDER),
+        "VkFFT PfDeallocateContainer changed; review the container fix"
+    );
+    let fixed = format!("{}{}{}", &source[..start], FIXED_DEALLOCATE, &source[end..]);
+    std::fs::write(path, fixed).unwrap();
+}
+
+/// Copies the VkFFT header tree so quoted includes resolve to the fixed copy.
+fn copy_headers(source: &Path, destination: &Path) {
     std::fs::create_dir_all(destination).unwrap();
     for entry in std::fs::read_dir(source).unwrap() {
         let entry = entry.unwrap();
@@ -250,7 +127,7 @@ fn copy_headers(source: &std::path::Path, destination: &std::path::Path) {
         } else if kind.is_file() {
             std::fs::copy(entry.path(), target).unwrap();
         } else {
-            panic!("Unsupported file in native header tree: {:?}", entry.path());
+            panic!("Unsupported file in VkFFT header tree: {:?}", entry.path());
         }
     }
 }

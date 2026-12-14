@@ -3,18 +3,8 @@
 #include <new>
 
 #define VKFFT_BACKEND 0
-// Load the scoped Vulkan helpers before VkFFT's include guard selects its own.
-// These scalar aliases match the default precision configuration in vkFFT.h.
-#define VKFFT_MAX_FFT_DIMENSIONS 4
-#define pfUINT uint64_t
-#define pfINT int64_t
-#define pfLD long double
-#include "vulkan/memory.hpp"
-#include "vulkan/init.hpp"
-#include "vulkan/compiler.hpp"
-#include "ffi_guard.hpp"
-
 #include "vkFFT.h"
+#include "ffi_guard.hpp"
 
 // Must match the borrowed handle layout in src/ffi.rs.
 struct FFIVkFFTConfiguration {
