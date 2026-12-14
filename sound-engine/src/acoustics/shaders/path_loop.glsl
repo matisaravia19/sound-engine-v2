@@ -143,7 +143,9 @@ void settleBend(inout ListenerPath path) {
 // Connects a surface hit to the source through both parts of its response:
 // the specular Fresnel window, at the mirror path's length with R's sign, and the
 // Lambert lobe, sqrt(s cos / PI) |R| / d, at its own route's length. Both are
-// pressures and take the path's 4*PI/N like every other arrival.
+// pressures and take the path's 4*PI/N like every other arrival. Both leave
+// along the same vertex-to-source segment, so one visibility ray serves them,
+// traced only when at least one part sends something.
 void connectSurfaceToSource(
     inout ListenerPath path,
     SceneMaterial material,
@@ -154,7 +156,6 @@ void connectSurfaceToSource(
     if (source_distance <= RAY_EPSILON || dot(to_source, normal) <= 0.0) {
         return;
     }
-    vec3 origin = path.vertex + normal * RAY_EPSILON;
 
     float weights[BAND_COUNT];
     float mirror_length;
@@ -167,27 +168,39 @@ void connectSurfaceToSource(
         weights,
         mirror_length
     );
-    if (anyPositive(weights)) {
-        BandAmplitude mirror = specularAmplitude(material);
-        connectToSource(
-            path,
-            origin,
-            path.spreading_start + mirror_length,
-            scaled(scaled(multiplied(path.amplitude, mirror), weights), listenerMeasure())
-        );
-    }
-
-    float cos_out = dot(to_source, normal) / source_distance;
+    bool sends_specular = anyPositive(weights);
     float diffuse[BAND_COUNT];
     diffuseAmplitude(material, diffuse);
-    if (anyPositive(diffuse)) {
+    bool sends_diffuse = anyPositive(diffuse);
+    if (!sends_specular && !sends_diffuse) {
+        return;
+    }
+
+    vec3 origin = path.vertex + normal * RAY_EPSILON;
+    vec3 offset = pc.source_position - origin;
+    float offset_length = length(offset);
+    BandAmplitude transmittance;
+    if (!finiteFloat(offset_length) || offset_length <= DIRECTION_EPSILON
+        || !traceVisibility(origin, offset / offset_length, offset_length, transmittance)) {
+        return;
+    }
+    BandAmplitude reaching = multiplied(path.amplitude, transmittance);
+
+    if (sends_specular) {
+        BandAmplitude mirror = specularAmplitude(material);
+        depositArrival(
+            path.spreading_start + mirror_length,
+            path.listener_direction,
+            scaled(scaled(multiplied(reaching, mirror), weights), listenerMeasure())
+        );
+    }
+    if (sends_diffuse) {
+        float cos_out = dot(to_source, normal) / source_distance;
         float lambert = sqrt(cos_out / PI) / source_distance;
-        float weight = lambert * listenerMeasure();
-        connectToSource(
-            path,
-            origin,
+        depositArrival(
             path.distance + source_distance,
-            scaled(scaled(path.amplitude, diffuse), weight)
+            path.listener_direction,
+            scaled(scaled(reaching, diffuse), lambert * listenerMeasure())
         );
     }
 }
